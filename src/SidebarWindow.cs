@@ -578,6 +578,12 @@ namespace WindowDockHub
                     RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
                     circle.Child = img;
                 }
+                else if (st.Config.IsWebView)
+                {
+                    circle.Child = st.Config.ShouldApplyGeminiWidescreen()
+                        ? VectorIcons.GeminiSparkleIcon(22)
+                        : VectorIcons.WebGlobeIcon(_palette.Accent, 21);
+                }
                 else
                 {
                     TextBlock letter = new TextBlock();
@@ -1746,6 +1752,12 @@ namespace WindowDockHub
                     Image img = new Image { Source = st.IconSource, Width = 24, Height = 24 };
                     RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
                     disc.Child = img;
+                }
+                else if (st.Config.IsWebView)
+                {
+                    disc.Child = st.Config.ShouldApplyGeminiWidescreen()
+                        ? VectorIcons.GeminiSparkleIcon(21)
+                        : VectorIcons.WebGlobeIcon(p.Accent, 20);
                 }
                 else
                 {

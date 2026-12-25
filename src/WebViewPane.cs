@@ -433,9 +433,13 @@ namespace WindowDockHub
       'html[' + ATTR_MODE + '=""on""] main user-query,',
       'html[' + ATTR_MODE + '=""on""] main model-response,',
       'html[' + ATTR_MODE + '=""on""] main response-container,',
+      'html[' + ATTR_MODE + '=""on""] main response-container-content,',
+      'html[' + ATTR_MODE + '=""on""] main .chat-history,',
+      'html[' + ATTR_MODE + '=""on""] main .user-query-container,',
       'html[' + ATTR_MODE + '=""on""] main [class*=""conversation-container""],',
       'html[' + ATTR_MODE + '=""on""] main [class*=""response-container""],',
       'html[' + ATTR_MODE + '=""on""] main [class*=""chat-history""] > div,',
+      'html[' + ATTR_MODE + '=""on""] main [class*=""bottom-container""],',
       'html[' + ATTR_MODE + '=""on""] main input-container,',
       'html[' + ATTR_MODE + '=""on""] input-container,',
       'html[' + ATTR_MODE + '=""on""] main input-area-v2,',
@@ -478,10 +482,10 @@ namespace WindowDockHub
     var tag = el.tagName ? el.tagName.toLowerCase() : '';
     if (tag === 'script' || tag === 'style' || tag === 'svg' || tag === 'path' ||
         tag === 'nav' || tag === 'aside' || tag === 'header' || tag === 'footer' ||
-        tag === 'pre' || tag === 'code' || tag === 'button') {
+        tag === 'pre' || tag === 'code' || tag === 'button' || tag === 'mat-dialog-container') {
       return true;
     }
-    if (el.closest && el.closest('nav, aside, [role=""dialog""], [role=""menu""], [role=""listbox""], .cdk-overlay-container')) {
+    if (el.closest && el.closest('nav, aside, [role=""dialog""], [role=""menu""], [role=""listbox""], [role=""tooltip""], [aria-modal=""true""], mat-dialog-container, .cdk-overlay-container, .cdk-overlay-pane')) {
       return true;
     }
     return false;
@@ -497,9 +501,47 @@ namespace WindowDockHub
   function isChatOrInputNode(el) {
     if (!el || !el.matches) return false;
     try {
-      return el.matches('user-query, model-response, response-container, conversation-container, input-container, input-area-v2, form');
+      return el.matches('user-query, model-response, response-container, response-container-content, conversation-container, input-container, input-area-v2, form');
     } catch (e) {
       return false;
+    }
+  }
+
+  function clearTargetAttrs() {
+    if (!document.querySelectorAll) return;
+    var marked = document.querySelectorAll('[' + ATTR_TARGET + '=""1""]');
+    for (var i = 0; i < marked.length; i++) {
+      try { marked[i].removeAttribute(ATTR_TARGET); } catch (e) {}
+    }
+  }
+
+  function processCandidateNode(el) {
+    if (shouldSkipElement(el)) return;
+
+    var cs;
+    try {
+      cs = window.getComputedStyle(el);
+    } catch (e) {
+      return;
+    }
+    if (!cs) return;
+
+    var mw = cs.maxWidth || '';
+    if (!mw || mw === 'none' || mw.indexOf('px') === -1) return;
+    var px = parseFloat(mw);
+    if (isNaN(px) || px < 580 || px > 980) return;
+
+    if (typeof el.getBoundingClientRect === 'function') {
+      try {
+        var rect = el.getBoundingClientRect();
+        if (rect && rect.width > 0 && rect.width < 480) return;
+      } catch (e) {}
+    }
+
+    if (isChatOrInputNode(el) || containsChatOrInput(el)) {
+      if (el.getAttribute(ATTR_TARGET) !== '1') {
+        el.setAttribute(ATTR_TARGET, '1');
+      }
     }
   }
 
@@ -510,28 +552,17 @@ namespace WindowDockHub
     var scope = document.querySelector('main') || document.querySelector('[role=""main""]') || document.body;
     if (!scope || !scope.querySelectorAll) return;
 
-    var nodes = scope.querySelectorAll('div, section, article, form, main > *, conversation-container, input-container, response-container, user-query, model-response');
+    var selector = 'div, section, article, form, main > *, conversation-container, input-container, input-area-v2, response-container, response-container-content, user-query, model-response';
+    var nodes = scope.querySelectorAll(selector);
     var limit = Math.min(nodes.length, 600);
     for (var i = 0; i < limit; i++) {
       var el = nodes[i];
-      if (shouldSkipElement(el)) continue;
-
-      var cs;
-      try {
-        cs = window.getComputedStyle(el);
-      } catch (e) {
-        continue;
-      }
-      if (!cs) continue;
-
-      var mw = cs.maxWidth || '';
-      if (!mw || mw === 'none' || mw.indexOf('px') === -1) continue;
-      var px = parseFloat(mw);
-      if (isNaN(px) || px < 580 || px > 980) continue;
-
-      if (isChatOrInputNode(el) || containsChatOrInput(el)) {
-        if (el.getAttribute(ATTR_TARGET) !== '1') {
-          el.setAttribute(ATTR_TARGET, '1');
+      processCandidateNode(el);
+      if (el && el.shadowRoot && el.shadowRoot.querySelectorAll) {
+        var inner = el.shadowRoot.querySelectorAll(selector);
+        var innerLimit = Math.min(inner.length, 80);
+        for (var j = 0; j < innerLimit; j++) {
+          processCandidateNode(inner[j]);
         }
       }
     }
@@ -563,6 +594,8 @@ namespace WindowDockHub
     if (st.enabled) {
       scanLayoutContainers();
       scheduleScan();
+    } else {
+      clearTargetAttrs();
     }
   };
 

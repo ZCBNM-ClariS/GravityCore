@@ -482,6 +482,41 @@ namespace WindowDockHub
             c.Children.Add(MkLine(1.8, 5.8, 14.2, 5.8, 1.2, stroke));
             return c;
         }
+
+        public static UIElement GeminiSparkleIcon(double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            System.Windows.Shapes.Path star = new System.Windows.Shapes.Path();
+            star.Data = Geometry.Parse("M12,1.5 C12.5,7.4 16.6,11.5 22.5,12 C16.6,12.5 12.5,16.6 12,22.5 C11.5,16.6 7.4,12.5 1.5,12 C7.4,11.5 11.5,7.4 12,1.5 Z");
+            LinearGradientBrush grad = new LinearGradientBrush(
+                Color.FromRgb(0x4C, 0x8B, 0xF5),
+                Color.FromRgb(0xB4, 0x7A, 0xFF),
+                new Point(0, 0),
+                new Point(1, 1));
+            grad.Freeze();
+            star.Fill = grad;
+            c.Children.Add(star);
+            vb.Child = c;
+            return vb;
+        }
+
+        public static UIElement WebGlobeIcon(Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            Ellipse outer = new Ellipse { Width = 18, Height = 18, Stroke = stroke, StrokeThickness = 1.8 };
+            Canvas.SetLeft(outer, 3);
+            Canvas.SetTop(outer, 3);
+            c.Children.Add(outer);
+            Ellipse meridian = new Ellipse { Width = 8.4, Height = 18, Stroke = stroke, StrokeThickness = 1.5 };
+            Canvas.SetLeft(meridian, 7.8);
+            Canvas.SetTop(meridian, 3);
+            c.Children.Add(meridian);
+            c.Children.Add(MkLine(3.2, 12.0, 20.8, 12.0, 1.5, stroke));
+            vb.Child = c;
+            return vb;
+        }
     }
 
     public class ChatSwitch : Border

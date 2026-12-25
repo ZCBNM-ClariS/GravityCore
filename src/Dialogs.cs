@@ -817,6 +817,12 @@ namespace WindowDockHub
                     RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
                     iconWrap.Child = img;
                 }
+                else if (st.Config.IsWebView)
+                {
+                    iconWrap.Child = st.Config.ShouldApplyGeminiWidescreen()
+                        ? VectorIcons.GeminiSparkleIcon(20)
+                        : VectorIcons.WebGlobeIcon(Palette.Accent, 19);
+                }
                 else
                 {
                     TextBlock ch = new TextBlock();

@@ -1527,7 +1527,7 @@ namespace WindowDockHub
 
         private static bool MatchesApp(string ownerProcName, string ownerExePath, AppItemConfig app)
         {
-            if (app == null || !app.Enabled) return false;
+            if (app == null || !app.Enabled || app.IsWebView) return false;
             string targetProc = app.ProcessName ?? string.Empty;
             if (!string.IsNullOrEmpty(targetProc))
             {
