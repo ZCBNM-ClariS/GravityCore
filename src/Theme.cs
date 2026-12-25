@@ -1,0 +1,1479 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
+
+namespace WindowDockHub
+{
+    public class UiPalette
+    {
+        public bool IsDark;
+        public Color ShadowColor;
+        public double ShadowOpacity;
+        public double ShadowBlur;
+        public double ShadowDepth;
+
+        public SolidColorBrush Rail;
+        public SolidColorBrush OuterGlassTint;
+        public SolidColorBrush CapsuleBg;
+        public LinearGradientBrush CapsuleRimBrush;
+        public SolidColorBrush OuterRimBrush;
+        public SolidColorBrush AvatarDiscBg;
+        public SolidColorBrush AvatarDiscBorder;
+        public SolidColorBrush PlusDiscBg;
+        public LinearGradientBrush DialogRimBrush;
+        public SolidColorBrush Paper;
+        public SolidColorBrush Muted;
+        public SolidColorBrush RailHover;
+        public SolidColorBrush Hover;
+        public SolidColorBrush Ink;
+        public SolidColorBrush Minor;
+        public SolidColorBrush RailIcon;
+        public SolidColorBrush Accent;
+        public SolidColorBrush OnAccent;
+        public SolidColorBrush Indicator;
+        public SolidColorBrush Divider;
+        public SolidColorBrush Danger;
+        public SolidColorBrush ActiveCardTint;
+        public SolidColorBrush SwitchOffTrack;
+        public SolidColorBrush SwitchOffKnob;
+        public SolidColorBrush Success;
+        public SolidColorBrush Warning;
+        public SolidColorBrush MenuBorder;
+
+        public static SolidColorBrush Brush(string hex)
+        {
+            Color c = (Color)ColorConverter.ConvertFromString(hex);
+            SolidColorBrush b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        }
+
+        public static SolidColorBrush BrushA(string hex, double alpha)
+        {
+            Color c = (Color)ColorConverter.ConvertFromString(hex);
+            byte a = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(alpha * 255.0)));
+            SolidColorBrush b = new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B));
+            b.Freeze();
+            return b;
+        }
+
+        private static LinearGradientBrush GradBrush(string startHex, double startA, string endHex, double endA)
+        {
+            Color c1 = (Color)ColorConverter.ConvertFromString(startHex);
+            Color c2 = (Color)ColorConverter.ConvertFromString(endHex);
+            byte a1 = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(startA * 255.0)));
+            byte a2 = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(endA * 255.0)));
+            LinearGradientBrush lgb = new LinearGradientBrush(
+                Color.FromArgb(a1, c1.R, c1.G, c1.B),
+                Color.FromArgb(a2, c2.R, c2.G, c2.B),
+                new Point(0, 0),
+                new Point(1, 1));
+            lgb.Freeze();
+            return lgb;
+        }
+
+        public static UiPalette ForDark(bool dark)
+        {
+            UiPalette p = new UiPalette();
+            p.IsDark = dark;
+            if (dark)
+            {
+                p.ShadowColor = Color.FromRgb(0, 0, 0);
+                p.ShadowOpacity = 0.42;
+                p.ShadowBlur = 16;
+                p.ShadowDepth = 4;
+
+                p.Rail = Brush("#292929");
+                p.OuterGlassTint = BrushA("#12151C", 0.56);
+                p.CapsuleBg = BrushA("#222630", 0.48);
+                p.CapsuleRimBrush = GradBrush("#FFFFFF", 0.28, "#FFFFFF", 0.08);
+                p.OuterRimBrush = BrushA("#FFFFFF", 0.16);
+                p.AvatarDiscBg = BrushA("#323642", 0.88);
+                p.AvatarDiscBorder = BrushA("#FFFFFF", 0.14);
+                p.PlusDiscBg = BrushA("#FFFFFF", 0.08);
+                p.DialogRimBrush = GradBrush("#FFFFFF", 0.22, "#FFFFFF", 0.08);
+                p.Paper = Brush("#242424");
+                p.Muted = Brush("#2A2A2A");
+                p.RailHover = BrushA("#FFFFFF", 0.13);
+                p.Hover = Brush("#343434");
+                p.Ink = Brush("#F2F2F2");
+                p.Minor = Brush("#BDBDBD");
+                p.RailIcon = Brush("#D0D0D0");
+                p.Accent = Brush("#AABFFF");
+                p.OnAccent = Brush("#171717");
+                p.Indicator = Brush("#AABFFF");
+                p.Divider = BrushA("#FFFFFF", 0.12);
+                p.Danger = Brush("#FF9BAD");
+                p.ActiveCardTint = Brush("#383C46");
+                p.SwitchOffTrack = Brush("#757575");
+                p.SwitchOffKnob = Brush("#E4E4E4");
+                p.Success = Brush("#34D399");
+                p.Warning = Brush("#F59E0B");
+                p.MenuBorder = Brush("#383838");
+            }
+            else
+            {
+                p.ShadowColor = Color.FromRgb(0x3B, 0x5D, 0x8B);
+                p.ShadowOpacity = 0.22;
+                p.ShadowBlur = 14;
+                p.ShadowDepth = 3;
+
+                p.Rail = Brush("#FFFFFF");
+                p.OuterGlassTint = BrushA("#EEF3FA", 0.58);
+                p.CapsuleBg = BrushA("#FFFFFF", 0.52);
+                p.CapsuleRimBrush = GradBrush("#FFFFFF", 0.85, "#315ECA", 0.22);
+                p.OuterRimBrush = BrushA("#1C2B4E", 0.16);
+                p.AvatarDiscBg = Brush("#EAF0FA");
+                p.AvatarDiscBorder = Brush("#CEDAF0");
+                p.PlusDiscBg = BrushA("#315ECA", 0.08);
+                p.DialogRimBrush = GradBrush("#FFFFFF", 0.70, "#315ECA", 0.22);
+                p.Paper = Brush("#FFFFFF");
+                p.Muted = Brush("#E9EFF9");
+                p.RailHover = BrushA("#315ECA", 0.12);
+                p.Hover = Brush("#E4EDFF");
+                p.Ink = Brush("#1C2B4E");
+                p.Minor = Brush("#586987");
+                p.RailIcon = Brush("#455477");
+                p.Accent = Brush("#315ECA");
+                p.OnAccent = Brush("#FFFFFF");
+                p.Indicator = Brush("#3566D7");
+                p.Divider = BrushA("#1C2B4E", 0.12);
+                p.Danger = Brush("#C62948");
+                p.ActiveCardTint = Brush("#E5EDFF");
+                p.SwitchOffTrack = Brush("#8FA0BD");
+                p.SwitchOffKnob = Brush("#FFFFFF");
+                p.Success = Brush("#10B981");
+                p.Warning = Brush("#D97706");
+                p.MenuBorder = Brush("#DCE3F0");
+            }
+            return p;
+        }
+
+        public DropShadowEffect CreateShadow()
+        {
+            DropShadowEffect fx = new DropShadowEffect();
+            fx.Color = ShadowColor;
+            fx.Opacity = ShadowOpacity;
+            fx.BlurRadius = ShadowBlur;
+            fx.ShadowDepth = ShadowDepth;
+            fx.Direction = 270;
+            return fx;
+        }
+    }
+
+    public static class VectorIcons
+    {
+        private static Line MkLine(double x1, double y1, double x2, double y2, double sw, Brush stroke)
+        {
+            Line l = new Line();
+            l.X1 = x1;
+            l.Y1 = y1;
+            l.X2 = x2;
+            l.Y2 = y2;
+            l.Stroke = stroke;
+            l.StrokeThickness = sw;
+            l.StrokeStartLineCap = PenLineCap.Round;
+            l.StrokeEndLineCap = PenLineCap.Round;
+            return l;
+        }
+
+        private static Rectangle MkRect(double x, double y, double w, double h, double r, double sw, Brush stroke)
+        {
+            Rectangle rect = new Rectangle();
+            rect.Width = w;
+            rect.Height = h;
+            rect.RadiusX = r;
+            rect.RadiusY = r;
+            rect.Stroke = stroke;
+            rect.StrokeThickness = sw;
+            Canvas.SetLeft(rect, x);
+            Canvas.SetTop(rect, y);
+            return rect;
+        }
+
+        public static UIElement FoldIcon(bool expanded, Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 20, Height = 20 };
+            c.Children.Add(MkRect(1.5, 2.5, 17.0, 15.0, 2.4, 1.6, stroke));
+            c.Children.Add(MkLine(6.5, 2.5, 6.5, 17.5, 1.5, stroke));
+            if (expanded)
+            {
+                // Arrow pointing left (collapse)
+                c.Children.Add(MkLine(13.8, 7.4, 10.8, 10.0, 1.6, stroke));
+                c.Children.Add(MkLine(10.8, 10.0, 13.8, 12.6, 1.6, stroke));
+            }
+            else
+            {
+                // Arrow pointing right (expand)
+                c.Children.Add(MkLine(10.8, 7.4, 13.8, 10.0, 1.6, stroke));
+                c.Children.Add(MkLine(13.8, 10.0, 10.8, 12.6, 1.6, stroke));
+            }
+            return c;
+        }
+
+        public static UIElement PlusIcon(Brush stroke, double radius)
+        {
+            double s = radius * 2.0 + 4.0;
+            double mid = s / 2.0;
+            Canvas c = new Canvas { Width = s, Height = s };
+            c.Children.Add(MkLine(mid - radius, mid, mid + radius, mid, 1.7, stroke));
+            c.Children.Add(MkLine(mid, mid - radius, mid, mid + radius, 1.7, stroke));
+            return c;
+        }
+
+        public static UIElement SplitIcon(UiPalette palette, bool active)
+        {
+            // Modern layered dual-window cards with titlebar dots/bars and center gap
+            Canvas c = new Canvas { Width = 20, Height = 20 };
+
+            Color accentCol = palette.Indicator.Color;
+            Color fgCol = active ? accentCol : palette.RailIcon.Color;
+            SolidColorBrush leftStroke = new SolidColorBrush(fgCol);
+            leftStroke.Freeze();
+            SolidColorBrush rightStroke = active
+                ? leftStroke
+                : new SolidColorBrush(Color.FromArgb(200, fgCol.R, fgCol.G, fgCol.B));
+            rightStroke.Freeze();
+
+            SolidColorBrush leftFill = active
+                ? new SolidColorBrush(Color.FromArgb(95, accentCol.R, accentCol.G, accentCol.B))
+                : new SolidColorBrush(Color.FromArgb(52, fgCol.R, fgCol.G, fgCol.B));
+            leftFill.Freeze();
+
+            SolidColorBrush rightFill = active
+                ? new SolidColorBrush(Color.FromArgb(62, accentCol.R, accentCol.G, accentCol.B))
+                : new SolidColorBrush(Color.FromArgb(24, fgCol.R, fgCol.G, fgCol.B));
+            rightFill.Freeze();
+
+            Rectangle leftCard = MkRect(1.5, 3.0, 7.6, 14.0, 2.2, 1.35, leftStroke);
+            leftCard.Fill = leftFill;
+            c.Children.Add(leftCard);
+
+            // Tiny titlebar accent pill inside left window
+            Rectangle leftBar = new Rectangle();
+            leftBar.Width = 4.0;
+            leftBar.Height = 1.6;
+            leftBar.RadiusX = 0.8;
+            leftBar.RadiusY = 0.8;
+            leftBar.Fill = leftStroke;
+            Canvas.SetLeft(leftBar, 3.3);
+            Canvas.SetTop(leftBar, 5.4);
+            c.Children.Add(leftBar);
+
+            Rectangle rightCard = MkRect(10.9, 3.0, 7.6, 14.0, 2.2, 1.35, rightStroke);
+            rightCard.Fill = rightFill;
+            c.Children.Add(rightCard);
+
+            // Tiny titlebar accent pill inside right window
+            Rectangle rightBar = new Rectangle();
+            rightBar.Width = 4.0;
+            rightBar.Height = 1.6;
+            rightBar.RadiusX = 0.8;
+            rightBar.RadiusY = 0.8;
+            rightBar.Fill = rightStroke;
+            Canvas.SetLeft(rightBar, 12.7);
+            Canvas.SetTop(rightBar, 5.4);
+            c.Children.Add(rightBar);
+
+            return c;
+        }
+
+        public static UIElement MaximizeIcon(bool isMax, UiPalette palette)
+        {
+            Canvas c = new Canvas { Width = 20, Height = 20 };
+            Color fgCol = isMax ? palette.Indicator.Color : palette.RailIcon.Color;
+            SolidColorBrush stroke = new SolidColorBrush(fgCol);
+            stroke.Freeze();
+
+            SolidColorBrush coreFill = new SolidColorBrush(Color.FromArgb(isMax ? (byte)64 : (byte)42, fgCol.R, fgCol.G, fgCol.B));
+            coreFill.Freeze();
+
+            // Subtle rounded screen core
+            Rectangle core = new Rectangle();
+            core.Width = 7.4;
+            core.Height = 7.4;
+            core.RadiusX = 1.8;
+            core.RadiusY = 1.8;
+            core.Fill = coreFill;
+            if (isMax)
+            {
+                core.Stroke = stroke;
+                core.StrokeThickness = 1.1;
+            }
+            Canvas.SetLeft(core, 6.3);
+            Canvas.SetTop(core, 6.3);
+            c.Children.Add(core);
+
+            double sw = 1.75;
+            if (!isMax)
+            {
+                // Four outward corner brackets (fullscreen / maximize)
+                c.Children.Add(MkCornerPath("M 2.5 7.2 L 2.5 3.6 Q 2.5 2.5 3.6 2.5 L 7.2 2.5", stroke, sw));
+                c.Children.Add(MkCornerPath("M 12.8 2.5 L 16.4 2.5 Q 17.5 2.5 17.5 3.6 L 17.5 7.2", stroke, sw));
+                c.Children.Add(MkCornerPath("M 2.5 12.8 L 2.5 16.4 Q 2.5 17.5 3.6 17.5 L 7.2 17.5", stroke, sw));
+                c.Children.Add(MkCornerPath("M 12.8 17.5 L 16.4 17.5 Q 17.5 17.5 17.5 16.4 L 17.5 12.8", stroke, sw));
+            }
+            else
+            {
+                // Four inward corner brackets (restore)
+                c.Children.Add(MkCornerPath("M 6.2 2.5 L 6.2 5.2 Q 6.2 6.2 5.2 6.2 L 2.5 6.2", stroke, sw));
+                c.Children.Add(MkCornerPath("M 13.8 2.5 L 13.8 5.2 Q 13.8 6.2 14.8 6.2 L 17.5 6.2", stroke, sw));
+                c.Children.Add(MkCornerPath("M 6.2 17.5 L 6.2 14.8 Q 6.2 13.8 5.2 13.8 L 2.5 13.8", stroke, sw));
+                c.Children.Add(MkCornerPath("M 13.8 17.5 L 13.8 14.8 Q 13.8 13.8 14.8 13.8 L 17.5 13.8", stroke, sw));
+            }
+            return c;
+        }
+
+        private static Path MkCornerPath(string data, Brush stroke, double sw)
+        {
+            Path p = new Path();
+            p.Data = Geometry.Parse(data);
+            p.Stroke = stroke;
+            p.StrokeThickness = sw;
+            p.StrokeStartLineCap = PenLineCap.Round;
+            p.StrokeEndLineCap = PenLineCap.Round;
+            p.StrokeLineJoin = PenLineJoin.Round;
+            return p;
+        }
+
+        public static UIElement SettingsGearIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 20, Height = 20 };
+            double cx = 10.0;
+            double cy = 10.0;
+
+            Ellipse inner = new Ellipse { Width = 6.2, Height = 6.2, Stroke = stroke, StrokeThickness = 1.6 };
+            Canvas.SetLeft(inner, cx - 3.1);
+            Canvas.SetTop(inner, cy - 3.1);
+            c.Children.Add(inner);
+
+            Ellipse outer = new Ellipse { Width = 13.6, Height = 13.6, Stroke = stroke, StrokeThickness = 1.5 };
+            Canvas.SetLeft(outer, cx - 6.8);
+            Canvas.SetTop(outer, cy - 6.8);
+            c.Children.Add(outer);
+
+            int[] degs = new int[] { 0, 60, 120, 180, 240, 300 };
+            for (int i = 0; i < degs.Length; i++)
+            {
+                double rad = degs[i] * Math.PI / 180.0;
+                double dx = Math.Cos(rad);
+                double dy = Math.Sin(rad);
+                c.Children.Add(MkLine(cx + dx * 6.3, cy + dy * 6.3, cx + dx * 8.9, cy + dy * 8.9, 1.8, stroke));
+            }
+            return c;
+        }
+
+        public static UIElement ThemeSystemIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 20, Height = 20 };
+            c.Children.Add(MkRect(3.0, 3.5, 14.0, 10.0, 1.8, 1.5, stroke));
+            c.Children.Add(MkLine(7.0, 16.0, 13.0, 16.0, 1.5, stroke));
+            c.Children.Add(MkLine(10.0, 13.5, 10.0, 16.0, 1.5, stroke));
+            return c;
+        }
+
+        public static UIElement ThemeLightIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 20, Height = 20 };
+            Ellipse sun = new Ellipse { Width = 7.0, Height = 7.0, Stroke = stroke, StrokeThickness = 1.5 };
+            Canvas.SetLeft(sun, 6.5);
+            Canvas.SetTop(sun, 6.5);
+            c.Children.Add(sun);
+            for (int i = 0; i < 8; i++)
+            {
+                double rad = (i * 45.0) * Math.PI / 180.0;
+                c.Children.Add(MkLine(
+                    10.0 + Math.Cos(rad) * 5.6,
+                    10.0 + Math.Sin(rad) * 5.6,
+                    10.0 + Math.Cos(rad) * 7.8,
+                    10.0 + Math.Sin(rad) * 7.8,
+                    1.4,
+                    stroke));
+            }
+            return c;
+        }
+
+        public static UIElement ThemeDarkIcon(Brush stroke)
+        {
+            Path path = new Path();
+            path.Width = 20;
+            path.Height = 20;
+            path.Stroke = stroke;
+            path.StrokeThickness = 1.5;
+            path.StrokeLineJoin = PenLineJoin.Round;
+            path.StrokeStartLineCap = PenLineCap.Round;
+            path.StrokeEndLineCap = PenLineCap.Round;
+            path.Data = Geometry.Parse("M 13.8 11.9 A 5.8 5.8 0 1 1 8.1 5.0 A 4.6 4.6 0 0 0 13.8 11.9 Z");
+            return path;
+        }
+
+        public static UIElement CloseIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 14, Height = 14 };
+            c.Children.Add(MkLine(2.5, 2.5, 11.5, 11.5, 1.6, stroke));
+            c.Children.Add(MkLine(11.5, 2.5, 2.5, 11.5, 1.6, stroke));
+            return c;
+        }
+
+        public static UIElement SplitIconVertical(UiPalette palette, bool active)
+        {
+            Canvas c = new Canvas { Width = 20, Height = 20 };
+            Color accentCol = palette.Indicator.Color;
+            Color fgCol = active ? accentCol : palette.RailIcon.Color;
+            SolidColorBrush stroke = new SolidColorBrush(fgCol);
+            stroke.Freeze();
+            SolidColorBrush fillTop = active
+                ? new SolidColorBrush(Color.FromArgb(95, accentCol.R, accentCol.G, accentCol.B))
+                : new SolidColorBrush(Color.FromArgb(52, fgCol.R, fgCol.G, fgCol.B));
+            fillTop.Freeze();
+            SolidColorBrush fillBot = active
+                ? new SolidColorBrush(Color.FromArgb(62, accentCol.R, accentCol.G, accentCol.B))
+                : new SolidColorBrush(Color.FromArgb(24, fgCol.R, fgCol.G, fgCol.B));
+            fillBot.Freeze();
+
+            Rectangle topCard = MkRect(2.5, 2.0, 15.0, 7.2, 2.0, 1.35, stroke);
+            topCard.Fill = fillTop;
+            c.Children.Add(topCard);
+            Rectangle topBar = new Rectangle { Width = 4.6, Height = 1.5, RadiusX = 0.75, RadiusY = 0.75, Fill = stroke };
+            Canvas.SetLeft(topBar, 4.6);
+            Canvas.SetTop(topBar, 4.1);
+            c.Children.Add(topBar);
+
+            Rectangle botCard = MkRect(2.5, 10.8, 15.0, 7.2, 2.0, 1.35, stroke);
+            botCard.Fill = fillBot;
+            c.Children.Add(botCard);
+            Rectangle botBar = new Rectangle { Width = 4.6, Height = 1.5, RadiusX = 0.75, RadiusY = 0.75, Fill = stroke };
+            Canvas.SetLeft(botBar, 4.6);
+            Canvas.SetTop(botBar, 12.9);
+            c.Children.Add(botBar);
+            return c;
+        }
+
+        public static UIElement MenuLaunchIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 16, Height = 16 };
+            c.Children.Add(MkRect(2.0, 3.0, 11.0, 11.0, 2.0, 1.4, stroke));
+            c.Children.Add(MkLine(7.5, 8.5, 14.0, 2.0, 1.4, stroke));
+            c.Children.Add(MkLine(10.0, 2.0, 14.0, 2.0, 1.4, stroke));
+            c.Children.Add(MkLine(14.0, 2.0, 14.0, 6.0, 1.4, stroke));
+            return c;
+        }
+
+        public static UIElement MenuDetachIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 16, Height = 16 };
+            c.Children.Add(MkRect(2.0, 3.0, 10.5, 10.0, 1.8, 1.4, stroke));
+            c.Children.Add(MkLine(8.0, 8.0, 14.5, 8.0, 1.4, stroke));
+            c.Children.Add(MkLine(12.2, 5.8, 14.5, 8.0, 1.4, stroke));
+            c.Children.Add(MkLine(12.2, 10.2, 14.5, 8.0, 1.4, stroke));
+            return c;
+        }
+
+        public static UIElement MenuWindowIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 16, Height = 16 };
+            c.Children.Add(MkRect(1.8, 2.5, 12.4, 11.0, 2.0, 1.4, stroke));
+            c.Children.Add(MkLine(1.8, 5.8, 14.2, 5.8, 1.2, stroke));
+            return c;
+        }
+    }
+
+    public class ChatSwitch : Border
+    {
+        private readonly Border _track;
+        private readonly Ellipse _knob;
+        private readonly TranslateTransform _knobShift;
+        private UiPalette _palette;
+        private bool _isOn;
+
+        public event Action<bool> Toggled;
+
+        public bool IsOn
+        {
+            get { return _isOn; }
+            set
+            {
+                if (_isOn == value) return;
+                _isOn = value;
+                UpdateVisual(true);
+            }
+        }
+
+        public ChatSwitch(bool initial, UiPalette palette)
+        {
+            _isOn = initial;
+            _palette = palette;
+            Width = 38;
+            Height = 23;
+            Cursor = Cursors.Hand;
+            Background = Brushes.Transparent;
+
+            _track = new Border();
+            _track.Width = 38;
+            _track.Height = 23;
+            _track.CornerRadius = new CornerRadius(11.5);
+
+            _knob = new Ellipse();
+            _knob.Width = 17;
+            _knob.Height = 17;
+            _knob.HorizontalAlignment = HorizontalAlignment.Left;
+            _knob.VerticalAlignment = VerticalAlignment.Center;
+            _knob.Margin = new Thickness(3, 0, 0, 0);
+            _knobShift = new TranslateTransform(_isOn ? 15 : 0, 0);
+            _knob.RenderTransform = _knobShift;
+
+            _track.Child = _knob;
+            Child = _track;
+
+            MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                _isOn = !_isOn;
+                UpdateVisual(true);
+                Action<bool> h = Toggled;
+                if (h != null) h(_isOn);
+                e.Handled = true;
+            };
+
+            UpdateVisual(false);
+        }
+
+        public void ApplyPalette(UiPalette palette)
+        {
+            _palette = palette;
+            UpdateVisual(false);
+        }
+
+        private void UpdateVisual(bool animate)
+        {
+            _track.Background = _isOn ? _palette.Accent : _palette.SwitchOffTrack;
+            _knob.Fill = _isOn ? _palette.OnAccent : _palette.SwitchOffKnob;
+
+            double targetX = _isOn ? 15.0 : 0.0;
+            if (animate)
+            {
+                DoubleAnimation anim = new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(140));
+                anim.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+                _knobShift.BeginAnimation(TranslateTransform.XProperty, anim);
+            }
+            else
+            {
+                _knobShift.BeginAnimation(TranslateTransform.XProperty, null);
+                _knobShift.X = targetX;
+            }
+        }
+    }
+
+    public static class UiFactory
+    {
+        public static ControlTemplate PillButtonTemplate(double radius, Brush hoverBg)
+        {
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
+            bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetBinding(ContentPresenter.HorizontalAlignmentProperty, new System.Windows.Data.Binding("HorizontalContentAlignment") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            cp.SetBinding(ContentPresenter.VerticalAlignmentProperty, new System.Windows.Data.Binding("VerticalContentAlignment") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            bd.AppendChild(cp);
+
+            tpl.VisualTree = bd;
+
+            if (hoverBg != null)
+            {
+                Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+                hover.Setters.Add(new Setter(Border.BackgroundProperty, hoverBg, "bd"));
+                tpl.Triggers.Add(hover);
+            }
+
+            Trigger disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+            disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45, "bd"));
+            tpl.Triggers.Add(disabled);
+
+            return tpl;
+        }
+
+        public static Button PillButton(string text, UiPalette p, bool primary, bool dangerText)
+        {
+            Button btn = new Button();
+            btn.Content = text;
+            btn.FontSize = 13.5;
+            btn.FontWeight = FontWeights.SemiBold;
+            btn.Padding = new Thickness(16, 8, 16, 8);
+            btn.Height = 38;
+            btn.Cursor = Cursors.Hand;
+            btn.BorderThickness = new Thickness(0);
+
+            if (primary)
+            {
+                btn.Background = p.Accent;
+                btn.Foreground = p.OnAccent;
+                btn.Template = PillButtonTemplate(19, p.Indicator);
+            }
+            else if (dangerText)
+            {
+                btn.Background = Brushes.Transparent;
+                btn.Foreground = p.Danger;
+                btn.Template = PillButtonTemplate(19, p.Hover);
+            }
+            else
+            {
+                btn.Background = p.Muted;
+                btn.Foreground = p.Ink;
+                btn.Template = PillButtonTemplate(19, p.Hover);
+            }
+            return btn;
+        }
+
+        public static Button LinkPillButton(string text, UiPalette p)
+        {
+            Button btn = new Button();
+            btn.Content = text;
+            btn.FontSize = 13;
+            btn.FontWeight = FontWeights.SemiBold;
+            btn.Padding = new Thickness(12, 6, 12, 6);
+            btn.Height = 32;
+            btn.Cursor = Cursors.Hand;
+            btn.BorderThickness = new Thickness(0);
+            btn.Background = Brushes.Transparent;
+            btn.Foreground = p.Accent;
+            btn.Template = PillButtonTemplate(16, p.Hover);
+            return btn;
+        }
+
+        public static Button CloseCircleButton(UiPalette p, Action onClick)
+        {
+            Button btn = new Button();
+            btn.Width = 32;
+            btn.Height = 32;
+            btn.Background = Brushes.Transparent;
+            btn.BorderThickness = new Thickness(0);
+            btn.Cursor = Cursors.Hand;
+            btn.Content = VectorIcons.CloseIcon(p.Minor);
+            btn.Template = PillButtonTemplate(16, p.Hover);
+            btn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                if (onClick != null) onClick();
+            };
+            return btn;
+        }
+    }
+
+    public class ContextMenuEntry
+    {
+        public bool IsHeader;
+        public bool IsDivider;
+        public bool IsDanger;
+        public bool IsActiveDot;
+        public string Label;
+        public string Subtitle;
+        public UIElement Icon;
+        public Action OnClick;
+
+        public static ContextMenuEntry Header(string title, string subtitle)
+        {
+            ContextMenuEntry e = new ContextMenuEntry();
+            e.IsHeader = true;
+            e.Label = title;
+            e.Subtitle = subtitle;
+            return e;
+        }
+
+        public static ContextMenuEntry Divider()
+        {
+            ContextMenuEntry e = new ContextMenuEntry();
+            e.IsDivider = true;
+            return e;
+        }
+
+        public static ContextMenuEntry Item(string label, UIElement icon, bool danger, Action onClick)
+        {
+            ContextMenuEntry e = new ContextMenuEntry();
+            e.Label = label;
+            e.Icon = icon;
+            e.IsDanger = danger;
+            e.OnClick = onClick;
+            return e;
+        }
+
+        public static ContextMenuEntry SubWindow(string label, bool isCurrent, Action onClick)
+        {
+            ContextMenuEntry e = new ContextMenuEntry();
+            e.Label = label;
+            e.IsActiveDot = isCurrent;
+            e.OnClick = onClick;
+            return e;
+        }
+    }
+
+    public class FloatingContextMenu : Window
+    {
+        private bool _closing;
+
+        public FloatingContextMenu(List<ContextMenuEntry> entries, UiPalette p, Point screenPtPx)
+        {
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            Topmost = true;
+            SizeToContent = SizeToContent.WidthAndHeight;
+            ResizeMode = ResizeMode.NoResize;
+            FontFamily = new FontFamily("Microsoft YaHei UI");
+
+            Border outer = new Border();
+            outer.Margin = new Thickness(12);
+            outer.MinWidth = 216;
+            outer.MaxWidth = 290;
+            outer.Background = p.Paper;
+            outer.CornerRadius = new CornerRadius(14);
+            outer.BorderBrush = p.DialogRimBrush;
+            outer.BorderThickness = new Thickness(1);
+            outer.Padding = new Thickness(6);
+            outer.Effect = p.CreateShadow();
+
+            StackPanel stack = new StackPanel();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                ContextMenuEntry entry = entries[i];
+                if (entry.IsDivider)
+                {
+                    Border sep = new Border();
+                    sep.Height = 1;
+                    sep.Margin = new Thickness(8, 4, 8, 4);
+                    sep.Background = p.Divider;
+                    stack.Children.Add(sep);
+                }
+                else if (entry.IsHeader)
+                {
+                    StackPanel hdr = new StackPanel();
+                    hdr.Margin = new Thickness(10, 6, 10, 4);
+                    TextBlock t1 = new TextBlock();
+                    t1.Text = entry.Label;
+                    t1.FontSize = 13.5;
+                    t1.FontWeight = FontWeights.SemiBold;
+                    t1.Foreground = p.Ink;
+                    hdr.Children.Add(t1);
+                    if (!string.IsNullOrEmpty(entry.Subtitle))
+                    {
+                        TextBlock t2 = new TextBlock();
+                        t2.Text = entry.Subtitle;
+                        t2.FontSize = 11.5;
+                        t2.Foreground = p.Minor;
+                        t2.Margin = new Thickness(0, 1, 0, 0);
+                        hdr.Children.Add(t2);
+                    }
+                    stack.Children.Add(hdr);
+                }
+                else
+                {
+                    Border row = new Border();
+                    row.CornerRadius = new CornerRadius(9);
+                    row.Padding = new Thickness(10, 7, 12, 7);
+                    row.Background = Brushes.Transparent;
+                    row.Cursor = Cursors.Hand;
+
+                    DockPanel dp = new DockPanel();
+                    if (entry.Icon != null)
+                    {
+                        ContentControl ic = new ContentControl();
+                        ic.Content = entry.Icon;
+                        ic.Width = 16;
+                        ic.Height = 16;
+                        ic.Margin = new Thickness(0, 0, 10, 0);
+                        ic.VerticalAlignment = VerticalAlignment.Center;
+                        DockPanel.SetDock(ic, Dock.Left);
+                        dp.Children.Add(ic);
+                    }
+                    else
+                    {
+                        Ellipse dot = new Ellipse();
+                        dot.Width = 7;
+                        dot.Height = 7;
+                        dot.Margin = new Thickness(4, 0, 11, 0);
+                        dot.VerticalAlignment = VerticalAlignment.Center;
+                        dot.Fill = entry.IsActiveDot ? p.Accent : Brushes.Transparent;
+                        dot.Stroke = entry.IsActiveDot ? Brushes.Transparent : p.Minor;
+                        dot.StrokeThickness = entry.IsActiveDot ? 0 : 1;
+                        DockPanel.SetDock(dot, Dock.Left);
+                        dp.Children.Add(dot);
+                    }
+
+                    TextBlock lbl = new TextBlock();
+                    lbl.Text = entry.Label;
+                    lbl.FontSize = 13;
+                    lbl.Foreground = entry.IsDanger ? p.Danger : p.Ink;
+                    lbl.TextTrimming = TextTrimming.CharacterEllipsis;
+                    lbl.VerticalAlignment = VerticalAlignment.Center;
+                    dp.Children.Add(lbl);
+
+                    row.Child = dp;
+                    ContextMenuEntry captured = entry;
+                    row.MouseEnter += delegate(object s, MouseEventArgs e) { row.Background = p.Hover; };
+                    row.MouseLeave += delegate(object s, MouseEventArgs e) { row.Background = Brushes.Transparent; };
+                    row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                    {
+                        SafeClose();
+                        if (captured.OnClick != null) captured.OnClick();
+                    };
+                    stack.Children.Add(row);
+                }
+            }
+
+            outer.Child = stack;
+            Content = outer;
+
+            Deactivated += delegate(object s, EventArgs e) { SafeClose(); };
+            KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.Key == Key.Escape) SafeClose();
+            };
+
+            Loaded += delegate(object s, RoutedEventArgs e)
+            {
+                double dpiScale = 1.0;
+                PresentationSource src = PresentationSource.FromVisual(this);
+                if (src != null && src.CompositionTarget != null)
+                {
+                    dpiScale = src.CompositionTarget.TransformToDevice.M11;
+                }
+                double lx = screenPtPx.X / dpiScale - 4;
+                double ly = screenPtPx.Y / dpiScale - 4;
+
+                Rect wa = SystemParameters.WorkArea;
+                if (lx + ActualWidth > wa.Right) lx = wa.Right - ActualWidth;
+                if (ly + ActualHeight > wa.Bottom) ly = wa.Bottom - ActualHeight;
+                if (lx < wa.Left) lx = wa.Left;
+                if (ly < wa.Top) ly = wa.Top;
+
+                Left = lx;
+                Top = ly;
+                Activate();
+            };
+        }
+
+        private void SafeClose()
+        {
+            if (_closing) return;
+            _closing = true;
+            try { Close(); } catch { }
+        }
+    }
+
+    public class AnimatedSplitIcon : Canvas
+    {
+        private readonly TranslateTransform _shiftA = new TranslateTransform(0, 0);
+        private readonly TranslateTransform _shiftB = new TranslateTransform(0, 0);
+        private readonly bool _vertical;
+
+        public AnimatedSplitIcon(UiPalette palette, bool active, bool vertical)
+        {
+            _vertical = vertical;
+            Width = 20;
+            Height = 20;
+            ClipToBounds = false;
+
+            Color accentCol = palette.Indicator.Color;
+            Color fgCol = active ? accentCol : palette.RailIcon.Color;
+            SolidColorBrush leftStroke = new SolidColorBrush(fgCol);
+            leftStroke.Freeze();
+            SolidColorBrush rightStroke = active
+                ? leftStroke
+                : new SolidColorBrush(Color.FromArgb(205, fgCol.R, fgCol.G, fgCol.B));
+            rightStroke.Freeze();
+
+            SolidColorBrush fillA = active
+                ? new SolidColorBrush(Color.FromArgb(95, accentCol.R, accentCol.G, accentCol.B))
+                : new SolidColorBrush(Color.FromArgb(52, fgCol.R, fgCol.G, fgCol.B));
+            fillA.Freeze();
+
+            SolidColorBrush fillB = active
+                ? new SolidColorBrush(Color.FromArgb(62, accentCol.R, accentCol.G, accentCol.B))
+                : new SolidColorBrush(Color.FromArgb(24, fgCol.R, fgCol.G, fgCol.B));
+            fillB.Freeze();
+
+            if (!vertical)
+            {
+                Canvas paneA = new Canvas { RenderTransform = _shiftA };
+                Rectangle ra = new Rectangle { Width = 7.6, Height = 14.0, RadiusX = 2.2, RadiusY = 2.2, Stroke = leftStroke, StrokeThickness = 1.35, Fill = fillA };
+                Canvas.SetLeft(ra, 1.5);
+                Canvas.SetTop(ra, 3.0);
+                paneA.Children.Add(ra);
+                Rectangle ba = new Rectangle { Width = 4.0, Height = 1.6, RadiusX = 0.8, RadiusY = 0.8, Fill = leftStroke };
+                Canvas.SetLeft(ba, 3.3);
+                Canvas.SetTop(ba, 5.4);
+                paneA.Children.Add(ba);
+
+                Canvas paneB = new Canvas { RenderTransform = _shiftB };
+                Rectangle rb = new Rectangle { Width = 7.6, Height = 14.0, RadiusX = 2.2, RadiusY = 2.2, Stroke = rightStroke, StrokeThickness = 1.35, Fill = fillB };
+                Canvas.SetLeft(rb, 10.9);
+                Canvas.SetTop(rb, 3.0);
+                paneB.Children.Add(rb);
+                Rectangle bb = new Rectangle { Width = 4.0, Height = 1.6, RadiusX = 0.8, RadiusY = 0.8, Fill = rightStroke };
+                Canvas.SetLeft(bb, 12.7);
+                Canvas.SetTop(bb, 5.4);
+                paneB.Children.Add(bb);
+
+                Children.Add(paneA);
+                Children.Add(paneB);
+            }
+            else
+            {
+                Canvas paneA = new Canvas { RenderTransform = _shiftA };
+                Rectangle ra = new Rectangle { Width = 15.0, Height = 7.2, RadiusX = 2.0, RadiusY = 2.0, Stroke = leftStroke, StrokeThickness = 1.35, Fill = fillA };
+                Canvas.SetLeft(ra, 2.5);
+                Canvas.SetTop(ra, 2.0);
+                paneA.Children.Add(ra);
+                Rectangle ba = new Rectangle { Width = 4.6, Height = 1.5, RadiusX = 0.75, RadiusY = 0.75, Fill = leftStroke };
+                Canvas.SetLeft(ba, 4.6);
+                Canvas.SetTop(ba, 4.1);
+                paneA.Children.Add(ba);
+
+                Canvas paneB = new Canvas { RenderTransform = _shiftB };
+                Rectangle rb = new Rectangle { Width = 15.0, Height = 7.2, RadiusX = 2.0, RadiusY = 2.0, Stroke = rightStroke, StrokeThickness = 1.35, Fill = fillB };
+                Canvas.SetLeft(rb, 2.5);
+                Canvas.SetTop(rb, 10.8);
+                paneB.Children.Add(rb);
+                Rectangle bb = new Rectangle { Width = 4.6, Height = 1.5, RadiusX = 0.75, RadiusY = 0.75, Fill = rightStroke };
+                Canvas.SetLeft(bb, 4.6);
+                Canvas.SetTop(bb, 12.9);
+                paneB.Children.Add(bb);
+
+                Children.Add(paneA);
+                Children.Add(paneB);
+            }
+        }
+
+        public void SetHovered(bool hovered)
+        {
+            double delta = hovered ? 1.8 : 0.0;
+            CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(180);
+            if (!_vertical)
+            {
+                _shiftA.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-delta, dur) { EasingFunction = ease });
+                _shiftB.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(delta, dur) { EasingFunction = ease });
+            }
+            else
+            {
+                _shiftA.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-delta, dur) { EasingFunction = ease });
+                _shiftB.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(delta, dur) { EasingFunction = ease });
+            }
+        }
+    }
+
+    public class AnimatedFullscreenIcon : Canvas
+    {
+        private readonly bool _isMax;
+        private readonly TranslateTransform _tl = new TranslateTransform(0, 0);
+        private readonly TranslateTransform _tr = new TranslateTransform(0, 0);
+        private readonly TranslateTransform _bl = new TranslateTransform(0, 0);
+        private readonly TranslateTransform _br = new TranslateTransform(0, 0);
+        private readonly ScaleTransform _coreScale = new ScaleTransform(1.0, 1.0);
+
+        public AnimatedFullscreenIcon(bool isMax, UiPalette palette)
+        {
+            _isMax = isMax;
+            Width = 20;
+            Height = 20;
+            ClipToBounds = false;
+
+            Color fgCol = isMax ? palette.Indicator.Color : palette.RailIcon.Color;
+            SolidColorBrush stroke = new SolidColorBrush(fgCol);
+            stroke.Freeze();
+            SolidColorBrush coreFill = new SolidColorBrush(Color.FromArgb(isMax ? (byte)64 : (byte)42, fgCol.R, fgCol.G, fgCol.B));
+            coreFill.Freeze();
+
+            Rectangle core = new Rectangle();
+            core.Width = 7.4;
+            core.Height = 7.4;
+            core.RadiusX = 1.8;
+            core.RadiusY = 1.8;
+            core.Fill = coreFill;
+            core.RenderTransform = _coreScale;
+            core.RenderTransformOrigin = new Point(0.5, 0.5);
+            if (isMax)
+            {
+                core.Stroke = stroke;
+                core.StrokeThickness = 1.1;
+            }
+            Canvas.SetLeft(core, 6.3);
+            Canvas.SetTop(core, 6.3);
+            Children.Add(core);
+
+            double sw = 1.75;
+            if (!isMax)
+            {
+                Children.Add(MkCorner("M 2.5 7.2 L 2.5 3.6 Q 2.5 2.5 3.6 2.5 L 7.2 2.5", stroke, sw, _tl));
+                Children.Add(MkCorner("M 12.8 2.5 L 16.4 2.5 Q 17.5 2.5 17.5 3.6 L 17.5 7.2", stroke, sw, _tr));
+                Children.Add(MkCorner("M 2.5 12.8 L 2.5 16.4 Q 2.5 17.5 3.6 17.5 L 7.2 17.5", stroke, sw, _bl));
+                Children.Add(MkCorner("M 12.8 17.5 L 16.4 17.5 Q 17.5 17.5 17.5 16.4 L 17.5 12.8", stroke, sw, _br));
+            }
+            else
+            {
+                Children.Add(MkCorner("M 6.2 2.5 L 6.2 5.2 Q 6.2 6.2 5.2 6.2 L 2.5 6.2", stroke, sw, _tl));
+                Children.Add(MkCorner("M 13.8 2.5 L 13.8 5.2 Q 13.8 6.2 14.8 6.2 L 17.5 6.2", stroke, sw, _tr));
+                Children.Add(MkCorner("M 6.2 17.5 L 6.2 14.8 Q 6.2 13.8 5.2 13.8 L 2.5 13.8", stroke, sw, _bl));
+                Children.Add(MkCorner("M 13.8 17.5 L 13.8 14.8 Q 13.8 13.8 14.8 13.8 L 17.5 13.8", stroke, sw, _br));
+            }
+        }
+
+        private Path MkCorner(string data, Brush stroke, double sw, Transform tf)
+        {
+            Path p = new Path();
+            p.Data = Geometry.Parse(data);
+            p.Stroke = stroke;
+            p.StrokeThickness = sw;
+            p.StrokeStartLineCap = PenLineCap.Round;
+            p.StrokeEndLineCap = PenLineCap.Round;
+            p.StrokeLineJoin = PenLineJoin.Round;
+            p.RenderTransform = tf;
+            return p;
+        }
+
+        public void SetHovered(bool hovered)
+        {
+            CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(180);
+            double d = hovered ? (_isMax ? -1.4 : 1.7) : 0.0;
+            double cs = hovered ? (_isMax ? 0.88 : 1.18) : 1.0;
+
+            _tl.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-d, dur) { EasingFunction = ease });
+            _tl.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-d, dur) { EasingFunction = ease });
+            _tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(d, dur) { EasingFunction = ease });
+            _tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-d, dur) { EasingFunction = ease });
+            _bl.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-d, dur) { EasingFunction = ease });
+            _bl.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(d, dur) { EasingFunction = ease });
+            _br.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(d, dur) { EasingFunction = ease });
+            _br.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(d, dur) { EasingFunction = ease });
+
+            _coreScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(cs, dur) { EasingFunction = ease });
+            _coreScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(cs, dur) { EasingFunction = ease });
+        }
+    }
+
+    public class AnimatedGearIcon : Canvas
+    {
+        private readonly RotateTransform _rot = new RotateTransform(0, 10, 10);
+
+        public AnimatedGearIcon(Brush stroke)
+        {
+            Width = 20;
+            Height = 20;
+            ClipToBounds = false;
+
+            Canvas gear = new Canvas { Width = 20, Height = 20, RenderTransform = _rot };
+            double cx = 10.0;
+            double cy = 10.0;
+
+            Ellipse inner = new Ellipse { Width = 6.2, Height = 6.2, Stroke = stroke, StrokeThickness = 1.6 };
+            Canvas.SetLeft(inner, cx - 3.1);
+            Canvas.SetTop(inner, cy - 3.1);
+            gear.Children.Add(inner);
+
+            Ellipse outer = new Ellipse { Width = 13.6, Height = 13.6, Stroke = stroke, StrokeThickness = 1.5 };
+            Canvas.SetLeft(outer, cx - 6.8);
+            Canvas.SetTop(outer, cy - 6.8);
+            gear.Children.Add(outer);
+
+            int[] degs = new int[] { 0, 60, 120, 180, 240, 300 };
+            for (int i = 0; i < degs.Length; i++)
+            {
+                double rad = degs[i] * Math.PI / 180.0;
+                double dx = Math.Cos(rad);
+                double dy = Math.Sin(rad);
+                Line tooth = new Line();
+                tooth.X1 = cx + dx * 6.3;
+                tooth.Y1 = cy + dy * 6.3;
+                tooth.X2 = cx + dx * 8.9;
+                tooth.Y2 = cy + dy * 8.9;
+                tooth.Stroke = stroke;
+                tooth.StrokeThickness = 1.8;
+                tooth.StrokeStartLineCap = PenLineCap.Round;
+                tooth.StrokeEndLineCap = PenLineCap.Round;
+                gear.Children.Add(tooth);
+            }
+
+            Children.Add(gear);
+        }
+
+        public void SetHovered(bool hovered)
+        {
+            CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            DoubleAnimation anim = new DoubleAnimation(hovered ? 90.0 : 0.0, TimeSpan.FromMilliseconds(260));
+            anim.EasingFunction = ease;
+            _rot.BeginAnimation(RotateTransform.AngleProperty, anim);
+        }
+    }
+
+    public class SplitModePopover : Window
+    {
+        private readonly Border _card;
+        private readonly TranslateTransform _slide = new TranslateTransform(0, 8);
+        private bool _closing;
+
+        public event Action<bool> HoverChanged;
+
+        public SplitModePopover(UiPalette palette, bool isSplitActive, bool isVerticalActive, Action<bool> onSelectVertical)
+        {
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Topmost = true;
+            SizeToContent = SizeToContent.WidthAndHeight;
+            ResizeMode = ResizeMode.NoResize;
+            FontFamily = new FontFamily("Microsoft YaHei UI");
+
+            _card = new Border();
+            _card.Margin = new Thickness(10, 10, 10, 10);
+            _card.Padding = new Thickness(6);
+            _card.CornerRadius = new CornerRadius(14);
+            _card.Background = palette.IsDark ? UiPalette.BrushA("#24262C", 0.94) : UiPalette.BrushA("#FFFFFF", 0.96);
+            _card.BorderBrush = palette.DialogRimBrush;
+            _card.BorderThickness = new Thickness(1);
+            _card.Effect = palette.CreateShadow();
+            _card.RenderTransform = _slide;
+            _card.Opacity = 0.0;
+
+            StackPanel row = new StackPanel();
+            row.Orientation = Orientation.Horizontal;
+
+            bool hActive = isSplitActive && !isVerticalActive;
+            bool vActive = isSplitActive && isVerticalActive;
+
+            Border leftBtn = CreateOption("左右", VectorIcons.SplitIcon(palette, hActive), hActive, palette, delegate()
+            {
+                if (onSelectVertical != null) onSelectVertical(false);
+                SafeClose();
+            });
+            leftBtn.Margin = new Thickness(0, 0, 4, 0);
+            row.Children.Add(leftBtn);
+
+            Border topBtn = CreateOption("上下", VectorIcons.SplitIconVertical(palette, vActive), vActive, palette, delegate()
+            {
+                if (onSelectVertical != null) onSelectVertical(true);
+                SafeClose();
+            });
+            row.Children.Add(topBtn);
+
+            _card.Child = row;
+            Content = _card;
+
+            MouseEnter += delegate(object s, MouseEventArgs e)
+            {
+                Action<bool> h = HoverChanged;
+                if (h != null) h(true);
+            };
+            MouseLeave += delegate(object s, MouseEventArgs e)
+            {
+                Action<bool> h = HoverChanged;
+                if (h != null) h(false);
+            };
+            Loaded += delegate(object s, RoutedEventArgs e)
+            {
+                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                _card.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)));
+                _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+            };
+        }
+
+        private Border CreateOption(string label, UIElement icon, bool active, UiPalette p, Action onClick)
+        {
+            Border b = new Border();
+            b.Width = 68;
+            b.Height = 52;
+            b.CornerRadius = new CornerRadius(10);
+            b.Cursor = Cursors.Hand;
+            b.Background = active ? p.ActiveCardTint : Brushes.Transparent;
+            b.BorderBrush = active ? p.Indicator : Brushes.Transparent;
+            b.BorderThickness = new Thickness(active ? 1.2 : 0);
+
+            StackPanel sp = new StackPanel();
+            sp.VerticalAlignment = VerticalAlignment.Center;
+            sp.HorizontalAlignment = HorizontalAlignment.Center;
+
+            ContentControl ic = new ContentControl();
+            ic.Content = icon;
+            ic.Width = 20;
+            ic.Height = 20;
+            ic.HorizontalAlignment = HorizontalAlignment.Center;
+            ic.Margin = new Thickness(0, 0, 0, 3);
+            sp.Children.Add(ic);
+
+            TextBlock tb = new TextBlock();
+            tb.Text = label;
+            tb.FontSize = 11.5;
+            tb.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            tb.Foreground = active ? p.Indicator : p.Ink;
+            tb.HorizontalAlignment = HorizontalAlignment.Center;
+            sp.Children.Add(tb);
+
+            b.Child = sp;
+            b.MouseEnter += delegate(object s, MouseEventArgs e)
+            {
+                if (!active) b.Background = p.Hover;
+            };
+            b.MouseLeave += delegate(object s, MouseEventArgs e)
+            {
+                if (!active) b.Background = Brushes.Transparent;
+            };
+            b.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (onClick != null) onClick();
+                e.Handled = true;
+            };
+            return b;
+        }
+
+        public void PositionAboveAnchor(Rect anchorScreenDip)
+        {
+            double w = 172;
+            double h = 84;
+            Left = anchorScreenDip.Left + (anchorScreenDip.Width - w) / 2.0;
+            Top = anchorScreenDip.Top - h + 6;
+            Rect wa = SystemParameters.WorkArea;
+            if (Left < wa.Left - 4) Left = wa.Left - 4;
+            if (Left + w > wa.Right) Left = wa.Right - w;
+            if (Top < wa.Top) Top = anchorScreenDip.Bottom - 6;
+        }
+
+        public void SafeClose()
+        {
+            if (_closing) return;
+            _closing = true;
+            try { Close(); } catch { }
+        }
+    }
+
+    public class TrayAppItemView
+    {
+        public string AppId;
+        public string Name;
+        public string StatusText;
+        public bool IsActive;
+        public bool IsRunning;
+        public ImageSource IconSource;
+    }
+
+    public class TrayHoverCard : Window
+    {
+        private readonly Border _card;
+        private readonly TranslateTransform _slide = new TranslateTransform(0, 8);
+        private bool _closing;
+
+        public event Action<bool> HoverChanged;
+
+        public TrayHoverCard(List<TrayAppItemView> apps, UiPalette palette, Action<string> onSelectApp)
+        {
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Topmost = true;
+            SizeToContent = SizeToContent.WidthAndHeight;
+            ResizeMode = ResizeMode.NoResize;
+            FontFamily = new FontFamily("Microsoft YaHei UI");
+
+            _card = new Border();
+            _card.Margin = new Thickness(12);
+            _card.Width = 236;
+            _card.Padding = new Thickness(10, 10, 10, 8);
+            _card.CornerRadius = new CornerRadius(14);
+            _card.Background = palette.IsDark ? UiPalette.BrushA("#24262C", 0.95) : UiPalette.BrushA("#FFFFFF", 0.97);
+            _card.BorderBrush = palette.DialogRimBrush;
+            _card.BorderThickness = new Thickness(1);
+            _card.Effect = palette.CreateShadow();
+            _card.RenderTransform = _slide;
+            _card.Opacity = 0.0;
+
+            StackPanel root = new StackPanel();
+
+            DockPanel header = new DockPanel();
+            header.Margin = new Thickness(4, 0, 4, 8);
+
+            Border countBadge = new Border();
+            countBadge.Background = palette.ActiveCardTint;
+            countBadge.CornerRadius = new CornerRadius(8);
+            countBadge.Padding = new Thickness(7, 2, 7, 2);
+            countBadge.VerticalAlignment = VerticalAlignment.Center;
+            TextBlock cbTxt = new TextBlock();
+            cbTxt.Text = string.Format("已整合 {0} 项", apps.Count);
+            cbTxt.FontSize = 10.5;
+            cbTxt.FontWeight = FontWeights.SemiBold;
+            cbTxt.Foreground = palette.Indicator;
+            countBadge.Child = cbTxt;
+            DockPanel.SetDock(countBadge, Dock.Right);
+            header.Children.Add(countBadge);
+
+            TextBlock title = new TextBlock();
+            title.Text = "引力核";
+            title.FontSize = 13;
+            title.FontWeight = FontWeights.Bold;
+            title.Foreground = palette.Ink;
+            title.VerticalAlignment = VerticalAlignment.Center;
+            header.Children.Add(title);
+
+            root.Children.Add(header);
+
+            Border sep = new Border();
+            sep.Height = 1;
+            sep.Background = palette.Divider;
+            sep.Margin = new Thickness(2, 0, 2, 6);
+            root.Children.Add(sep);
+
+            for (int i = 0; i < apps.Count; i++)
+            {
+                TrayAppItemView item = apps[i];
+                Border row = new Border();
+                row.CornerRadius = new CornerRadius(9);
+                row.Padding = new Thickness(8, 6, 8, 6);
+                row.Margin = new Thickness(0, 1, 0, 1);
+                row.Background = item.IsActive ? palette.RailHover : Brushes.Transparent;
+                row.Cursor = Cursors.Hand;
+
+                DockPanel dp = new DockPanel();
+
+                Ellipse statusDot = new Ellipse();
+                statusDot.Width = 7;
+                statusDot.Height = 7;
+                statusDot.VerticalAlignment = VerticalAlignment.Center;
+                statusDot.Margin = new Thickness(6, 0, 2, 0);
+                statusDot.Fill = item.IsActive ? palette.Indicator : (item.IsRunning ? palette.Success : palette.Minor);
+                DockPanel.SetDock(statusDot, Dock.Right);
+                dp.Children.Add(statusDot);
+
+                Border iconWrap = new Border();
+                iconWrap.Width = 26;
+                iconWrap.Height = 26;
+                iconWrap.CornerRadius = new CornerRadius(13);
+                iconWrap.Background = palette.AvatarDiscBg;
+                iconWrap.BorderBrush = item.IsActive ? palette.Indicator : palette.AvatarDiscBorder;
+                iconWrap.BorderThickness = new Thickness(item.IsActive ? 1.5 : 1);
+                iconWrap.Margin = new Thickness(0, 0, 10, 0);
+                iconWrap.VerticalAlignment = VerticalAlignment.Center;
+                if (item.IconSource != null)
+                {
+                    Image img = new Image { Source = item.IconSource, Width = 16, Height = 16 };
+                    RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                    iconWrap.Child = img;
+                }
+                else
+                {
+                    TextBlock ch = new TextBlock();
+                    ch.Text = string.IsNullOrEmpty(item.Name) ? "?" : item.Name.Substring(0, 1);
+                    ch.FontSize = 11.5;
+                    ch.FontWeight = FontWeights.Bold;
+                    ch.Foreground = palette.Ink;
+                    ch.HorizontalAlignment = HorizontalAlignment.Center;
+                    ch.VerticalAlignment = VerticalAlignment.Center;
+                    iconWrap.Child = ch;
+                }
+                DockPanel.SetDock(iconWrap, Dock.Left);
+                dp.Children.Add(iconWrap);
+
+                StackPanel textSp = new StackPanel();
+                textSp.VerticalAlignment = VerticalAlignment.Center;
+                TextBlock nameTb = new TextBlock();
+                nameTb.Text = item.Name;
+                nameTb.FontSize = 12.5;
+                nameTb.FontWeight = item.IsActive ? FontWeights.Bold : FontWeights.SemiBold;
+                nameTb.Foreground = palette.Ink;
+                nameTb.TextTrimming = TextTrimming.CharacterEllipsis;
+                textSp.Children.Add(nameTb);
+
+                TextBlock subTb = new TextBlock();
+                subTb.Text = item.StatusText;
+                subTb.FontSize = 10.5;
+                subTb.Foreground = palette.Minor;
+                textSp.Children.Add(subTb);
+                dp.Children.Add(textSp);
+
+                row.Child = dp;
+
+                string capturedId = item.AppId;
+                bool capActive = item.IsActive;
+                row.MouseEnter += delegate(object s, MouseEventArgs e)
+                {
+                    if (!capActive) row.Background = palette.Hover;
+                };
+                row.MouseLeave += delegate(object s, MouseEventArgs e)
+                {
+                    if (!capActive) row.Background = Brushes.Transparent;
+                };
+                row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                {
+                    SafeClose();
+                    if (onSelectApp != null) onSelectApp(capturedId);
+                    e.Handled = true;
+                };
+                root.Children.Add(row);
+            }
+
+            _card.Child = root;
+            Content = _card;
+
+            MouseEnter += delegate(object s, MouseEventArgs e)
+            {
+                Action<bool> h = HoverChanged;
+                if (h != null) h(true);
+            };
+            MouseLeave += delegate(object s, MouseEventArgs e)
+            {
+                Action<bool> h = HoverChanged;
+                if (h != null) h(false);
+            };
+            Loaded += delegate(object s, RoutedEventArgs e)
+            {
+                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                _card.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+                _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+            };
+        }
+
+        public void PositionNearAnchorPx(RectPx anchorPx)
+        {
+            double dpiScale = 1.0;
+            try
+            {
+                uint dpi = NativeMethods.GetDpiForWindow(NativeMethods.FindWindow("Shell_TrayWnd", null));
+                if (dpi >= 72 && dpi <= 480) dpiScale = dpi / 96.0;
+            }
+            catch { }
+
+            Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double cardW = DesiredSize.Width > 0 ? DesiredSize.Width : 260;
+            double cardH = DesiredSize.Height > 0 ? DesiredSize.Height : 160;
+
+            double ax = (anchorPx.Left + anchorPx.Right) / 2.0 / dpiScale;
+            double topY = anchorPx.Top / dpiScale;
+
+            Left = ax - cardW / 2.0;
+            Top = topY - cardH + 6;
+
+            Rect wa = SystemParameters.WorkArea;
+            if (Left + cardW > wa.Right) Left = wa.Right - cardW;
+            if (Left < wa.Left) Left = wa.Left;
+            if (Top < wa.Top) Top = anchorPx.Bottom / dpiScale - 4;
+        }
+
+        public void SafeClose()
+        {
+            if (_closing) return;
+            _closing = true;
+            try { Close(); } catch { }
+        }
+    }
+}

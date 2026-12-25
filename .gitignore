@@ -1,0 +1,14 @@
+# Build outputs
+dist/
+*.log
+*.tmp
+*.new
+
+# Downloaded third-party binaries (auto-fetched by scripts/fetch_webview2.ps1)
+vendor/
+
+# IDE / OS metadata
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini
