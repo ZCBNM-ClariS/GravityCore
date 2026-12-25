@@ -31,7 +31,10 @@ namespace WindowDockHub
         private bool _initializing;
         private bool _disposed;
         private string _documentScriptId;
+        private string _statusScriptId;
         private static Task<CoreWebView2Environment> _sharedEnvTask;
+
+        public event Action<string, AppWorkStatus> WorkStatusReported;
 
         public string AppId
         {
@@ -156,15 +159,22 @@ namespace WindowDockHub
                 core.Settings.AreDevToolsEnabled = true;
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.IsZoomControlEnabled = true;
+                core.Settings.IsWebMessageEnabled = true;
 
                 core.NewWindowRequested += OnNewWindowRequested;
                 core.NavigationCompleted += OnNavigationCompleted;
+                core.WebMessageReceived += OnWebMessageReceived;
 
                 _initialized = true;
 
                 if (_applyGeminiWidescreen)
                 {
                     await RegisterDocumentScriptAsync(core);
+                }
+
+                if (ShouldAttachGeminiStatusMonitor())
+                {
+                    await RegisterStatusMonitorScriptAsync(core);
                 }
 
                 ApplyCoreTheme();
@@ -411,6 +421,174 @@ namespace WindowDockHub
             {
                 try { core.RemoveScriptToExecuteOnDocumentCreated(oldId); } catch { }
             }
+        }
+
+        private bool ShouldAttachGeminiStatusMonitor()
+        {
+            if (_applyGeminiWidescreen) return true;
+            if (!string.IsNullOrEmpty(_targetUrl) && _targetUrl.IndexOf("gemini.google.com", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return false;
+        }
+
+        private async Task RegisterStatusMonitorScriptAsync(CoreWebView2 core)
+        {
+            if (core == null || _disposed) return;
+            try
+            {
+                string oldId = _statusScriptId;
+                string newId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildGeminiStatusMonitorScript());
+                _statusScriptId = newId;
+                if (!string.IsNullOrEmpty(oldId))
+                {
+                    try { core.RemoveScriptToExecuteOnDocumentCreated(oldId); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("Failed to register Gemini status monitor script", ex);
+            }
+        }
+
+        private void OnWebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            if (_disposed) return;
+            try
+            {
+                string raw = e.TryGetWebMessageAsString();
+                if (string.IsNullOrEmpty(raw) || raw.IndexOf("gc_status", StringComparison.Ordinal) < 0)
+                    return;
+
+                AppWorkStatus status = AppWorkStatus.Idle;
+                if (raw.IndexOf("\"waiting\"", StringComparison.OrdinalIgnoreCase) >= 0)
+                    status = AppWorkStatus.Waiting;
+                else if (raw.IndexOf("\"working\"", StringComparison.OrdinalIgnoreCase) >= 0)
+                    status = AppWorkStatus.Working;
+                else if (raw.IndexOf("\"done\"", StringComparison.OrdinalIgnoreCase) >= 0)
+                    status = AppWorkStatus.Done;
+                else if (raw.IndexOf("\"idle\"", StringComparison.OrdinalIgnoreCase) >= 0)
+                    status = AppWorkStatus.Idle;
+                else
+                    return;
+
+                Action<string, AppWorkStatus> handler = WorkStatusReported;
+                if (handler != null) handler(_appId, status);
+            }
+            catch { }
+        }
+
+        public static string BuildGeminiStatusMonitorScript()
+        {
+            return @"(function() {
+  'use strict';
+  if (window.__gcStatusMonitorInstalled) return;
+  window.__gcStatusMonitorInstalled = true;
+
+  var lastState = 'idle';
+  var checkTimer = null;
+
+  function isVisible(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    if (!r || r.width < 2 || r.height < 2) return false;
+    try {
+      var cs = window.getComputedStyle(el);
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0))
+        return false;
+    } catch (e) {}
+    return true;
+  }
+
+  function postStatus(st) {
+    try {
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage(JSON.stringify({ type: 'gc_status', status: st }));
+      }
+    } catch (e) {}
+  }
+
+  function detectWaiting() {
+    try {
+      var host = (location && location.hostname ? location.hostname : '').toLowerCase();
+      if (host === 'accounts.google.com' || host.endsWith('.accounts.google.com')) return true;
+      var dialogs = document.querySelectorAll('[role=""dialog""], [aria-modal=""true""], mat-dialog-container');
+      for (var i = 0; i < dialogs.length; i++) {
+        var d = dialogs[i];
+        if (!isVisible(d)) continue;
+        var txt = (d.innerText || d.textContent || '').toLowerCase();
+        if (txt.indexOf('confirm') >= 0 || txt.indexOf('allow') >= 0 || txt.indexOf('sign in') >= 0 ||
+            txt.indexOf('login') >= 0 || txt.indexOf('确认') >= 0 || txt.indexOf('允许') >= 0 ||
+            txt.indexOf('登录') >= 0 || txt.indexOf('权限') >= 0) {
+          return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function detectWorking() {
+    try {
+      var stopBtns = document.querySelectorAll('button[aria-label*=""Stop""], button[aria-label*=""停止""], .stop-icon, [data-test-id*=""stop""]');
+      for (var i = 0; i < stopBtns.length; i++) {
+        if (isVisible(stopBtns[i])) return true;
+      }
+      var busy = document.querySelectorAll('model-response[aria-busy=""true""], mat-progress-spinner');
+      for (var j = 0; j < busy.length; j++) {
+        if (isVisible(busy[j])) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function evaluate() {
+    try {
+      var host = (location && location.hostname ? location.hostname : '').toLowerCase();
+      var onGemini = host === 'gemini.google.com' || host.endsWith('.gemini.google.com');
+      var onAccounts = host === 'accounts.google.com' || host.endsWith('.accounts.google.com');
+      if (!onGemini && !onAccounts) return;
+
+      var next = 'idle';
+      if (detectWaiting()) {
+        next = 'waiting';
+      } else if (detectWorking()) {
+        next = 'working';
+      }
+
+      if (next !== lastState) {
+        if (lastState === 'working' && next === 'idle') {
+          lastState = 'idle';
+          postStatus('done');
+        } else {
+          lastState = next;
+          postStatus(next);
+        }
+      }
+    } catch (e) {}
+  }
+
+  function scheduleEvaluate() {
+    if (checkTimer) return;
+    checkTimer = setTimeout(function() {
+      checkTimer = null;
+      evaluate();
+    }, 200);
+  }
+
+  function boot() {
+    evaluate();
+    try {
+      var mo = new MutationObserver(scheduleEvaluate);
+      mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy', 'aria-label', 'class', 'style'] });
+    } catch (e) {}
+    setInterval(evaluate, 1000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+  } else {
+    boot();
+  }
+})();";
         }
 
         private async Task ExecuteLiveWidescreenUpdateAsync()

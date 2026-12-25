@@ -22,14 +22,24 @@
 - **Win32 原生窗口嵌入**：支持将任意桌面软件（如编辑器、浏览器、工具软件）无缝内嵌至工作台。若您仍偏好使用本地客户端 `Gemini.exe`，可通过侧栏 **「+ → 选择本地程序」** 手动接入，实现双模式并存。
 - **添加网页应用**：通过侧栏 **「+ → 添加网页应用」** 可接入其他常用 Web 工具，并按需勾选是否启用 Gemini 宽屏样式补丁。
 
-### 3. 边栏自由排序、软件内重启退出与托盘控制（v1.0.1 新增）
+### 3. 双角标实时状态指示系统（v1.0.2 新增）
+- **运行状态与工作状态分离**：将侧栏应用头像重构为独立 WPF 控件 `AppAvatarBadge`，统一覆盖主侧栏（折叠/展开）、全屏悬浮侧栏与系统托盘悬停卡片，带不透明细描边确保深浅背景下清晰可辨。
+  - **左上角（运行状态）**：运行中绿点 `#22C55E` / 未运行灰点 `#6B7280`，外圈蓝环继续标示当前激活页面。
+  - **右下角（工作/模式状态）**：未运行或静默时自动缩放淡出隐藏；AI 应用支持**转圈加载动画（工作中）**、**黄点 `#EAB308`（等待交互）**、**蓝点 `#3B82F6`（新结果待查看）**；FlClash 支持**蓝点 `#3B82F6`（系统代理）**、**红点 `#EF4444`（TUN 虚拟网卡）**、**黄点 `#EAB308`（代理异常）**。
+- **实时监听引擎**：
+  - **Antigravity**：通过官方全局生命周期 Hooks（`scripts/gravitycore_status_hook.js`）实时上报多会话状态，按「等待交互 > 工作中 > 已完成」聚合。
+  - **Gemini**：双路兼容原生桌面版日志增量尾读与内置 WebView2 DOM `MutationObserver` 状态上报。
+  - **FlClash**：纯本地零外网流量探测（TUN 网卡 + 系统代理注册表 + `FlClashCore` 存活与本地端口健康检测），按「异常 > TUN > 系统代理」展示。
+- **AI 蓝点已读与平滑动画**：后台/失焦完成常亮蓝点，切回该应用或窗口即自动清除；前台注视下完成短闪 3 秒自动淡出。状态切换采用原地增量刷新与平滑过渡动画，零视觉树重建闪烁。
+
+### 4. 边栏自由排序、软件内重启退出与托盘控制（v1.0.1 新增）
 - **边栏自由拖拽排序**：折叠/展开侧栏及沉浸全屏悬停栏均支持按住拖动排序（带实时插入指示线，松手即持久化），并同步更新 `Alt + 1 ~ 9` 快捷键顺序与系统托盘卡片顺序；「窗口管理」弹窗也提供 `↑` / `↓` 排序按钮。
 - **右键软件内重启与退出**：
   - 原生桌面软件支持在引力核内优雅重启（超时 2.5 秒自动兜底清理残留进程后重新拉起并内嵌）与退出软件（保留侧栏图标，与「从侧栏移除」区分）。
   - 内置 WebView2 网页容器支持刷新网页、重启容器（重建内核释放内存）、在系统浏览器打开、打开 DevTools 开发者工具及退出容器释放内存。
 - **系统托盘悬停快捷控制卡片**：鼠标移到右下角引力核托盘图标上弹出快捷控制卡片，每行支持点击切换、直接「重启 / 退出」，点击「`···`」可直接唤出该嵌入软件原本被隐藏的原生托盘右键菜单（网页容器则弹出刷新 / 宽屏 / 浏览器打开等功能菜单）；底部提供「显示主窗口」与「设置」入口，并适配多屏与溢出托盘区（`^`）精准定位。
 
-### 4. 高效多任务与桌面体验
+### 5. 高效多任务与桌面体验
 - **左右 / 上下并排分屏**：悬停分屏按钮或按 `Alt + S` 即可让原生应用与内置 WebView2 页面并排协作。
 - **毛玻璃侧栏与全屏边缘呼出**：支持折叠/展开侧栏、深色/浅色/跟随系统主题，沉浸全屏时将鼠标移至屏幕左缘即可呼出悬浮侧栏。
 - **托盘整合与安全退出**：支持将已接入原生软件的托盘图标收拢到单一入口；退出或升级时自动安全释放已内嵌的桌面窗口，保护您的工作状态不丢失。
@@ -47,7 +57,7 @@
 
 ## 安装与升级
 
-1. 前往 [Releases](https://github.com/ZCBNM-ClariS/GravityCore/releases) 下载单文件安装包 **`GravityCore_Setup_v1.0.1.exe`**。
+1. 前往 [Releases](https://github.com/ZCBNM-ClariS/GravityCore/releases) 下载单文件安装包 **`GravityCore_Setup_v1.0.2.exe`**。
 2. 双击运行并点击 **「立即安装」**（若检测到旧版本，会自动显示为 **「覆盖升级」**）。
 3. 首次使用 Gemini 时在内置容器中登录您的 Google 账号即可；登录态会自动保存在 `%APPDATA%\WindowDockHub\WebView2Data`。
 4. 点击左下角 **「设置」** 齿轮图标，即可随时开关或调整 **「宽屏聊天模式」**。
@@ -76,7 +86,7 @@ cd GravityCore
 # 2. 编译主程序（首次会自动从 NuGet 下载官方 Microsoft.Web.WebView2 依赖）
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# 3. 打包单文件安装程序（输出 dist\GravityCore_Setup_v1.0.1.exe）
+# 3. 打包单文件安装程序（输出 dist\GravityCore_Setup_v1.0.2.exe）
 powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 ```
 
@@ -90,9 +100,11 @@ powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 GravityCore/
 ├── assets/                   # 应用图标（gravitycore_icon.png / app.ico）
 ├── installer/                # 单文件安装与覆盖升级程序源码
-├── scripts/                  # 官方 WebView2 依赖自动拉取脚本
+├── scripts/                  # 官方 WebView2 依赖拉取与 Antigravity 状态 Hook 脚本
 ├── src/                      # 主程序源码（WinForms/WPF + Win32 + WebView2）
-│   ├── AssemblyInfo.cs       # 程序集信息与版本号（1.0.1.0）
+│   ├── AppAvatarBadge.cs     # 解耦的双角标状态头像组件（含旋转加载动画）
+│   ├── AppStatusMonitor.cs   # Antigravity / Gemini / FlClash 实时状态监控引擎
+│   ├── AssemblyInfo.cs       # 程序集信息与版本号（1.0.2.0）
 │   ├── Dialogs.cs            # 设置（含宽屏聊天控制）、窗口管理与添加应用弹窗
 │   ├── EmbeddedPane.cs       # Win32 原生窗口嵌入与边框控制容器
 │   ├── Models.cs             # 配置持久化与旧版平滑迁移
@@ -108,7 +120,8 @@ GravityCore/
 ├── LICENSE                   # MIT 开源协议
 ├── README.md                 # 项目说明文档
 ├── RELEASE_NOTES_v1.0.0.md   # v1.0.0 发布说明
-└── RELEASE_NOTES_v1.0.1.md   # v1.0.1 发布说明
+├── RELEASE_NOTES_v1.0.1.md   # v1.0.1 发布说明
+└── RELEASE_NOTES_v1.0.2.md   # v1.0.2 发布说明
 ```
 
 ---

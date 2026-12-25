@@ -99,6 +99,8 @@ $sources = @(
     (Join-Path $root 'src\NativeMethods.cs'),
     (Join-Path $root 'src\Models.cs'),
     (Join-Path $root 'src\Theme.cs'),
+    (Join-Path $root 'src\AppAvatarBadge.cs'),
+    (Join-Path $root 'src\AppStatusMonitor.cs'),
     (Join-Path $root 'src\EmbeddedPane.cs'),
     (Join-Path $root 'src\WebViewPane.cs'),
     (Join-Path $root 'src\WindowDockManager.cs'),

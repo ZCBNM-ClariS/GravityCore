@@ -45,6 +45,16 @@ namespace WindowDockHub
         public SolidColorBrush Success;
         public SolidColorBrush Warning;
         public SolidColorBrush MenuBorder;
+        public SolidColorBrush SidebarBadgeStroke;
+        public SolidColorBrush HoverRailBadgeStroke;
+        public SolidColorBrush CardBadgeStroke;
+        public SolidColorBrush BadgeOnline;
+        public SolidColorBrush BadgeOffline;
+        public SolidColorBrush BadgeWaiting;
+        public SolidColorBrush BadgeDone;
+        public SolidColorBrush BadgeTun;
+        public SolidColorBrush BadgeSpinnerArc;
+        public SolidColorBrush BadgeSpinnerTrack;
 
         public static SolidColorBrush Brush(string hex)
         {
@@ -116,6 +126,16 @@ namespace WindowDockHub
                 p.Success = Brush("#34D399");
                 p.Warning = Brush("#F59E0B");
                 p.MenuBorder = Brush("#383838");
+                p.SidebarBadgeStroke = Brush("#1E222B");
+                p.HoverRailBadgeStroke = Brush("#24262C");
+                p.CardBadgeStroke = Brush("#24262C");
+                p.BadgeOnline = Brush("#22C55E");
+                p.BadgeOffline = Brush("#6B7280");
+                p.BadgeWaiting = Brush("#EAB308");
+                p.BadgeDone = Brush("#3B82F6");
+                p.BadgeTun = Brush("#EF4444");
+                p.BadgeSpinnerArc = Brush("#60A5FA");
+                p.BadgeSpinnerTrack = BrushA("#3B82F6", 0.26);
             }
             else
             {
@@ -151,6 +171,16 @@ namespace WindowDockHub
                 p.Success = Brush("#10B981");
                 p.Warning = Brush("#D97706");
                 p.MenuBorder = Brush("#DCE3F0");
+                p.SidebarBadgeStroke = Brush("#F4F7FC");
+                p.HoverRailBadgeStroke = Brush("#FFFFFF");
+                p.CardBadgeStroke = Brush("#FFFFFF");
+                p.BadgeOnline = Brush("#22C55E");
+                p.BadgeOffline = Brush("#6B7280");
+                p.BadgeWaiting = Brush("#EAB308");
+                p.BadgeDone = Brush("#3B82F6");
+                p.BadgeTun = Brush("#EF4444");
+                p.BadgeSpinnerArc = Brush("#2563EB");
+                p.BadgeSpinnerTrack = BrushA("#2563EB", 0.22);
             }
             return p;
         }
@@ -1385,6 +1415,7 @@ namespace WindowDockHub
         public bool IsActive;
         public bool IsRunning;
         public bool IsRestarting;
+        public AppWorkStatus WorkStatus;
         public bool IsWebView;
         public bool IsGeminiWidescreen;
         public bool WidescreenOn;
@@ -1556,56 +1587,12 @@ namespace WindowDockHub
                 DockPanel.SetDock(actions, Dock.Right);
                 dp.Children.Add(actions);
 
-                // Left avatar disc with status dot overlay
-                Grid iconHost = new Grid();
-                iconHost.Width = 30;
-                iconHost.Height = 30;
+                // Left avatar disc with dual-badge status indicator
+                AppAvatarBadge iconHost = new AppAvatarBadge(32, 28, 17, 8.5, 1.4, palette.CardBadgeStroke);
                 iconHost.Margin = new Thickness(0, 0, 10, 0);
                 iconHost.VerticalAlignment = VerticalAlignment.Center;
-
-                Border iconWrap = new Border();
-                iconWrap.Width = 28;
-                iconWrap.Height = 28;
-                iconWrap.CornerRadius = new CornerRadius(14);
-                iconWrap.Background = palette.AvatarDiscBg;
-                iconWrap.BorderBrush = item.IsActive ? palette.Indicator : palette.AvatarDiscBorder;
-                iconWrap.BorderThickness = new Thickness(item.IsActive ? 1.5 : 1);
-                if (item.IconSource != null)
-                {
-                    Image img = new Image { Source = item.IconSource, Width = 17, Height = 17 };
-                    RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                    iconWrap.Child = img;
-                }
-                else if (item.IsWebView)
-                {
-                    iconWrap.Child = item.IsGeminiWidescreen
-                        ? VectorIcons.GeminiSparkleIcon(16)
-                        : VectorIcons.WebGlobeIcon(palette.Accent, 15);
-                }
-                else
-                {
-                    TextBlock ch = new TextBlock();
-                    ch.Text = string.IsNullOrEmpty(item.Name) ? "?" : item.Name.Substring(0, 1);
-                    ch.FontSize = 11.5;
-                    ch.FontWeight = FontWeights.Bold;
-                    ch.Foreground = palette.Ink;
-                    ch.HorizontalAlignment = HorizontalAlignment.Center;
-                    ch.VerticalAlignment = VerticalAlignment.Center;
-                    iconWrap.Child = ch;
-                }
-                iconHost.Children.Add(iconWrap);
-
-                Ellipse statusDot = new Ellipse();
-                statusDot.Width = 8.5;
-                statusDot.Height = 8.5;
-                statusDot.HorizontalAlignment = HorizontalAlignment.Right;
-                statusDot.VerticalAlignment = VerticalAlignment.Bottom;
-                statusDot.Stroke = palette.Paper;
-                statusDot.StrokeThickness = 1.4;
-                statusDot.Fill = item.IsRestarting
-                    ? palette.Warning
-                    : (item.IsActive ? palette.Indicator : (item.IsRunning ? palette.Success : palette.Minor));
-                iconHost.Children.Add(statusDot);
+                iconHost.SetContent(item.IconSource, item.IsWebView, item.IsGeminiWidescreen, item.Name, palette);
+                iconHost.UpdateState(item.IsRunning, item.WorkStatus, item.IsActive, palette, palette.CardBadgeStroke, false);
 
                 DockPanel.SetDock(iconHost, Dock.Left);
                 dp.Children.Add(iconHost);

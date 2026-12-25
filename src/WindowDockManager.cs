@@ -23,6 +23,7 @@ namespace WindowDockHub
         public IntPtr LooseHwnd { get; set; }
         public bool IsLaunching { get; set; }
         public bool IsRestarting { get; set; }
+        public AppWorkStatus WorkStatus { get; set; }
         public DateTime SuppressWatchdogUntilUtc { get; set; }
         public ImageSource IconSource { get; set; }
 
@@ -82,6 +83,7 @@ namespace WindowDockHub
         private DispatcherTimer _watchdogTimer;
         private DispatcherTimer _fitRetryTimer;
         private DispatcherTimer _clientDragTimer;
+        private AppStatusMonitor _statusMonitor;
         private int _fitRetryCount;
         private bool _clientDragActive;
         private EmbeddedPane _dragPane;
@@ -96,6 +98,7 @@ namespace WindowDockHub
         private Func<double> _getHostDpiScale;
 
         public event Action StateChanged;
+        public event Action WorkStatusChanged;
         public event Action ThemeChanged;
         public event Action ImmersiveChanged;
         public event Action<bool> ClientDragChanged;
@@ -229,21 +232,32 @@ namespace WindowDockHub
                 _config.GeminiWidescreenMaxWidthPx);
 
             st.WebPane = wp;
+            wp.WorkStatusReported += OnWebViewWorkStatusReported;
             if (_attachWebElement != null)
                 _attachWebElement(wp.RootElement);
             return wp;
+        }
+
+        private void OnWebViewWorkStatusReported(string appId, AppWorkStatus status)
+        {
+            if (_statusMonitor != null)
+                _statusMonitor.ReportWebViewStatus(appId, status);
         }
 
         private void DisposeWebPane(ManagedAppState st)
         {
             if (st == null || st.WebPane == null) return;
             WebViewPane wp = st.WebPane;
+            wp.WorkStatusReported -= OnWebViewWorkStatusReported;
             st.WebPane = null;
             if (_detachWebElement != null)
             {
                 try { _detachWebElement(wp.RootElement); } catch { }
             }
             wp.Dispose();
+            st.WorkStatus = AppWorkStatus.Idle;
+            if (_statusMonitor != null)
+                _statusMonitor.NotifyAppRunningChanged(st.Config.Id, false);
         }
 
         public void ReloadWebApp(string appId)
@@ -344,6 +358,75 @@ namespace WindowDockHub
             _clientDragTimer = new DispatcherTimer(DispatcherPriority.Input, _dispatcher);
             _clientDragTimer.Interval = TimeSpan.FromMilliseconds(8);
             _clientDragTimer.Tick += ClientDragTimerTick;
+
+            if (_statusMonitor == null)
+            {
+                _statusMonitor = new AppStatusMonitor(GetAppsSnapshot, IsAppBeingViewed, OnStatusesUpdatedFromMonitor);
+                _statusMonitor.Start();
+            }
+        }
+
+        private List<ManagedAppState> GetAppsSnapshot()
+        {
+            return new List<ManagedAppState>(_apps);
+        }
+
+        private bool IsAppBeingViewed(string appId)
+        {
+            if (_disposed || _hostHwnd == IntPtr.Zero || string.IsNullOrEmpty(appId)) return false;
+            try
+            {
+                if (!NativeMethods.IsWindowVisible(_hostHwnd) || NativeMethods.IsIconic(_hostHwnd))
+                    return false;
+
+                bool isVisibleApp = string.Equals(_activeAppId, appId, StringComparison.OrdinalIgnoreCase) ||
+                                    (_isSplitScreen && string.Equals(_splitSecondaryAppId, appId, StringComparison.OrdinalIgnoreCase));
+                if (!isVisibleApp) return false;
+
+                IntPtr fg = NativeMethods.GetForegroundWindow();
+                if (fg == IntPtr.Zero) return false;
+                if (fg == _hostHwnd) return true;
+                if (NativeMethods.IsChild(_hostHwnd, fg)) return true;
+                if (NativeMethods.GetAncestor(fg, NativeMethods.GA_ROOT) == _hostHwnd) return true;
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void OnStatusesUpdatedFromMonitor(Dictionary<string, AppWorkStatus> updates)
+        {
+            if (_disposed || updates == null || updates.Count == 0) return;
+            _dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (_disposed) return;
+                bool changed = false;
+                for (int i = 0; i < _apps.Count; i++)
+                {
+                    ManagedAppState st = _apps[i];
+                    if (st == null || st.Config == null) continue;
+                    AppWorkStatus next;
+                    if (!updates.TryGetValue(st.Config.Id, out next)) continue;
+                    if (!st.IsRunning) next = AppWorkStatus.Idle;
+                    if (st.WorkStatus != next)
+                    {
+                        st.WorkStatus = next;
+                        changed = true;
+                    }
+                }
+                if (changed) NotifyWorkStatusChanged();
+            }));
+        }
+
+        public void NotifyHostForegroundActivated()
+        {
+            if (_statusMonitor == null) return;
+            if (!string.IsNullOrEmpty(_activeAppId))
+                _statusMonitor.MarkAppViewed(_activeAppId);
+            if (_isSplitScreen && !string.IsNullOrEmpty(_splitSecondaryAppId))
+                _statusMonitor.MarkAppViewed(_splitSecondaryAppId);
         }
 
         private void StartFitRetries()
@@ -576,6 +659,8 @@ namespace WindowDockHub
                 {
                     st.Pane.RestoreAndCleanup(false);
                     st.Pane = null;
+                    st.WorkStatus = AppWorkStatus.Idle;
+                    if (_statusMonitor != null) _statusMonitor.NotifyAppRunningChanged(st.Config.Id, false);
                     changed = true;
                 }
                 else if (st.Pane == null && !string.IsNullOrEmpty(st.Config.ProcessName))
@@ -907,6 +992,8 @@ namespace WindowDockHub
                 target.WebPane.FocusContent();
             else if (target.Pane != null && target.Pane.IsValid)
                 target.Pane.FocusChild();
+            if (_statusMonitor != null)
+                _statusMonitor.MarkAppViewed(target.Config.Id);
             NotifyStateChanged();
         }
 
@@ -952,6 +1039,7 @@ namespace WindowDockHub
             }
             EmbedIntoHost(st, newHwnd);
             _activeAppId = appId;
+            if (_statusMonitor != null) _statusMonitor.MarkAppViewed(appId);
             LayoutEmbeddedPanes(false);
             NotifyStateChanged();
         }
@@ -1035,6 +1123,11 @@ namespace WindowDockHub
             _isImmersiveFullscreen = false;
             _isSplitScreen = true;
             _splitSecondaryAppId = secondary.Config.Id;
+            if (_statusMonitor != null)
+            {
+                _statusMonitor.MarkAppViewed(primary.Config.Id);
+                _statusMonitor.MarkAppViewed(secondary.Config.Id);
+            }
             RaiseImmersiveChanged();
             LayoutEmbeddedPanes(false);
             NotifyStateChanged();
@@ -1172,6 +1265,7 @@ namespace WindowDockHub
                 v.IconSource = st.IconSource;
                 v.IsRunning = st.IsRunning;
                 v.IsRestarting = st.IsRestarting;
+                v.WorkStatus = st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle;
                 v.IsWebView = st.Config.IsWebView;
                 v.IsGeminiWidescreen = st.Config.ShouldApplyGeminiWidescreen();
                 v.WidescreenOn = _config.GeminiWidescreenEnabled;
@@ -1179,8 +1273,11 @@ namespace WindowDockHub
                 v.HasNativeTrayMenu = !st.Config.IsWebView && st.IsRunning &&
                     TrayConsolidator.HasLiveTrayIconForApp(st.Config.Id, st.Config, _selfPid, _hostHwnd);
                 v.IsActive = (st.Config.Id == _activeAppId) || (_isSplitScreen && st.Config.Id == _splitSecondaryAppId);
+                string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(st.WorkStatus) : string.Empty;
                 if (st.IsRestarting)
                     v.StatusText = "正在重启…";
+                else if (!string.IsNullOrEmpty(workLbl))
+                    v.StatusText = (v.IsActive ? (_isSplitScreen ? "并排 · " : "当前 · ") : string.Empty) + workLbl;
                 else if (v.IsActive)
                     v.StatusText = _isSplitScreen ? "并排显示中" : "当前显示";
                 else if (st.Config.IsWebView && st.IsEmbedded)
@@ -1463,6 +1560,8 @@ namespace WindowDockHub
             st.LooseHwnd = IntPtr.Zero;
             st.IsLaunching = false;
             st.IsRestarting = false;
+            st.WorkStatus = AppWorkStatus.Idle;
+            if (_statusMonitor != null) _statusMonitor.NotifyAppRunningChanged(appId, false);
 
             TrayConsolidator.RestoreByAppId(appId);
 
@@ -1588,7 +1687,9 @@ namespace WindowDockHub
 
             st.IsRestarting = true;
             st.IsLaunching = true;
+            st.WorkStatus = AppWorkStatus.Idle;
             st.SuppressWatchdogUntilUtc = DateTime.UtcNow.AddSeconds(30);
+            if (_statusMonitor != null) _statusMonitor.NotifyAppRunningChanged(appId, false);
 
             List<IntPtr> toClose;
             List<uint> extraPids;
@@ -2025,6 +2126,12 @@ namespace WindowDockHub
             if (h != null) h();
         }
 
+        private void NotifyWorkStatusChanged()
+        {
+            Action h = WorkStatusChanged;
+            if (h != null) h();
+        }
+
         private void EmitStatus(string msg)
         {
             Action<string> h = StatusMessage;
@@ -2039,6 +2146,7 @@ namespace WindowDockHub
             if (_watchdogTimer != null) { _watchdogTimer.Stop(); _watchdogTimer = null; }
             if (_fitRetryTimer != null) { _fitRetryTimer.Stop(); _fitRetryTimer = null; }
             if (_clientDragTimer != null) { _clientDragTimer.Stop(); _clientDragTimer = null; }
+            if (_statusMonitor != null) { _statusMonitor.Dispose(); _statusMonitor = null; }
             for (int i = 0; i < _apps.Count; i++)
             {
                 if (_apps[i].WebPane != null) DisposeWebPane(_apps[i]);

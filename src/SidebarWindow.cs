@@ -34,6 +34,17 @@ namespace WindowDockHub
         private StackPanel _brandPanel;
         private TextBlock _railTitleBlock;
         private Button _foldBtn;
+        private class AppRowVisualRefs
+        {
+            public string AppId;
+            public Border Row;
+            public AppAvatarBadge Badge;
+            public TextBlock StatusTb;
+            public int Index;
+        }
+
+        private readonly Dictionary<string, AppRowVisualRefs> _appRowRefs = new Dictionary<string, AppRowVisualRefs>(StringComparer.OrdinalIgnoreCase);
+
         private StackPanel _appIconsPanel;
         private Canvas _dragOverlayCanvas;
         private Border _dragInsertLine;
@@ -91,6 +102,7 @@ namespace WindowDockHub
             _palette = UiPalette.ForDark(_manager.IsDarkTheme);
 
             _manager.StateChanged += OnManagerStateChanged;
+            _manager.WorkStatusChanged += OnWorkStatusChanged;
             _manager.ThemeChanged += OnThemeChanged;
             _manager.ImmersiveChanged += OnImmersiveChanged;
             _manager.ClientDragChanged += OnClientDragChanged;
@@ -608,17 +620,59 @@ namespace WindowDockHub
             _dragInsertLine.Visibility = Visibility.Visible;
         }
 
+        private string FormatAppTooltip(ManagedAppState st, int index)
+        {
+            string hotkeyHint = index < 9 ? string.Format(" (Alt+{0})", index + 1) : string.Empty;
+            string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(st.WorkStatus) : string.Empty;
+            string tipState;
+            if (st.IsRestarting)
+                tipState = " · 正在重启…";
+            else if (st.Config.IsWebView)
+                tipState = st.IsEmbedded ? " · 内置网页容器" : " · 网页容器未加载";
+            else
+                tipState = st.IsEmbedded ? " · 已内嵌" : (st.IsLaunching ? " · 启动中…" : " · 点击启动");
+
+            if (!string.IsNullOrEmpty(workLbl))
+                tipState += " · " + workLbl;
+
+            return st.Config.Name + hotkeyHint + tipState + "（拖拽可排序，右键更多）";
+        }
+
+        private string FormatExpandedSubtitle(ManagedAppState st)
+        {
+            if (st.IsRestarting)
+                return "正在重启…";
+
+            string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(st.WorkStatus) : string.Empty;
+            if (st.Config.IsWebView)
+            {
+                if (!st.IsEmbedded)
+                    return "未启动 · 点击加载";
+                if (!string.IsNullOrEmpty(workLbl))
+                    return workLbl + " · 内置网页";
+                return st.Config.ShouldApplyGeminiWidescreen()
+                    ? (_manager.Config.GeminiWidescreenEnabled ? "内置网页 · 宽屏已开启" : "内置网页 · 默认宽度")
+                    : "内置网页容器";
+            }
+
+            if (st.IsEmbedded)
+                return !string.IsNullOrEmpty(workLbl) ? ("已接入 · " + workLbl) : "已接入 · 运行中";
+            if (st.IsLaunching)
+                return "正在启动…";
+            return "未启动 · 点击拉起";
+        }
+
         private void RebuildAppRows(StackPanel panel, bool expanded)
         {
             ResetAppDragState();
             panel.Children.Clear();
+            _appRowRefs.Clear();
             List<ManagedAppState> apps = _manager.Apps;
 
             for (int i = 0; i < apps.Count; i++)
             {
                 ManagedAppState st = apps[i];
                 bool isActive = (st.Config.Id == _manager.ActiveAppId);
-                string hotkeyHint = i < 9 ? string.Format(" (Alt+{0})", i + 1) : string.Empty;
 
                 Border row = new Border();
                 row.Height = expanded ? 60 : 56;
@@ -626,12 +680,7 @@ namespace WindowDockHub
                 row.CornerRadius = new CornerRadius(expanded ? 12 : 0);
                 row.Cursor = Cursors.Hand;
                 row.Background = (expanded && isActive) ? _palette.RailHover : Brushes.Transparent;
-                string tipState = st.IsRestarting
-                    ? " · 正在重启…"
-                    : (st.Config.IsWebView
-                        ? (st.IsEmbedded ? " · 内置网页容器" : " · 网页容器未加载")
-                        : (st.IsEmbedded ? " · 已内嵌" : (st.IsLaunching ? " · 启动中…" : " · 点击启动")));
-                row.ToolTip = st.Config.Name + hotkeyHint + tipState + "（拖拽可排序，右键更多）";
+                row.ToolTip = FormatAppTooltip(st, i);
 
                 Grid g = new Grid();
                 if (expanded)
@@ -640,83 +689,21 @@ namespace WindowDockHub
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 }
 
-                Grid tileHost = new Grid();
-                tileHost.Width = 46;
-                tileHost.Height = 46;
-                tileHost.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-                if (expanded) tileHost.Margin = new Thickness(6, 0, 0, 0);
-                tileHost.VerticalAlignment = VerticalAlignment.Center;
+                AppAvatarBadge badge = new AppAvatarBadge(46, CIRCLE_SIZE, 24, 10.5, 1.8, _palette.SidebarBadgeStroke);
+                badge.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+                if (expanded) badge.Margin = new Thickness(6, 0, 0, 0);
+                badge.VerticalAlignment = VerticalAlignment.Center;
+                badge.SetContent(st.IconSource, st.Config.IsWebView, st.Config.ShouldApplyGeminiWidescreen(), st.Config.Name, _palette);
+                badge.UpdateState(st.IsRunning, st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle, isActive, _palette, _palette.SidebarBadgeStroke, false);
 
                 ScaleTransform stf = new ScaleTransform(1.0, 1.0);
-                tileHost.RenderTransform = stf;
-                tileHost.RenderTransformOrigin = new Point(0.5, 0.5);
+                badge.RenderTransform = stf;
+                badge.RenderTransformOrigin = new Point(0.5, 0.5);
 
-                Border circle = new Border();
-                circle.Width = CIRCLE_SIZE;
-                circle.Height = CIRCLE_SIZE;
-                circle.CornerRadius = new CornerRadius(CIRCLE_SIZE / 2.0);
-                circle.Background = _palette.AvatarDiscBg;
-                circle.BorderBrush = isActive ? Brushes.Transparent : _palette.AvatarDiscBorder;
-                circle.BorderThickness = new Thickness(isActive ? 0 : 1);
-                circle.HorizontalAlignment = HorizontalAlignment.Center;
-                circle.VerticalAlignment = VerticalAlignment.Center;
-                circle.Opacity = (st.IsRunning || isActive) ? 1.0 : 0.72;
+                Grid.SetColumn(badge, 0);
+                g.Children.Add(badge);
 
-                if (st.IconSource != null)
-                {
-                    Image img = new Image { Source = st.IconSource, Width = 24, Height = 24 };
-                    RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                    circle.Child = img;
-                }
-                else if (st.Config.IsWebView)
-                {
-                    circle.Child = st.Config.ShouldApplyGeminiWidescreen()
-                        ? VectorIcons.GeminiSparkleIcon(22)
-                        : VectorIcons.WebGlobeIcon(_palette.Accent, 21);
-                }
-                else
-                {
-                    TextBlock letter = new TextBlock();
-                    letter.Text = string.IsNullOrEmpty(st.Config.Name) ? "?" : st.Config.Name.Substring(0, 1);
-                    letter.FontSize = 15.5;
-                    letter.FontWeight = FontWeights.Bold;
-                    letter.Foreground = _palette.Ink;
-                    letter.HorizontalAlignment = HorizontalAlignment.Center;
-                    letter.VerticalAlignment = VerticalAlignment.Center;
-                    circle.Child = letter;
-                }
-                tileHost.Children.Add(circle);
-
-                if (isActive)
-                {
-                    Ellipse ring = new Ellipse();
-                    ring.Width = CIRCLE_SIZE;
-                    ring.Height = CIRCLE_SIZE;
-                    ring.Stroke = _palette.Indicator;
-                    ring.StrokeThickness = 2.4;
-                    ring.HorizontalAlignment = HorizontalAlignment.Center;
-                    ring.VerticalAlignment = VerticalAlignment.Center;
-                    ring.IsHitTestVisible = false;
-                    tileHost.Children.Add(ring);
-                }
-
-                if (st.IsRunning || st.IsLaunching || st.IsRestarting)
-                {
-                    Ellipse dot = new Ellipse();
-                    dot.Width = 10;
-                    dot.Height = 10;
-                    dot.Fill = (st.IsLaunching || st.IsRestarting) ? _palette.Warning : _palette.Success;
-                    dot.Stroke = _palette.CapsuleBg;
-                    dot.StrokeThickness = 1.8;
-                    dot.HorizontalAlignment = HorizontalAlignment.Right;
-                    dot.VerticalAlignment = VerticalAlignment.Bottom;
-                    dot.Margin = new Thickness(0, 0, 2, 2);
-                    tileHost.Children.Add(dot);
-                }
-
-                Grid.SetColumn(tileHost, 0);
-                g.Children.Add(tileHost);
-
+                TextBlock statusTb = null;
                 if (expanded)
                 {
                     StackPanel textSp = new StackPanel();
@@ -732,24 +719,8 @@ namespace WindowDockHub
                     nameTb.TextTrimming = TextTrimming.CharacterEllipsis;
                     textSp.Children.Add(nameTb);
 
-                    TextBlock statusTb = new TextBlock();
-                    if (st.IsRestarting)
-                    {
-                        statusTb.Text = "正在重启…";
-                    }
-                    else if (st.Config.IsWebView)
-                    {
-                        if (!st.IsEmbedded)
-                            statusTb.Text = "未启动 · 点击加载";
-                        else
-                            statusTb.Text = st.Config.ShouldApplyGeminiWidescreen()
-                                ? (_manager.Config.GeminiWidescreenEnabled ? "内置网页 · 宽屏已开启" : "内置网页 · 默认宽度")
-                                : "内置网页容器";
-                    }
-                    else
-                    {
-                        statusTb.Text = st.IsEmbedded ? "已接入 · 运行中" : (st.IsLaunching ? "正在启动…" : "未启动 · 点击拉起");
-                    }
+                    statusTb = new TextBlock();
+                    statusTb.Text = FormatExpandedSubtitle(st);
                     statusTb.FontSize = 11.5;
                     statusTb.Foreground = _palette.Minor;
                     statusTb.Margin = new Thickness(0, 2, 0, 0);
@@ -759,6 +730,14 @@ namespace WindowDockHub
                     Grid.SetColumn(textSp, 1);
                     g.Children.Add(textSp);
                 }
+
+                AppRowVisualRefs visualRef = new AppRowVisualRefs();
+                visualRef.AppId = st.Config.Id;
+                visualRef.Row = row;
+                visualRef.Badge = badge;
+                visualRef.StatusTb = statusTb;
+                visualRef.Index = i;
+                _appRowRefs[st.Config.Id] = visualRef;
 
                 row.Child = g;
 
@@ -1442,6 +1421,41 @@ namespace WindowDockHub
             Dispatcher.BeginInvoke(new Action(delegate() { RebuildVisuals(); }));
         }
 
+        private void OnWorkStatusChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate() { RefreshAppStatusesInPlace(); }));
+        }
+
+        private void RefreshAppStatusesInPlace()
+        {
+            List<ManagedAppState> apps = _manager.Apps;
+            for (int i = 0; i < apps.Count; i++)
+            {
+                ManagedAppState st = apps[i];
+                if (st == null || st.Config == null) continue;
+                AppRowVisualRefs refs;
+                if (_appRowRefs.TryGetValue(st.Config.Id, out refs) && refs != null)
+                {
+                    bool isSelected = (st.Config.Id == _manager.ActiveAppId);
+                    refs.Badge.UpdateState(
+                        st.IsRunning,
+                        st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle,
+                        isSelected,
+                        _palette,
+                        _palette.SidebarBadgeStroke,
+                        true);
+                    refs.Row.ToolTip = FormatAppTooltip(st, i);
+                    if (refs.StatusTb != null)
+                        refs.StatusTb.Text = FormatExpandedSubtitle(st);
+                }
+            }
+
+            if (_hoverRailWin != null && _hoverRailWin.IsVisible)
+            {
+                _hoverRailWin.UpdateStatusesInPlace(_manager, _palette);
+            }
+        }
+
         private void OnSourceInitialized(object sender, EventArgs e)
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
@@ -1651,6 +1665,7 @@ namespace WindowDockHub
                     {
                         _manager.FocusActiveChild();
                         _manager.HandleHostMoved();
+                        _manager.NotifyHostForegroundActivated();
                     }));
                 }
             }
@@ -1969,6 +1984,7 @@ namespace WindowDockHub
         private readonly Action<bool> _onDragChanged;
         private readonly Border _shell;
         private readonly StackPanel _appsPanel;
+        private readonly Dictionary<string, AppAvatarBadge> _hoverBadges = new Dictionary<string, AppAvatarBadge>(StringComparer.OrdinalIgnoreCase);
         private readonly Canvas _dragOverlay;
         private readonly Border _dragLine;
         private string _dragAppId;
@@ -2117,6 +2133,25 @@ namespace WindowDockHub
             _dragLine.Visibility = Visibility.Visible;
         }
 
+        public void UpdateStatusesInPlace(WindowDockManager manager, UiPalette p)
+        {
+            List<ManagedAppState> apps = manager.Apps;
+            for (int i = 0; i < apps.Count; i++)
+            {
+                ManagedAppState st = apps[i];
+                if (st == null || st.Config == null) continue;
+                AppAvatarBadge badge;
+                if (_hoverBadges.TryGetValue(st.Config.Id, out badge) && badge != null)
+                {
+                    bool isActive = (st.Config.Id == manager.ActiveAppId);
+                    AppWorkStatus ws = st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle;
+                    badge.UpdateState(st.IsRunning, ws, isActive, p, p.HoverRailBadgeStroke, true);
+                    string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(ws) : string.Empty;
+                    badge.ToolTip = st.Config.Name + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty) + "（拖拽可排序，右键更多）";
+                }
+            }
+        }
+
         public void Refresh(WindowDockManager manager, UiPalette p)
         {
             ResetDrag();
@@ -2125,43 +2160,20 @@ namespace WindowDockHub
             _shell.Effect = p.CreateShadow();
 
             _appsPanel.Children.Clear();
+            _hoverBadges.Clear();
             for (int i = 0; i < manager.Apps.Count; i++)
             {
                 ManagedAppState st = manager.Apps[i];
                 bool isActive = (st.Config.Id == manager.ActiveAppId);
-                Grid host = new Grid { Width = 42, Height = 42, Margin = new Thickness(0, 6, 0, 6), Cursor = Cursors.Hand, ToolTip = st.Config.Name + "（拖拽可排序，右键更多）" };
-                Border disc = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(21), Background = p.AvatarDiscBg, BorderBrush = isActive ? p.Indicator : p.AvatarDiscBorder, BorderThickness = new Thickness(isActive ? 2.4 : 1) };
-                if (st.IconSource != null)
-                {
-                    Image img = new Image { Source = st.IconSource, Width = 24, Height = 24 };
-                    RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-                    disc.Child = img;
-                }
-                else if (st.Config.IsWebView)
-                {
-                    disc.Child = st.Config.ShouldApplyGeminiWidescreen()
-                        ? VectorIcons.GeminiSparkleIcon(21)
-                        : VectorIcons.WebGlobeIcon(p.Accent, 20);
-                }
-                else
-                {
-                    disc.Child = new TextBlock { Text = string.IsNullOrEmpty(st.Config.Name) ? "?" : st.Config.Name.Substring(0, 1), FontWeight = FontWeights.Bold, Foreground = p.Ink, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-                }
-                host.Children.Add(disc);
-                if (st.IsRunning || st.IsLaunching || st.IsRestarting)
-                {
-                    Ellipse dot = new Ellipse
-                    {
-                        Width = 9,
-                        Height = 9,
-                        Fill = (st.IsLaunching || st.IsRestarting) ? p.Warning : p.Success,
-                        Stroke = p.Paper,
-                        StrokeThickness = 1.5,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        VerticalAlignment = VerticalAlignment.Bottom
-                    };
-                    host.Children.Add(dot);
-                }
+                AppWorkStatus ws = st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle;
+                string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(ws) : string.Empty;
+                AppAvatarBadge host = new AppAvatarBadge(46, 42, 24, 10.5, 1.8, p.HoverRailBadgeStroke);
+                host.Margin = new Thickness(0, 4, 0, 4);
+                host.Cursor = Cursors.Hand;
+                host.ToolTip = st.Config.Name + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty) + "（拖拽可排序，右键更多）";
+                host.SetContent(st.IconSource, st.Config.IsWebView, st.Config.ShouldApplyGeminiWidescreen(), st.Config.Name, p);
+                host.UpdateState(st.IsRunning, ws, isActive, p, p.HoverRailBadgeStroke, false);
+                _hoverBadges[st.Config.Id] = host;
                 ManagedAppState cap = st;
                 int capIdx = i;
                 UiPalette capPalette = p;

@@ -8,6 +8,60 @@ using Microsoft.Win32;
 
 namespace WindowDockHub
 {
+    public enum AppWorkStatus
+    {
+        Idle,
+        Working,
+        Waiting,
+        Done,
+        Proxy,
+        Tun,
+        Error
+    }
+
+    public enum AppStatusKind
+    {
+        Generic,
+        Antigravity,
+        Gemini,
+        FlClash
+    }
+
+    public static class AppStatusHelper
+    {
+        public static AppStatusKind DetectKind(AppItemConfig cfg)
+        {
+            if (cfg == null) return AppStatusKind.Generic;
+            string hay = ((cfg.Id ?? string.Empty) + " " +
+                          (cfg.Name ?? string.Empty) + " " +
+                          (cfg.ProcessName ?? string.Empty) + " " +
+                          (cfg.LaunchPath ?? string.Empty) + " " +
+                          (cfg.WebUrl ?? string.Empty)).ToLowerInvariant();
+
+            if (hay.IndexOf("antigravity") >= 0 || hay.IndexOf("反重力") >= 0)
+                return AppStatusKind.Antigravity;
+            if (hay.IndexOf("gemini") >= 0)
+                return AppStatusKind.Gemini;
+            if (hay.IndexOf("flclash") >= 0 || hay.IndexOf("clash") >= 0)
+                return AppStatusKind.FlClash;
+            return AppStatusKind.Generic;
+        }
+
+        public static string GetLabel(AppWorkStatus status)
+        {
+            switch (status)
+            {
+                case AppWorkStatus.Working: return "工作中…";
+                case AppWorkStatus.Waiting: return "等待交互";
+                case AppWorkStatus.Done: return "新结果待查看";
+                case AppWorkStatus.Proxy: return "系统代理中";
+                case AppWorkStatus.Tun: return "TUN 模式";
+                case AppWorkStatus.Error: return "代理异常";
+                default: return string.Empty;
+            }
+        }
+    }
+
     [DataContract]
     public class AppItemConfig
     {
@@ -358,6 +412,21 @@ namespace WindowDockHub
                 if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
                 return dir;
             }
+        }
+
+        public static string StatusDir
+        {
+            get
+            {
+                string dir = Path.Combine(DataDir, "status");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
+
+        public static string AntigravityStatusFile
+        {
+            get { return Path.Combine(StatusDir, "antigravity.json"); }
         }
     }
 
