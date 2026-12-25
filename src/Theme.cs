@@ -517,6 +517,91 @@ namespace WindowDockHub
             vb.Child = c;
             return vb;
         }
+
+        public static UIElement RestartIcon(Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 16, Height = 16 };
+            Path arc = new Path();
+            arc.Data = Geometry.Parse("M 13.0 8.0 A 5.0 5.0 0 1 1 11.4 4.2");
+            arc.Stroke = stroke;
+            arc.StrokeThickness = 1.55;
+            arc.StrokeStartLineCap = PenLineCap.Round;
+            arc.StrokeEndLineCap = PenLineCap.Round;
+            c.Children.Add(arc);
+            c.Children.Add(MkLine(11.4, 2.0, 11.4, 4.7, 1.5, stroke));
+            c.Children.Add(MkLine(8.8, 4.5, 11.4, 4.7, 1.5, stroke));
+            vb.Child = c;
+            return vb;
+        }
+
+        public static UIElement PowerQuitIcon(Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 16, Height = 16 };
+            Path arc = new Path();
+            arc.Data = Geometry.Parse("M 5.0 4.4 A 4.8 4.8 0 1 0 11.0 4.4");
+            arc.Stroke = stroke;
+            arc.StrokeThickness = 1.55;
+            arc.StrokeStartLineCap = PenLineCap.Round;
+            arc.StrokeEndLineCap = PenLineCap.Round;
+            c.Children.Add(arc);
+            c.Children.Add(MkLine(8.0, 2.2, 8.0, 7.2, 1.6, stroke));
+            vb.Child = c;
+            return vb;
+        }
+
+        public static UIElement MoreDotsIcon(Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 16, Height = 16 };
+            double[] xs = new double[] { 3.2, 8.0, 12.8 };
+            for (int i = 0; i < xs.Length; i++)
+            {
+                Ellipse d = new Ellipse { Width = 2.4, Height = 2.4, Fill = stroke };
+                Canvas.SetLeft(d, xs[i] - 1.2);
+                Canvas.SetTop(d, 6.8);
+                c.Children.Add(d);
+            }
+            vb.Child = c;
+            return vb;
+        }
+
+        public static UIElement ArrowUpIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 14, Height = 14 };
+            c.Children.Add(MkLine(3.2, 8.8, 7.0, 5.0, 1.6, stroke));
+            c.Children.Add(MkLine(7.0, 5.0, 10.8, 8.8, 1.6, stroke));
+            return c;
+        }
+
+        public static UIElement ArrowDownIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 14, Height = 14 };
+            c.Children.Add(MkLine(3.2, 5.2, 7.0, 9.0, 1.6, stroke));
+            c.Children.Add(MkLine(7.0, 9.0, 10.8, 5.2, 1.6, stroke));
+            return c;
+        }
+
+        public static UIElement ExternalOpenIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 16, Height = 16 };
+            c.Children.Add(MkCornerPath("M 9.2 3.0 L 13.0 3.0 L 13.0 6.8", stroke, 1.45));
+            c.Children.Add(MkLine(13.0, 3.0, 7.2, 8.8, 1.45, stroke));
+            c.Children.Add(MkCornerPath("M 6.8 3.6 L 3.8 3.6 Q 2.6 3.6 2.6 4.8 L 2.6 12.2 Q 2.6 13.4 3.8 13.4 L 11.2 13.4 Q 12.4 13.4 12.4 12.2 L 12.4 9.2", stroke, 1.35));
+            return c;
+        }
+
+        public static UIElement DevToolsIcon(Brush stroke)
+        {
+            Canvas c = new Canvas { Width = 16, Height = 16 };
+            c.Children.Add(MkLine(5.6, 4.6, 2.4, 8.0, 1.45, stroke));
+            c.Children.Add(MkLine(2.4, 8.0, 5.6, 11.4, 1.45, stroke));
+            c.Children.Add(MkLine(10.4, 4.6, 13.6, 8.0, 1.45, stroke));
+            c.Children.Add(MkLine(13.6, 8.0, 10.4, 11.4, 1.45, stroke));
+            c.Children.Add(MkLine(9.0, 3.6, 7.0, 12.4, 1.35, stroke));
+            return c;
+        }
     }
 
     public class ChatSwitch : Border
@@ -1299,6 +1384,12 @@ namespace WindowDockHub
         public string StatusText;
         public bool IsActive;
         public bool IsRunning;
+        public bool IsRestarting;
+        public bool IsWebView;
+        public bool IsGeminiWidescreen;
+        public bool WidescreenOn;
+        public bool HasNativeTrayMenu;
+        public string WebUrl;
         public ImageSource IconSource;
     }
 
@@ -1310,7 +1401,16 @@ namespace WindowDockHub
 
         public event Action<bool> HoverChanged;
 
-        public TrayHoverCard(List<TrayAppItemView> apps, UiPalette palette, Action<string> onSelectApp)
+        public TrayHoverCard(
+            List<TrayAppItemView> apps,
+            UiPalette palette,
+            Action<string> onSelectApp,
+            Action<string> onRestartApp,
+            Action<string> onQuitApp,
+            Action<string, Point> onOpenAppFeatures,
+            Action<string, Point> onRightClickApp,
+            Action onShowMainWindow,
+            Action onOpenSettings)
         {
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -1324,10 +1424,10 @@ namespace WindowDockHub
 
             _card = new Border();
             _card.Margin = new Thickness(12);
-            _card.Width = 236;
+            _card.Width = 304;
             _card.Padding = new Thickness(10, 10, 10, 8);
             _card.CornerRadius = new CornerRadius(14);
-            _card.Background = palette.IsDark ? UiPalette.BrushA("#24262C", 0.95) : UiPalette.BrushA("#FFFFFF", 0.97);
+            _card.Background = palette.IsDark ? UiPalette.BrushA("#24262C", 0.96) : UiPalette.BrushA("#FFFFFF", 0.98);
             _card.BorderBrush = palette.DialogRimBrush;
             _card.BorderThickness = new Thickness(1);
             _card.Effect = palette.CreateShadow();
@@ -1354,7 +1454,7 @@ namespace WindowDockHub
             header.Children.Add(countBadge);
 
             TextBlock title = new TextBlock();
-            title.Text = "引力核";
+            title.Text = "引力核 · 快捷控制";
             title.FontSize = 13;
             title.FontWeight = FontWeights.Bold;
             title.Foreground = palette.Ink;
@@ -1373,37 +1473,114 @@ namespace WindowDockHub
             {
                 TrayAppItemView item = apps[i];
                 Border row = new Border();
-                row.CornerRadius = new CornerRadius(9);
-                row.Padding = new Thickness(8, 6, 8, 6);
+                row.CornerRadius = new CornerRadius(10);
+                row.Padding = new Thickness(8, 6, 6, 6);
                 row.Margin = new Thickness(0, 1, 0, 1);
                 row.Background = item.IsActive ? palette.RailHover : Brushes.Transparent;
                 row.Cursor = Cursors.Hand;
 
                 DockPanel dp = new DockPanel();
 
-                Ellipse statusDot = new Ellipse();
-                statusDot.Width = 7;
-                statusDot.Height = 7;
-                statusDot.VerticalAlignment = VerticalAlignment.Center;
-                statusDot.Margin = new Thickness(6, 0, 2, 0);
-                statusDot.Fill = item.IsActive ? palette.Indicator : (item.IsRunning ? palette.Success : palette.Minor);
-                DockPanel.SetDock(statusDot, Dock.Right);
-                dp.Children.Add(statusDot);
+                // Inline action buttons on right
+                StackPanel actions = new StackPanel();
+                actions.Orientation = Orientation.Horizontal;
+                actions.VerticalAlignment = VerticalAlignment.Center;
+                actions.Margin = new Thickness(6, 0, 0, 0);
+
+                string capturedId = item.AppId;
+                bool capRunning = item.IsRunning;
+                bool capWeb = item.IsWebView;
+
+                string restartTip = item.IsWebView
+                    ? "重启网页容器"
+                    : (item.IsRunning ? "软件内重启" : "启动应用");
+                Button restartBtn = CreateActionIconButton(
+                    VectorIcons.RestartIcon(item.IsRestarting ? palette.Warning : palette.RailIcon, 13),
+                    restartTip,
+                    palette.Hover);
+                restartBtn.IsEnabled = !item.IsRestarting;
+                restartBtn.Click += delegate(object s, RoutedEventArgs e)
+                {
+                    e.Handled = true;
+                    SafeClose();
+                    if (!capWeb && !capRunning)
+                    {
+                        if (onSelectApp != null) onSelectApp(capturedId);
+                    }
+                    else
+                    {
+                        if (onRestartApp != null) onRestartApp(capturedId);
+                    }
+                };
+                restartBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+                actions.Children.Add(restartBtn);
+
+                string featTip = item.IsWebView
+                    ? "网页功能（刷新 / 宽屏 / 浏览器打开）"
+                    : (item.HasNativeTrayMenu ? "打开软件自带托盘菜单" : "更多功能");
+                Button featBtn = CreateActionIconButton(
+                    VectorIcons.MoreDotsIcon(item.HasNativeTrayMenu ? palette.Accent : palette.RailIcon, 13),
+                    featTip,
+                    palette.Hover);
+                featBtn.Click += delegate(object s, RoutedEventArgs e)
+                {
+                    e.Handled = true;
+                    Point pt = PointToScreen(new Point(ActualWidth / 2.0, ActualHeight / 2.0));
+                    try
+                    {
+                        pt = featBtn.PointToScreen(new Point(featBtn.ActualWidth / 2.0, featBtn.ActualHeight));
+                    }
+                    catch { }
+                    SafeClose();
+                    if (onOpenAppFeatures != null) onOpenAppFeatures(capturedId, pt);
+                };
+                featBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+                actions.Children.Add(featBtn);
+
+                if (item.IsRunning)
+                {
+                    Button quitBtn = CreateActionIconButton(
+                        VectorIcons.PowerQuitIcon(palette.Danger, 13),
+                        item.IsWebView ? "退出网页容器" : "退出软件",
+                        palette.Hover);
+                    quitBtn.Click += delegate(object s, RoutedEventArgs e)
+                    {
+                        e.Handled = true;
+                        SafeClose();
+                        if (onQuitApp != null) onQuitApp(capturedId);
+                    };
+                    quitBtn.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; };
+                    actions.Children.Add(quitBtn);
+                }
+
+                DockPanel.SetDock(actions, Dock.Right);
+                dp.Children.Add(actions);
+
+                // Left avatar disc with status dot overlay
+                Grid iconHost = new Grid();
+                iconHost.Width = 30;
+                iconHost.Height = 30;
+                iconHost.Margin = new Thickness(0, 0, 10, 0);
+                iconHost.VerticalAlignment = VerticalAlignment.Center;
 
                 Border iconWrap = new Border();
-                iconWrap.Width = 26;
-                iconWrap.Height = 26;
-                iconWrap.CornerRadius = new CornerRadius(13);
+                iconWrap.Width = 28;
+                iconWrap.Height = 28;
+                iconWrap.CornerRadius = new CornerRadius(14);
                 iconWrap.Background = palette.AvatarDiscBg;
                 iconWrap.BorderBrush = item.IsActive ? palette.Indicator : palette.AvatarDiscBorder;
                 iconWrap.BorderThickness = new Thickness(item.IsActive ? 1.5 : 1);
-                iconWrap.Margin = new Thickness(0, 0, 10, 0);
-                iconWrap.VerticalAlignment = VerticalAlignment.Center;
                 if (item.IconSource != null)
                 {
-                    Image img = new Image { Source = item.IconSource, Width = 16, Height = 16 };
+                    Image img = new Image { Source = item.IconSource, Width = 17, Height = 17 };
                     RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
                     iconWrap.Child = img;
+                }
+                else if (item.IsWebView)
+                {
+                    iconWrap.Child = item.IsGeminiWidescreen
+                        ? VectorIcons.GeminiSparkleIcon(16)
+                        : VectorIcons.WebGlobeIcon(palette.Accent, 15);
                 }
                 else
                 {
@@ -1416,8 +1593,22 @@ namespace WindowDockHub
                     ch.VerticalAlignment = VerticalAlignment.Center;
                     iconWrap.Child = ch;
                 }
-                DockPanel.SetDock(iconWrap, Dock.Left);
-                dp.Children.Add(iconWrap);
+                iconHost.Children.Add(iconWrap);
+
+                Ellipse statusDot = new Ellipse();
+                statusDot.Width = 8.5;
+                statusDot.Height = 8.5;
+                statusDot.HorizontalAlignment = HorizontalAlignment.Right;
+                statusDot.VerticalAlignment = VerticalAlignment.Bottom;
+                statusDot.Stroke = palette.Paper;
+                statusDot.StrokeThickness = 1.4;
+                statusDot.Fill = item.IsRestarting
+                    ? palette.Warning
+                    : (item.IsActive ? palette.Indicator : (item.IsRunning ? palette.Success : palette.Minor));
+                iconHost.Children.Add(statusDot);
+
+                DockPanel.SetDock(iconHost, Dock.Left);
+                dp.Children.Add(iconHost);
 
                 StackPanel textSp = new StackPanel();
                 textSp.VerticalAlignment = VerticalAlignment.Center;
@@ -1433,12 +1624,12 @@ namespace WindowDockHub
                 subTb.Text = item.StatusText;
                 subTb.FontSize = 10.5;
                 subTb.Foreground = palette.Minor;
+                subTb.TextTrimming = TextTrimming.CharacterEllipsis;
                 textSp.Children.Add(subTb);
                 dp.Children.Add(textSp);
 
                 row.Child = dp;
 
-                string capturedId = item.AppId;
                 bool capActive = item.IsActive;
                 row.MouseEnter += delegate(object s, MouseEventArgs e)
                 {
@@ -1454,8 +1645,52 @@ namespace WindowDockHub
                     if (onSelectApp != null) onSelectApp(capturedId);
                     e.Handled = true;
                 };
+                row.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
+                {
+                    Point pt = PointToScreen(e.GetPosition(this));
+                    SafeClose();
+                    if (onRightClickApp != null) onRightClickApp(capturedId, pt);
+                    e.Handled = true;
+                };
                 root.Children.Add(row);
             }
+
+            // Footer quick actions strip
+            Border botSep = new Border();
+            botSep.Height = 1;
+            botSep.Background = palette.Divider;
+            botSep.Margin = new Thickness(2, 6, 2, 4);
+            root.Children.Add(botSep);
+
+            DockPanel footer = new DockPanel();
+            footer.Margin = new Thickness(2, 0, 2, 0);
+
+            Button mainBtn = UiFactory.LinkPillButton("显示主窗口", palette);
+            mainBtn.Height = 28;
+            mainBtn.FontSize = 12;
+            mainBtn.Padding = new Thickness(10, 4, 10, 4);
+            mainBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                SafeClose();
+                if (onShowMainWindow != null) onShowMainWindow();
+            };
+            DockPanel.SetDock(mainBtn, Dock.Left);
+            footer.Children.Add(mainBtn);
+
+            Button setBtn = UiFactory.LinkPillButton("设置", palette);
+            setBtn.Height = 28;
+            setBtn.FontSize = 12;
+            setBtn.Padding = new Thickness(10, 4, 10, 4);
+            setBtn.HorizontalAlignment = HorizontalAlignment.Right;
+            setBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                SafeClose();
+                if (onOpenSettings != null) onOpenSettings();
+            };
+            DockPanel.SetDock(setBtn, Dock.Right);
+            footer.Children.Add(setBtn);
+
+            root.Children.Add(footer);
 
             _card.Child = root;
             Content = _card;
@@ -1478,19 +1713,37 @@ namespace WindowDockHub
             };
         }
 
+        private static Button CreateActionIconButton(UIElement icon, string tooltip, Brush hoverBg)
+        {
+            Button btn = new Button();
+            btn.Width = 24;
+            btn.Height = 24;
+            btn.Margin = new Thickness(1, 0, 1, 0);
+            btn.Background = Brushes.Transparent;
+            btn.BorderThickness = new Thickness(0);
+            btn.Cursor = Cursors.Hand;
+            btn.ToolTip = tooltip;
+            btn.Content = icon;
+            btn.HorizontalContentAlignment = HorizontalAlignment.Center;
+            btn.VerticalContentAlignment = VerticalAlignment.Center;
+            btn.Template = UiFactory.PillButtonTemplate(12, hoverBg);
+            return btn;
+        }
+
         public void PositionNearAnchorPx(RectPx anchorPx)
         {
             double dpiScale = 1.0;
             try
             {
-                uint dpi = NativeMethods.GetDpiForWindow(NativeMethods.FindWindow("Shell_TrayWnd", null));
+                IntPtr trayHwnd = NativeMethods.FindWindow("Shell_TrayWnd", null);
+                uint dpi = NativeMethods.GetDpiForWindow(trayHwnd);
                 if (dpi >= 72 && dpi <= 480) dpiScale = dpi / 96.0;
             }
             catch { }
 
             Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double cardW = DesiredSize.Width > 0 ? DesiredSize.Width : 260;
-            double cardH = DesiredSize.Height > 0 ? DesiredSize.Height : 160;
+            double cardW = DesiredSize.Width > 0 ? DesiredSize.Width : 328;
+            double cardH = DesiredSize.Height > 0 ? DesiredSize.Height : 200;
 
             double ax = (anchorPx.Left + anchorPx.Right) / 2.0 / dpiScale;
             double topY = anchorPx.Top / dpiScale;
@@ -1498,10 +1751,16 @@ namespace WindowDockHub
             Left = ax - cardW / 2.0;
             Top = topY - cardH + 6;
 
-            Rect wa = SystemParameters.WorkArea;
-            if (Left + cardW > wa.Right) Left = wa.Right - cardW;
-            if (Left < wa.Left) Left = wa.Left;
-            if (Top < wa.Top) Top = anchorPx.Bottom / dpiScale - 4;
+            RectPx waPx = NativeMethods.GetMonitorWorkArea(anchorPx);
+            double waLeft = waPx.Left / dpiScale;
+            double waTop = waPx.Top / dpiScale;
+            double waRight = waPx.Right / dpiScale;
+            double waBottom = waPx.Bottom / dpiScale;
+
+            if (Left + cardW > waRight) Left = waRight - cardW;
+            if (Left < waLeft) Left = waLeft;
+            if (Top < waTop) Top = anchorPx.Bottom / dpiScale - 4;
+            if (Top + cardH > waBottom) Top = waBottom - cardH;
         }
 
         public void SafeClose()

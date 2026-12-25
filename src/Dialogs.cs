@@ -705,7 +705,7 @@ namespace WindowDockHub
         private readonly TextBlock _statusText;
 
         public WindowManageDialog(WindowDockManager manager, Action onBackSettings, Action onOpenAdd)
-            : base("窗口管理", 420, 460, manager.IsDarkTheme)
+            : base("窗口管理", 500, 470, manager.IsDarkTheme)
         {
             _manager = manager;
             _onBackSettings = onBackSettings;
@@ -871,26 +871,98 @@ namespace WindowDockHub
                 ops.Orientation = Orientation.Horizontal;
                 ops.VerticalAlignment = VerticalAlignment.Center;
 
-                Button actBtn = UiFactory.PillButton(st.Config.IsWebView ? "刷新" : (st.IsRunning ? "弹出" : "启动"), Palette, false, false);
-                actBtn.Height = 30;
-                actBtn.FontSize = 12;
-                actBtn.Padding = new Thickness(12, 4, 12, 4);
-                actBtn.Template = UiFactory.PillButtonTemplate(15, Palette.Hover);
-                actBtn.Margin = new Thickness(4, 0, 0, 0);
+                Button upBtn = new Button();
+                upBtn.Width = 26;
+                upBtn.Height = 26;
+                upBtn.Background = Brushes.Transparent;
+                upBtn.BorderThickness = new Thickness(0);
+                upBtn.Cursor = Cursors.Hand;
+                upBtn.ToolTip = "上移";
+                upBtn.IsEnabled = idx > 0;
+                upBtn.Content = VectorIcons.ArrowUpIcon(Palette.RailIcon);
+                upBtn.Template = UiFactory.PillButtonTemplate(13, Palette.Hover);
+                upBtn.Click += delegate(object s, RoutedEventArgs e)
+                {
+                    _manager.MoveAppByDelta(st.Config.Id, -1);
+                    RebuildRows();
+                };
+                ops.Children.Add(upBtn);
+
+                Button downBtn = new Button();
+                downBtn.Width = 26;
+                downBtn.Height = 26;
+                downBtn.Margin = new Thickness(0, 0, 4, 0);
+                downBtn.Background = Brushes.Transparent;
+                downBtn.BorderThickness = new Thickness(0);
+                downBtn.Cursor = Cursors.Hand;
+                downBtn.ToolTip = "下移";
+                downBtn.IsEnabled = idx < apps.Count - 1;
+                downBtn.Content = VectorIcons.ArrowDownIcon(Palette.RailIcon);
+                downBtn.Template = UiFactory.PillButtonTemplate(13, Palette.Hover);
+                downBtn.Click += delegate(object s, RoutedEventArgs e)
+                {
+                    _manager.MoveAppByDelta(st.Config.Id, 1);
+                    RebuildRows();
+                };
+                ops.Children.Add(downBtn);
+
+                if (st.IsRunning)
+                {
+                    Button restartBtn = UiFactory.PillButton("重启", Palette, false, false);
+                    restartBtn.Height = 28;
+                    restartBtn.FontSize = 11.5;
+                    restartBtn.Padding = new Thickness(9, 3, 9, 3);
+                    restartBtn.Template = UiFactory.PillButtonTemplate(14, Palette.Hover);
+                    restartBtn.Margin = new Thickness(2, 0, 0, 0);
+                    restartBtn.IsEnabled = !st.IsRestarting;
+                    restartBtn.Click += delegate(object s, RoutedEventArgs e)
+                    {
+                        _manager.RestartApp(st.Config.Id);
+                        RebuildRows();
+                    };
+                    ops.Children.Add(restartBtn);
+                }
+
+                Button actBtn = UiFactory.PillButton(st.Config.IsWebView ? (st.IsRunning ? "刷新" : "启动") : (st.IsRunning ? "弹出" : "启动"), Palette, false, false);
+                actBtn.Height = 28;
+                actBtn.FontSize = 11.5;
+                actBtn.Padding = new Thickness(9, 3, 9, 3);
+                actBtn.Template = UiFactory.PillButtonTemplate(14, Palette.Hover);
+                actBtn.Margin = new Thickness(3, 0, 0, 0);
                 actBtn.Click += delegate(object s, RoutedEventArgs e)
                 {
-                    if (st.Config.IsWebView) _manager.ReloadWebApp(st.Config.Id);
+                    if (st.Config.IsWebView)
+                    {
+                        if (st.IsRunning) _manager.ReloadWebApp(st.Config.Id);
+                        else _manager.SwitchToApp(st.Config.Id);
+                    }
                     else if (st.IsRunning) _manager.DetachApp(st.Config.Id);
                     else _manager.SwitchToApp(st.Config.Id);
                     RebuildRows();
                 };
                 ops.Children.Add(actBtn);
 
+                if (st.IsRunning)
+                {
+                    Button quitBtn = UiFactory.PillButton("退出", Palette, false, true);
+                    quitBtn.Height = 28;
+                    quitBtn.FontSize = 11.5;
+                    quitBtn.Padding = new Thickness(9, 3, 9, 3);
+                    quitBtn.Template = UiFactory.PillButtonTemplate(14, Palette.Hover);
+                    quitBtn.Margin = new Thickness(2, 0, 0, 0);
+                    quitBtn.Click += delegate(object s, RoutedEventArgs e)
+                    {
+                        _manager.QuitApp(st.Config.Id);
+                        RebuildRows();
+                    };
+                    ops.Children.Add(quitBtn);
+                }
+
                 Button delBtn = UiFactory.PillButton("移除", Palette, false, true);
-                delBtn.Height = 30;
-                delBtn.FontSize = 12;
-                delBtn.Padding = new Thickness(10, 4, 10, 4);
-                delBtn.Template = UiFactory.PillButtonTemplate(15, Palette.Hover);
+                delBtn.Height = 28;
+                delBtn.FontSize = 11.5;
+                delBtn.Padding = new Thickness(9, 3, 9, 3);
+                delBtn.Template = UiFactory.PillButtonTemplate(14, Palette.Hover);
                 delBtn.Margin = new Thickness(2, 0, 0, 0);
                 delBtn.Click += delegate(object s, RoutedEventArgs e)
                 {

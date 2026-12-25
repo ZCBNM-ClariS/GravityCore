@@ -43,6 +43,20 @@ namespace WindowDockHub
             get { return _targetUrl; }
         }
 
+        public string CurrentUrl
+        {
+            get
+            {
+                try
+                {
+                    if (!_disposed && _webView.CoreWebView2 != null && !string.IsNullOrEmpty(_webView.CoreWebView2.Source))
+                        return _webView.CoreWebView2.Source;
+                }
+                catch { }
+                return _targetUrl;
+            }
+        }
+
         public bool AppliesGeminiWidescreen
         {
             get { return _applyGeminiWidescreen; }
@@ -300,6 +314,40 @@ namespace WindowDockHub
             catch (Exception ex)
             {
                 Logger.Error("WebViewPane navigate failed", ex);
+            }
+        }
+
+        public void OpenDevTools()
+        {
+            if (_disposed || _webView.CoreWebView2 == null) return;
+            try
+            {
+                _webView.CoreWebView2.OpenDevToolsWindow();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("WebViewPane OpenDevTools failed", ex);
+            }
+        }
+
+        public void OpenInDefaultBrowser()
+        {
+            if (_disposed) return;
+            string url = CurrentUrl;
+            if (string.IsNullOrEmpty(url)) return;
+            if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                return;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = url;
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("WebViewPane OpenInDefaultBrowser failed", ex);
             }
         }
 

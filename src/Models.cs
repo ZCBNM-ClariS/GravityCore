@@ -258,6 +258,9 @@ namespace WindowDockHub
         public uint Uid { get; set; }
 
         [DataMember]
+        public uint CallbackMessage { get; set; }
+
+        [DataMember]
         public bool UsedShellApi { get; set; }
 
         [DataMember]
@@ -738,7 +741,7 @@ namespace WindowDockHub
             Save(new HiddenStateData());
         }
 
-        public static void AddHiddenTray(IntPtr tbHwnd, int idCmd, IntPtr ownerHwnd, uint uid, bool usedShellApi, string procName, string appId)
+        public static void AddHiddenTray(IntPtr tbHwnd, int idCmd, IntPtr ownerHwnd, uint uid, uint callbackMsg, bool usedShellApi, string procName, string appId)
         {
             HiddenStateData data = Load();
             if (data.TrayEntries == null) data.TrayEntries = new List<HiddenTrayEntry>();
@@ -751,6 +754,7 @@ namespace WindowDockHub
                 {
                     e.TbHwndValue = tbHwnd.ToInt64();
                     e.IdCommand = idCmd;
+                    e.CallbackMessage = callbackMsg;
                     e.UsedShellApi = usedShellApi;
                     e.ProcessName = procName;
                     e.AppId = appId;
@@ -765,12 +769,29 @@ namespace WindowDockHub
                 e.IdCommand = idCmd;
                 e.OwnerHwndValue = ownerVal;
                 e.Uid = uid;
+                e.CallbackMessage = callbackMsg;
                 e.UsedShellApi = usedShellApi;
                 e.ProcessName = procName;
                 e.AppId = appId;
                 data.TrayEntries.Add(e);
             }
             Save(data);
+        }
+
+        public static List<HiddenTrayEntry> GetHiddenTraysByAppId(string appId)
+        {
+            List<HiddenTrayEntry> matched = new List<HiddenTrayEntry>();
+            if (string.IsNullOrEmpty(appId)) return matched;
+            HiddenStateData data = Load();
+            if (data.TrayEntries == null || data.TrayEntries.Count == 0) return matched;
+            for (int i = 0; i < data.TrayEntries.Count; i++)
+            {
+                if (string.Equals(data.TrayEntries[i].AppId, appId, StringComparison.OrdinalIgnoreCase))
+                {
+                    matched.Add(data.TrayEntries[i]);
+                }
+            }
+            return matched;
         }
 
         public static List<HiddenTrayEntry> PopHiddenTraysByAppId(string appId)

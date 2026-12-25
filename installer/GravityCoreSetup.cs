@@ -16,8 +16,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("GravityCore")]
 [assembly: AssemblyProduct("引力核 (GravityCore)")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 GravityCore")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 namespace GravityCoreSetup
 {
@@ -213,7 +213,7 @@ namespace GravityCoreSetup
     internal static class InstallEngine
     {
         public const string AppDisplayName = "引力核 (GravityCore)";
-        public const string AppVersion = "1.0.0";
+        public const string AppVersion = "1.0.1";
         public const string UninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\GravityCore";
         public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunValueName = "GravityCore";
@@ -478,7 +478,7 @@ namespace GravityCoreSetup
             t1.Foreground = Brushes.White;
             titleSp.Children.Add(t1);
             TextBlock t2 = new TextBlock();
-            t2.Text = "版本 1.0.0  ·  适用于 Windows 10 / Windows 11 (x64)";
+            t2.Text = "版本 1.0.1  ·  适用于 Windows 10 / Windows 11 (x64)";
             t2.FontSize = 12;
             t2.Foreground = new SolidColorBrush(Color.FromRgb(168, 178, 198));
             t2.Margin = new Thickness(0, 4, 0, 0);

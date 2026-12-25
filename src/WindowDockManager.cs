@@ -22,6 +22,8 @@ namespace WindowDockHub
         public WebViewPane WebPane { get; set; }
         public IntPtr LooseHwnd { get; set; }
         public bool IsLaunching { get; set; }
+        public bool IsRestarting { get; set; }
+        public DateTime SuppressWatchdogUntilUtc { get; set; }
         public ImageSource IconSource { get; set; }
 
         public bool IsWebView
@@ -569,6 +571,7 @@ namespace WindowDockHub
             {
                 ManagedAppState st = _apps[i];
                 if (st.Config.IsWebView) continue;
+                if (st.IsRestarting || DateTime.UtcNow < st.SuppressWatchdogUntilUtc) continue;
                 if (st.Pane != null && !st.Pane.IsValid)
                 {
                     st.Pane.RestoreAndCleanup(false);
@@ -1168,11 +1171,22 @@ namespace WindowDockHub
                 v.Name = st.Config.Name;
                 v.IconSource = st.IconSource;
                 v.IsRunning = st.IsRunning;
+                v.IsRestarting = st.IsRestarting;
+                v.IsWebView = st.Config.IsWebView;
+                v.IsGeminiWidescreen = st.Config.ShouldApplyGeminiWidescreen();
+                v.WidescreenOn = _config.GeminiWidescreenEnabled;
+                v.WebUrl = st.Config.WebUrl;
+                v.HasNativeTrayMenu = !st.Config.IsWebView && st.IsRunning &&
+                    TrayConsolidator.HasLiveTrayIconForApp(st.Config.Id, st.Config, _selfPid, _hostHwnd);
                 v.IsActive = (st.Config.Id == _activeAppId) || (_isSplitScreen && st.Config.Id == _splitSecondaryAppId);
-                if (v.IsActive)
+                if (st.IsRestarting)
+                    v.StatusText = "正在重启…";
+                else if (v.IsActive)
                     v.StatusText = _isSplitScreen ? "并排显示中" : "当前显示";
                 else if (st.Config.IsWebView && st.IsEmbedded)
-                    v.StatusText = "内置网页容器 · 点击切换";
+                    v.StatusText = "内置网页容器 · 运行中";
+                else if (st.Config.IsWebView)
+                    v.StatusText = "内置网页容器 · 未加载";
                 else if (st.IsEmbedded)
                     v.StatusText = "已内嵌 · 点击切换";
                 else if (st.IsLaunching)
@@ -1182,6 +1196,520 @@ namespace WindowDockHub
                 list.Add(v);
             }
             return list;
+        }
+
+        public ManagedAppState GetAppState(string appId)
+        {
+            return GetState(appId);
+        }
+
+        public bool MoveApp(string appId, int newVisibleIndex)
+        {
+            int oldVisibleIndex = -1;
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                if (_apps[i].Config.Id == appId)
+                {
+                    oldVisibleIndex = i;
+                    break;
+                }
+            }
+            if (oldVisibleIndex < 0 || _apps.Count <= 1) return false;
+
+            if (newVisibleIndex < 0) newVisibleIndex = 0;
+            if (newVisibleIndex >= _apps.Count) newVisibleIndex = _apps.Count - 1;
+            if (oldVisibleIndex == newVisibleIndex) return false;
+
+            AppItemConfig item = _apps[oldVisibleIndex].Config;
+            AppItemConfig anchorItem = _apps[newVisibleIndex].Config;
+
+            _config.Apps.Remove(item);
+            int anchorIdx = _config.Apps.IndexOf(anchorItem);
+            if (anchorIdx < 0)
+            {
+                _config.Apps.Add(item);
+            }
+            else
+            {
+                int insertAt = newVisibleIndex > oldVisibleIndex ? anchorIdx + 1 : anchorIdx;
+                if (insertAt > _config.Apps.Count) insertAt = _config.Apps.Count;
+                _config.Apps.Insert(insertAt, item);
+            }
+
+            ConfigStore.Save(_config);
+            RebuildStatesFromConfig();
+            NotifyStateChanged();
+            return true;
+        }
+
+        public bool MoveAppByDelta(string appId, int delta)
+        {
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                if (_apps[i].Config.Id == appId)
+                {
+                    return MoveApp(appId, i + delta);
+                }
+            }
+            return false;
+        }
+
+        public bool HasNativeTrayMenu(string appId)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null || st.Config.IsWebView) return false;
+            return TrayConsolidator.HasLiveTrayIconForApp(st.Config.Id, st.Config, _selfPid, _hostHwnd);
+        }
+
+        public bool TriggerEmbeddedAppNativeTrayMenu(string appId, NativeMethods.POINT screenPt)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null || st.Config.IsWebView) return false;
+            return TrayConsolidator.TriggerNativeTrayContextMenu(st.Config.Id, st.Config, _selfPid, _hostHwnd, screenPt);
+        }
+
+        public void OpenWebAppInBrowser(string appId)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null || !st.Config.IsWebView) return;
+            if (st.WebPane != null && st.WebPane.IsValid)
+            {
+                st.WebPane.OpenInDefaultBrowser();
+                return;
+            }
+            string url = WebViewPane.NormalizeUrl(st.Config.WebUrl);
+            if (string.IsNullOrEmpty(url)) return;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = url;
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("OpenWebAppInBrowser failed", ex);
+            }
+        }
+
+        public void OpenWebAppDevTools(string appId)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null || !st.Config.IsWebView || st.WebPane == null || !st.WebPane.IsValid) return;
+            st.WebPane.OpenDevTools();
+        }
+
+        private List<Process> FindMatchingProcessesForApp(AppItemConfig cfg, uint primaryPid, List<uint> extraPids)
+        {
+            List<Process> result = new List<Process>();
+            HashSet<int> seenPids = new HashSet<int>();
+            HashSet<uint> targetPids = new HashSet<uint>();
+            if (primaryPid != 0 && primaryPid != _selfPid) targetPids.Add(primaryPid);
+            if (extraPids != null)
+            {
+                for (int i = 0; i < extraPids.Count; i++)
+                {
+                    uint ep = extraPids[i];
+                    if (ep != 0 && ep != _selfPid) targetPids.Add(ep);
+                }
+            }
+
+            string targetProcName = (cfg != null && !string.IsNullOrEmpty(cfg.ProcessName)) ? cfg.ProcessName : string.Empty;
+            string targetFullPath = string.Empty;
+            if (cfg != null && !string.IsNullOrEmpty(cfg.LaunchPath))
+            {
+                try { targetFullPath = Path.GetFullPath(cfg.LaunchPath); } catch { targetFullPath = cfg.LaunchPath; }
+            }
+
+            Process[] allProcs;
+            try { allProcs = Process.GetProcesses(); }
+            catch { return result; }
+
+            for (int i = 0; i < allProcs.Length; i++)
+            {
+                Process p = allProcs[i];
+                bool matched = false;
+                try
+                {
+                    int id = p.Id;
+                    if (id == (int)_selfPid || seenPids.Contains(id))
+                    {
+                        p.Dispose();
+                        continue;
+                    }
+                    if (targetPids.Contains((uint)id))
+                    {
+                        matched = true;
+                    }
+                    else if (!string.IsNullOrEmpty(targetProcName) &&
+                             string.Equals(p.ProcessName, targetProcName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matched = true;
+                    }
+                    else if (!string.IsNullOrEmpty(targetFullPath))
+                    {
+                        string imgPath = NativeMethods.GetProcessImagePath((uint)id);
+                        if (!string.IsNullOrEmpty(imgPath))
+                        {
+                            try
+                            {
+                                if (string.Equals(Path.GetFullPath(imgPath), targetFullPath, StringComparison.OrdinalIgnoreCase))
+                                    matched = true;
+                            }
+                            catch { }
+                        }
+                    }
+
+                    if (matched)
+                    {
+                        seenPids.Add(id);
+                        result.Add(p);
+                    }
+                    else
+                    {
+                        p.Dispose();
+                    }
+                }
+                catch
+                {
+                    try { p.Dispose(); } catch { }
+                }
+            }
+            return result;
+        }
+
+        private static void DisposeProcessList(List<Process> list)
+        {
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                try { list[i].Dispose(); } catch { }
+            }
+        }
+
+        private void CollectAppWindowsAndPids(ManagedAppState st, out List<IntPtr> toClose, out List<uint> extraPids, out uint primaryPid)
+        {
+            toClose = new List<IntPtr>();
+            extraPids = new List<uint>();
+            primaryPid = st.Pid;
+
+            if (!string.IsNullOrEmpty(st.Config.ProcessName))
+            {
+                List<WindowInfo> wins = EnumerateAppWindows(st.Config.ProcessName);
+                for (int i = 0; i < wins.Count; i++)
+                {
+                    if (wins[i].Hwnd != IntPtr.Zero && !toClose.Contains(wins[i].Hwnd))
+                        toClose.Add(wins[i].Hwnd);
+                    if (wins[i].Pid != 0 && wins[i].Pid != _selfPid && !extraPids.Contains(wins[i].Pid))
+                        extraPids.Add(wins[i].Pid);
+                }
+            }
+
+            List<HiddenTrayEntry> trays = HiddenStateStore.GetHiddenTraysByAppId(st.Config.Id);
+            for (int i = 0; i < trays.Count; i++)
+            {
+                IntPtr th = new IntPtr(trays[i].OwnerHwndValue);
+                if (th != IntPtr.Zero && NativeMethods.IsWindow(th))
+                {
+                    uint tp;
+                    NativeMethods.GetWindowThreadProcessId(th, out tp);
+                    if (tp != 0 && tp != _selfPid && !extraPids.Contains(tp))
+                        extraPids.Add(tp);
+                }
+            }
+
+            if (st.Pane != null && st.Pane.ChildHwnd != IntPtr.Zero && !toClose.Contains(st.Pane.ChildHwnd))
+                toClose.Add(st.Pane.ChildHwnd);
+            if (st.LooseHwnd != IntPtr.Zero && !toClose.Contains(st.LooseHwnd))
+                toClose.Add(st.LooseHwnd);
+        }
+
+        public void QuitApp(string appId)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null) return;
+
+            if (st.Config.IsWebView)
+            {
+                DisposeWebPane(st);
+                if (_isSplitScreen && (_splitSecondaryAppId == appId || _activeAppId == appId))
+                {
+                    _isSplitScreen = false;
+                    _splitSecondaryAppId = null;
+                }
+                if (_activeAppId == appId)
+                {
+                    _activeAppId = null;
+                    ManagedAppState next = ChooseInitialActiveApp();
+                    if (next != null && next.IsEmbedded) _activeAppId = next.Config.Id;
+                }
+                LayoutEmbeddedPanes(false);
+                NotifyStateChanged();
+                EmitStatus("已退出网页容器：" + st.Config.Name);
+                return;
+            }
+
+            st.SuppressWatchdogUntilUtc = DateTime.UtcNow.AddSeconds(6);
+            List<IntPtr> toClose;
+            List<uint> extraPids;
+            uint primaryPid;
+            CollectAppWindowsAndPids(st, out toClose, out extraPids, out primaryPid);
+
+            if (st.Pane != null)
+            {
+                st.Pane.RestoreAndCleanup(false);
+                st.Pane = null;
+            }
+            st.LooseHwnd = IntPtr.Zero;
+            st.IsLaunching = false;
+            st.IsRestarting = false;
+
+            TrayConsolidator.RestoreByAppId(appId);
+
+            if (_isSplitScreen && (_splitSecondaryAppId == appId || _activeAppId == appId))
+            {
+                _isSplitScreen = false;
+                _splitSecondaryAppId = null;
+            }
+            if (_activeAppId == appId)
+            {
+                _activeAppId = null;
+                ManagedAppState next = ChooseInitialActiveApp();
+                if (next != null && next.IsEmbedded) _activeAppId = next.Config.Id;
+            }
+
+            LayoutEmbeddedPanes(false);
+            NotifyStateChanged();
+
+            for (int i = 0; i < toClose.Count; i++)
+            {
+                if (NativeMethods.IsWindow(toClose[i]))
+                    NativeMethods.PostMessage(toClose[i], NativeMethods.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            }
+
+            AppItemConfig capCfg = st.Config;
+            string capId = st.Config.Id;
+            string capName = st.Config.Name;
+            Task.Factory.StartNew(delegate()
+            {
+                DateTime deadline = DateTime.UtcNow.AddMilliseconds(2500);
+                while (!_disposed && DateTime.UtcNow < deadline)
+                {
+                    List<Process> alive = FindMatchingProcessesForApp(capCfg, primaryPid, extraPids);
+                    int count = alive.Count;
+                    DisposeProcessList(alive);
+                    if (count == 0) break;
+                    Thread.Sleep(150);
+                }
+
+                List<Process> stubborn = FindMatchingProcessesForApp(capCfg, primaryPid, extraPids);
+                for (int i = 0; i < stubborn.Count; i++)
+                {
+                    try
+                    {
+                        if (!stubborn[i].HasExited) stubborn[i].Kill();
+                    }
+                    catch { }
+                }
+                DisposeProcessList(stubborn);
+
+                if (!_disposed)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        ManagedAppState cur = GetState(capId);
+                        if (cur != null) cur.SuppressWatchdogUntilUtc = DateTime.UtcNow.AddMilliseconds(400);
+                        NotifyStateChanged();
+                        EmitStatus("已退出 " + capName);
+                    }));
+                }
+            });
+        }
+
+        public void RestartApp(string appId)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null || st.IsRestarting) return;
+
+            bool wasActive = (_activeAppId == appId);
+            bool wasSplit = _isSplitScreen && (_activeAppId == appId || _splitSecondaryAppId == appId);
+            string otherSplitId = null;
+            SplitOrientation savedOri = _splitOrientation;
+            if (wasSplit)
+            {
+                otherSplitId = (_activeAppId == appId) ? _splitSecondaryAppId : _activeAppId;
+            }
+
+            if (st.Config.IsWebView)
+            {
+                DisposeWebPane(st);
+                WebViewPane wp = EnsureWebPane(st);
+                if (wp != null) wp.EnsureInitializedAsync();
+
+                if (wasSplit && !string.IsNullOrEmpty(otherSplitId))
+                {
+                    _isSplitScreen = true;
+                    _splitOrientation = savedOri;
+                    if (_activeAppId != otherSplitId && _activeAppId != appId)
+                        _activeAppId = appId;
+                    _splitSecondaryAppId = (_activeAppId == appId) ? otherSplitId : appId;
+                }
+                else if (wasActive || string.IsNullOrEmpty(_activeAppId))
+                {
+                    _activeAppId = appId;
+                }
+
+                LayoutEmbeddedPanes(false);
+                FocusActiveChild();
+                NotifyStateChanged();
+                EmitStatus("已重启网页容器：" + st.Config.Name);
+                return;
+            }
+
+            // Ensure launch path exists; attempt live PID lookup before closing
+            if (string.IsNullOrEmpty(st.Config.LaunchPath) || !File.Exists(st.Config.LaunchPath))
+            {
+                uint livePid = st.Pid;
+                if (livePid != 0)
+                {
+                    string resolved = NativeMethods.GetProcessImagePath(livePid);
+                    if (!string.IsNullOrEmpty(resolved) && File.Exists(resolved))
+                    {
+                        st.Config.LaunchPath = resolved;
+                        ConfigStore.Save(_config);
+                    }
+                }
+            }
+            if (string.IsNullOrEmpty(st.Config.LaunchPath) || !File.Exists(st.Config.LaunchPath))
+            {
+                EmitStatus("无法重启：未找到 " + st.Config.Name + " 的可执行文件");
+                return;
+            }
+
+            st.IsRestarting = true;
+            st.IsLaunching = true;
+            st.SuppressWatchdogUntilUtc = DateTime.UtcNow.AddSeconds(30);
+
+            List<IntPtr> toClose;
+            List<uint> extraPids;
+            uint primaryPid;
+            CollectAppWindowsAndPids(st, out toClose, out extraPids, out primaryPid);
+
+            if (st.Pane != null)
+            {
+                st.Pane.RestoreAndCleanup(false);
+                st.Pane = null;
+            }
+            st.LooseHwnd = IntPtr.Zero;
+            TrayConsolidator.RestoreByAppId(appId);
+
+            LayoutEmbeddedPanes(false);
+            NotifyStateChanged();
+            EmitStatus("正在重启 " + st.Config.Name + "…");
+
+            for (int i = 0; i < toClose.Count; i++)
+            {
+                if (NativeMethods.IsWindow(toClose[i]))
+                    NativeMethods.PostMessage(toClose[i], NativeMethods.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            }
+
+            AppItemConfig capCfg = st.Config;
+            string capId = st.Config.Id;
+            string capName = st.Config.Name;
+            Task.Factory.StartNew(delegate()
+            {
+                DateTime closeDeadline = DateTime.UtcNow.AddMilliseconds(2500);
+                while (!_disposed && DateTime.UtcNow < closeDeadline)
+                {
+                    List<Process> alive = FindMatchingProcessesForApp(capCfg, primaryPid, extraPids);
+                    int count = alive.Count;
+                    DisposeProcessList(alive);
+                    if (count == 0) break;
+                    Thread.Sleep(150);
+                }
+
+                List<Process> stubborn = FindMatchingProcessesForApp(capCfg, primaryPid, extraPids);
+                for (int i = 0; i < stubborn.Count; i++)
+                {
+                    try
+                    {
+                        if (!stubborn[i].HasExited) stubborn[i].Kill();
+                    }
+                    catch { }
+                }
+                DisposeProcessList(stubborn);
+
+                if (stubborn.Count > 0)
+                {
+                    DateTime killWait = DateTime.UtcNow.AddMilliseconds(1000);
+                    while (!_disposed && DateTime.UtcNow < killWait)
+                    {
+                        List<Process> still = FindMatchingProcessesForApp(capCfg, primaryPid, extraPids);
+                        int cnt = still.Count;
+                        DisposeProcessList(still);
+                        if (cnt == 0) break;
+                        Thread.Sleep(100);
+                    }
+                }
+
+                if (_disposed) return;
+                Thread.Sleep(300);
+                LaunchProcess(capCfg);
+
+                DateTime launchDeadline = DateTime.UtcNow.AddSeconds(25);
+                IntPtr found = IntPtr.Zero;
+                while (!_disposed && DateTime.UtcNow < launchDeadline)
+                {
+                    found = FindBestWindowForApp(capCfg);
+                    if (found != IntPtr.Zero) break;
+                    Thread.Sleep(250);
+                }
+
+                if (!_disposed)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        ManagedAppState cur = GetState(capId);
+                        if (cur == null) return;
+                        cur.IsRestarting = false;
+                        cur.IsLaunching = false;
+                        cur.SuppressWatchdogUntilUtc = DateTime.MinValue;
+
+                        if (found != IntPtr.Zero && EmbedIntoHost(cur, found))
+                        {
+                            if (wasSplit && !string.IsNullOrEmpty(otherSplitId))
+                            {
+                                ManagedAppState other = GetState(otherSplitId);
+                                if (other != null && other.IsEmbedded)
+                                {
+                                    _isSplitScreen = true;
+                                    _splitOrientation = savedOri;
+                                    if (_activeAppId != otherSplitId && _activeAppId != capId)
+                                        _activeAppId = capId;
+                                    _splitSecondaryAppId = (_activeAppId == capId) ? otherSplitId : capId;
+                                }
+                                else if (wasActive || string.IsNullOrEmpty(_activeAppId))
+                                {
+                                    _activeAppId = capId;
+                                }
+                            }
+                            else if (wasActive || string.IsNullOrEmpty(_activeAppId))
+                            {
+                                _activeAppId = capId;
+                            }
+                            LayoutEmbeddedPanes(false);
+                            FocusActiveChild();
+                            ConsolidateTrayIconsNow();
+                            EmitStatus("已重启并重新接入 " + capName);
+                        }
+                        else
+                        {
+                            EmitStatus("已重启 " + capName);
+                        }
+                        NotifyStateChanged();
+                    }));
+                }
+            });
         }
 
         public string BuildTrayFallbackTip()

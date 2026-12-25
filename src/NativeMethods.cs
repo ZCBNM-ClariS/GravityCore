@@ -1619,7 +1619,7 @@ namespace WindowDockHub
                     {
                         if (MatchesApp(ownerProc, ownerPath, apps[a]))
                         {
-                            HideSingleTrayButton(tb, btn.idCommand, td.hwnd, td.uID, ownerProc, apps[a].Id);
+                            HideSingleTrayButton(tb, btn.idCommand, td.hwnd, td.uID, td.uCallbackMessage, ownerProc, apps[a].Id);
                             break;
                         }
                     }
@@ -1638,7 +1638,7 @@ namespace WindowDockHub
             }
         }
 
-        private static void HideSingleTrayButton(IntPtr tb, int idCmd, IntPtr ownerHwnd, uint uid, string procName, string appId)
+        private static void HideSingleTrayButton(IntPtr tb, int idCmd, IntPtr ownerHwnd, uint uid, uint callbackMsg, string procName, string appId)
         {
             int alreadyHidden = NativeMethods.SendMessage(tb, NativeMethods.TB_ISBUTTONHIDDEN, new IntPtr(idCmd), IntPtr.Zero).ToInt32();
             if (alreadyHidden != 0) return;
@@ -1672,8 +1672,180 @@ namespace WindowDockHub
                 }
             }
 
-            HiddenStateStore.AddHiddenTray(tb, idCmd, ownerHwnd, uid, usedShell, procName, appId);
-            Logger.Info(string.Format("Consolidated tray icon: {0} hwnd={1} uID={2} shellApi={3}", procName, ownerHwnd, uid, usedShell));
+            HiddenStateStore.AddHiddenTray(tb, idCmd, ownerHwnd, uid, callbackMsg, usedShell, procName, appId);
+            Logger.Info(string.Format("Consolidated tray icon: {0} hwnd={1} uID={2} cb=0x{3:X} shellApi={4}", procName, ownerHwnd, uid, callbackMsg, usedShell));
+        }
+
+        public static bool TryFindTrayTargetForApp(string appId, AppItemConfig appCfg, uint selfPid, IntPtr selfHwnd, out IntPtr ownerHwnd, out uint uid, out uint callbackMsg)
+        {
+            ownerHwnd = IntPtr.Zero;
+            uid = 0;
+            callbackMsg = 0;
+
+            if (appCfg == null || appCfg.IsWebView) return false;
+
+            // 1. Check consolidated hidden tray entries first
+            List<HiddenTrayEntry> saved = HiddenStateStore.GetHiddenTraysByAppId(appId);
+            for (int i = 0; i < saved.Count; i++)
+            {
+                HiddenTrayEntry e = saved[i];
+                IntPtr h = new IntPtr(e.OwnerHwndValue);
+                if (e.OwnerHwndValue != 0 && e.CallbackMessage != 0 && NativeMethods.IsWindow(h))
+                {
+                    ownerHwnd = h;
+                    uid = e.Uid;
+                    callbackMsg = e.CallbackMessage;
+                    return true;
+                }
+            }
+
+            // 2. Fallback read-only scan of live tray toolbars
+            List<IntPtr> bars = GetTrayToolbars();
+            for (int b = 0; b < bars.Count; b++)
+            {
+                IntPtr tb = bars[b];
+                int count = NativeMethods.SendMessage(tb, NativeMethods.TB_BUTTONCOUNT, IntPtr.Zero, IntPtr.Zero).ToInt32();
+                if (count <= 0) continue;
+
+                uint exPid;
+                NativeMethods.GetWindowThreadProcessId(tb, out exPid);
+                if (exPid == 0) continue;
+
+                IntPtr hProc = NativeMethods.OpenProcess(0x0010 | 0x0008 | 0x0020, false, exPid);
+                if (hProc == IntPtr.Zero) continue;
+
+                int szBtn = Marshal.SizeOf(typeof(TBBUTTON64));
+                int szTd = Marshal.SizeOf(typeof(TRAYDATA));
+                IntPtr remoteBuf = NativeMethods.VirtualAllocEx(hProc, IntPtr.Zero, (uint)szBtn, 0x1000 | 0x2000, 0x04);
+                if (remoteBuf == IntPtr.Zero)
+                {
+                    NativeMethods.CloseHandle(hProc);
+                    continue;
+                }
+
+                IntPtr localBtn = Marshal.AllocHGlobal(szBtn);
+                IntPtr localTd = Marshal.AllocHGlobal(szTd);
+                try
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        NativeMethods.SendMessage(tb, NativeMethods.TB_GETBUTTON, new IntPtr(i), remoteBuf);
+                        IntPtr bytesRead;
+                        if (!NativeMethods.ReadProcessMemory(hProc, remoteBuf, localBtn, (uint)szBtn, out bytesRead))
+                            continue;
+
+                        TBBUTTON64 btn = (TBBUTTON64)Marshal.PtrToStructure(localBtn, typeof(TBBUTTON64));
+                        if (btn.dwData == IntPtr.Zero) continue;
+                        if (!NativeMethods.ReadProcessMemory(hProc, btn.dwData, localTd, (uint)szTd, out bytesRead))
+                            continue;
+
+                        TRAYDATA td = (TRAYDATA)Marshal.PtrToStructure(localTd, typeof(TRAYDATA));
+                        if (td.hwnd == IntPtr.Zero || td.hwnd == selfHwnd || td.uCallbackMessage == 0) continue;
+                        if (!NativeMethods.IsWindow(td.hwnd)) continue;
+
+                        uint ownerPid;
+                        NativeMethods.GetWindowThreadProcessId(td.hwnd, out ownerPid);
+                        if (ownerPid == 0 || ownerPid == selfPid) continue;
+
+                        string ownerPath = NativeMethods.GetProcessImagePath(ownerPid);
+                        string ownerProc = !string.IsNullOrEmpty(ownerPath)
+                            ? Path.GetFileNameWithoutExtension(ownerPath)
+                            : NativeMethods.GetProcessNameByPid(ownerPid);
+
+                        if (MatchesApp(ownerProc, ownerPath, appCfg))
+                        {
+                            ownerHwnd = td.hwnd;
+                            uid = td.uID;
+                            callbackMsg = td.uCallbackMessage;
+                            return true;
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Marshal.FreeHGlobal(localTd);
+                    Marshal.FreeHGlobal(localBtn);
+                    NativeMethods.VirtualFreeEx(hProc, remoteBuf, 0, 0x8000);
+                    NativeMethods.CloseHandle(hProc);
+                }
+            }
+
+            return false;
+        }
+
+        public static bool HasLiveTrayIconForApp(string appId, AppItemConfig appCfg, uint selfPid, IntPtr selfHwnd)
+        {
+            IntPtr h;
+            uint u;
+            uint cb;
+            return TryFindTrayTargetForApp(appId, appCfg, selfPid, selfHwnd, out h, out u, out cb);
+        }
+
+        public static bool TriggerNativeTrayContextMenu(string appId, AppItemConfig appCfg, uint selfPid, IntPtr selfHwnd, NativeMethods.POINT screenPt)
+        {
+            IntPtr ownerHwnd;
+            uint uid;
+            uint callbackMsg;
+            if (!TryFindTrayTargetForApp(appId, appCfg, selfPid, selfHwnd, out ownerHwnd, out uid, out callbackMsg))
+                return false;
+            if (ownerHwnd == IntPtr.Zero || !NativeMethods.IsWindow(ownerHwnd) || callbackMsg == 0)
+                return false;
+
+            uint ownerPid;
+            uint ownerTid = NativeMethods.GetWindowThreadProcessId(ownerHwnd, out ownerPid);
+
+            try
+            {
+                NativeMethods.AllowSetForegroundWindow(ownerPid != 0 ? (int)ownerPid : -1);
+                NativeMethods.SetForegroundWindow(ownerHwnd);
+            }
+            catch { }
+
+            // Standard NOTIFYICON v3 right-click sequence
+            NativeMethods.PostMessage(ownerHwnd, callbackMsg, new IntPtr((int)uid), new IntPtr(NativeMethods.WM_RBUTTONDOWN));
+            NativeMethods.PostMessage(ownerHwnd, callbackMsg, new IntPtr((int)uid), new IntPtr(NativeMethods.WM_RBUTTONUP));
+
+            // Non-blocking fallback for NOTIFYICON_VERSION_4 targets if no menu opened
+            IntPtr capOwner = ownerHwnd;
+            uint capUid = uid;
+            uint capCb = callbackMsg;
+            uint capPid = ownerPid;
+            uint capTid = ownerTid;
+            NativeMethods.POINT capPt = screenPt;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate(object state)
+            {
+                try
+                {
+                    System.Threading.Thread.Sleep(90);
+                    if (!NativeMethods.IsWindow(capOwner)) return;
+
+                    NativeMethods.GUITHREADINFO gti = new NativeMethods.GUITHREADINFO();
+                    gti.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.GUITHREADINFO));
+                    bool menuOpen = capTid != 0 && NativeMethods.GetGUIThreadInfo(capTid, ref gti) && gti.hwndMenuOwner != IntPtr.Zero;
+                    if (menuOpen) return;
+
+                    IntPtr fg = NativeMethods.GetForegroundWindow();
+                    if (fg != IntPtr.Zero && capPid != 0)
+                    {
+                        uint fgPid;
+                        NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
+                        if (fgPid == capPid)
+                        {
+                            string cls = NativeMethods.GetWindowClassText(fg);
+                            if (cls == "#32768" || fg != capOwner) return;
+                        }
+                    }
+
+                    IntPtr wpV4 = NativeMethods.PackLParam(capPt.X, capPt.Y);
+                    NativeMethods.PostMessage(capOwner, capCb, wpV4, NativeMethods.PackLParam((int)NativeMethods.WM_RBUTTONUP, (int)capUid));
+                    NativeMethods.PostMessage(capOwner, capCb, wpV4, NativeMethods.PackLParam((int)NativeMethods.WM_CONTEXTMENU, (int)capUid));
+                }
+                catch { }
+            });
+
+            Logger.Info(string.Format("Forwarded native tray menu request: appId={0} hwnd={1} uID={2} cb=0x{3:X}", appId, ownerHwnd, uid, callbackMsg));
+            return true;
         }
 
         public static void RestoreEntry(HiddenTrayEntry e)

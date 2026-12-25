@@ -35,6 +35,15 @@ namespace WindowDockHub
         private TextBlock _railTitleBlock;
         private Button _foldBtn;
         private StackPanel _appIconsPanel;
+        private Canvas _dragOverlayCanvas;
+        private Border _dragInsertLine;
+        private string _dragAppId;
+        private int _dragStartIndex = -1;
+        private int _dragTargetIndex = -1;
+        private Point _dragStartPoint;
+        private bool _isDraggingApp;
+        private Border _dragSourceRow;
+        private bool _isHoverRailDragging;
         private Border _addRow;
         private Border _botDivider;
         private Button _splitBtn;
@@ -117,7 +126,7 @@ namespace WindowDockHub
             };
 
             _trayHoverHideTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
-            _trayHoverHideTimer.Interval = TimeSpan.FromMilliseconds(220);
+            _trayHoverHideTimer.Interval = TimeSpan.FromMilliseconds(380);
             _trayHoverHideTimer.Tick += delegate(object s, EventArgs e)
             {
                 _trayHoverHideTimer.Stop();
@@ -129,7 +138,7 @@ namespace WindowDockHub
             _hoverRailHideTimer.Tick += delegate(object s, EventArgs e)
             {
                 _hoverRailHideTimer.Stop();
-                if (!_hoverEdgeOrRail && !_hoverSplitBtn && !_hoverSplitPopover && !_isAnyModalOpen && !_isContextMenuOpen)
+                if (!_hoverEdgeOrRail && !_hoverSplitBtn && !_hoverSplitPopover && !_isAnyModalOpen && !_isContextMenuOpen && !_isHoverRailDragging)
                 {
                     HideHoverRail();
                 }
@@ -255,8 +264,21 @@ namespace WindowDockHub
             StackPanel midStack = new StackPanel();
             midStack.Margin = new Thickness(0, 4, 0, 4);
 
+            Grid appsHost = new Grid();
             _appIconsPanel = new StackPanel();
-            midStack.Children.Add(_appIconsPanel);
+            appsHost.Children.Add(_appIconsPanel);
+
+            _dragOverlayCanvas = new Canvas();
+            _dragOverlayCanvas.IsHitTestVisible = false;
+            _dragInsertLine = new Border();
+            _dragInsertLine.Height = 3;
+            _dragInsertLine.CornerRadius = new CornerRadius(1.5);
+            _dragInsertLine.Background = _palette.Indicator;
+            _dragInsertLine.Visibility = Visibility.Collapsed;
+            _dragOverlayCanvas.Children.Add(_dragInsertLine);
+            appsHost.Children.Add(_dragOverlayCanvas);
+
+            midStack.Children.Add(appsHost);
 
             _addRow = BuildAddRow();
             midStack.Children.Add(_addRow);
@@ -524,8 +546,71 @@ namespace WindowDockHub
             }
         }
 
+        private void ResetAppDragState()
+        {
+            if (_dragSourceRow != null)
+            {
+                _dragSourceRow.Opacity = 1.0;
+                _dragSourceRow = null;
+            }
+            if (_dragInsertLine != null)
+            {
+                _dragInsertLine.Visibility = Visibility.Collapsed;
+            }
+            _dragAppId = null;
+            _dragStartIndex = -1;
+            _dragTargetIndex = -1;
+            _isDraggingApp = false;
+        }
+
+        private int ComputeDropIndex(StackPanel panel, Point posInPanel)
+        {
+            int count = panel.Children.Count;
+            if (count <= 1) return 0;
+            double y = posInPanel.Y;
+            for (int i = 0; i < count; i++)
+            {
+                FrameworkElement child = panel.Children[i] as FrameworkElement;
+                if (child == null) continue;
+                Point topLeft = child.TranslatePoint(new Point(0, 0), panel);
+                double midY = topLeft.Y + child.ActualHeight / 2.0;
+                if (y < midY) return i;
+            }
+            return count;
+        }
+
+        private void UpdateDragInsertLine(StackPanel panel, int insertBeforeIndex, bool expanded)
+        {
+            if (_dragInsertLine == null || panel.Children.Count == 0) return;
+            double y = 0;
+            if (insertBeforeIndex <= 0)
+            {
+                FrameworkElement first = panel.Children[0] as FrameworkElement;
+                y = first != null ? first.TranslatePoint(new Point(0, 0), panel).Y : 0;
+            }
+            else if (insertBeforeIndex >= panel.Children.Count)
+            {
+                FrameworkElement last = panel.Children[panel.Children.Count - 1] as FrameworkElement;
+                if (last != null) y = last.TranslatePoint(new Point(0, 0), panel).Y + last.ActualHeight;
+            }
+            else
+            {
+                FrameworkElement cur = panel.Children[insertBeforeIndex] as FrameworkElement;
+                if (cur != null) y = cur.TranslatePoint(new Point(0, 0), panel).Y;
+            }
+
+            double pad = expanded ? 12.0 : 12.0;
+            double w = Math.Max(20.0, panel.ActualWidth - pad * 2.0);
+            _dragInsertLine.Width = w;
+            _dragInsertLine.Background = _palette.Indicator;
+            Canvas.SetLeft(_dragInsertLine, pad);
+            Canvas.SetTop(_dragInsertLine, Math.Max(0, y - 1.5));
+            _dragInsertLine.Visibility = Visibility.Visible;
+        }
+
         private void RebuildAppRows(StackPanel panel, bool expanded)
         {
+            ResetAppDragState();
             panel.Children.Clear();
             List<ManagedAppState> apps = _manager.Apps;
 
@@ -541,7 +626,12 @@ namespace WindowDockHub
                 row.CornerRadius = new CornerRadius(expanded ? 12 : 0);
                 row.Cursor = Cursors.Hand;
                 row.Background = (expanded && isActive) ? _palette.RailHover : Brushes.Transparent;
-                row.ToolTip = st.Config.Name + hotkeyHint + (st.Config.IsWebView ? " · 内置网页容器" : (st.IsEmbedded ? " · 已内嵌" : (st.IsLaunching ? " · 启动中…" : " · 点击启动")));
+                string tipState = st.IsRestarting
+                    ? " · 正在重启…"
+                    : (st.Config.IsWebView
+                        ? (st.IsEmbedded ? " · 内置网页容器" : " · 网页容器未加载")
+                        : (st.IsEmbedded ? " · 已内嵌" : (st.IsLaunching ? " · 启动中…" : " · 点击启动")));
+                row.ToolTip = st.Config.Name + hotkeyHint + tipState + "（拖拽可排序，右键更多）";
 
                 Grid g = new Grid();
                 if (expanded)
@@ -610,12 +700,12 @@ namespace WindowDockHub
                     tileHost.Children.Add(ring);
                 }
 
-                if (st.IsRunning || st.IsLaunching)
+                if (st.IsRunning || st.IsLaunching || st.IsRestarting)
                 {
                     Ellipse dot = new Ellipse();
                     dot.Width = 10;
                     dot.Height = 10;
-                    dot.Fill = st.IsLaunching ? _palette.Warning : _palette.Success;
+                    dot.Fill = (st.IsLaunching || st.IsRestarting) ? _palette.Warning : _palette.Success;
                     dot.Stroke = _palette.CapsuleBg;
                     dot.StrokeThickness = 1.8;
                     dot.HorizontalAlignment = HorizontalAlignment.Right;
@@ -643,11 +733,23 @@ namespace WindowDockHub
                     textSp.Children.Add(nameTb);
 
                     TextBlock statusTb = new TextBlock();
-                    statusTb.Text = st.Config.IsWebView
-                        ? (st.Config.ShouldApplyGeminiWidescreen()
-                            ? (_manager.Config.GeminiWidescreenEnabled ? "内置网页 · 宽屏已开启" : "内置网页 · 默认宽度")
-                            : "内置网页容器")
-                        : (st.IsEmbedded ? "已接入 · 运行中" : (st.IsLaunching ? "正在启动…" : "未启动 · 点击拉起"));
+                    if (st.IsRestarting)
+                    {
+                        statusTb.Text = "正在重启…";
+                    }
+                    else if (st.Config.IsWebView)
+                    {
+                        if (!st.IsEmbedded)
+                            statusTb.Text = "未启动 · 点击加载";
+                        else
+                            statusTb.Text = st.Config.ShouldApplyGeminiWidescreen()
+                                ? (_manager.Config.GeminiWidescreenEnabled ? "内置网页 · 宽屏已开启" : "内置网页 · 默认宽度")
+                                : "内置网页容器";
+                    }
+                    else
+                    {
+                        statusTb.Text = st.IsEmbedded ? "已接入 · 运行中" : (st.IsLaunching ? "正在启动…" : "未启动 · 点击拉起");
+                    }
                     statusTb.FontSize = 11.5;
                     statusTb.Foreground = _palette.Minor;
                     statusTb.Margin = new Thickness(0, 2, 0, 0);
@@ -661,22 +763,87 @@ namespace WindowDockHub
                 row.Child = g;
 
                 ManagedAppState captured = st;
+                int capturedIdx = i;
                 bool capActive = isActive;
                 row.MouseEnter += delegate(object s, MouseEventArgs e)
                 {
+                    if (_isDraggingApp) return;
                     if (expanded && !capActive) row.Background = _palette.RailHover;
                     AnimateScale(stf, 1.07, 140);
                 };
                 row.MouseLeave += delegate(object s, MouseEventArgs e)
                 {
+                    if (_isDraggingApp) return;
                     if (expanded && !capActive) row.Background = Brushes.Transparent;
                     AnimateScale(stf, 1.0, 140);
                 };
-                row.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { AnimateScale(stf, 0.96, 80); };
+                row.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+                {
+                    AnimateScale(stf, 0.96, 80);
+                    _dragAppId = captured.Config.Id;
+                    _dragStartIndex = capturedIdx;
+                    _dragTargetIndex = capturedIdx;
+                    _dragStartPoint = e.GetPosition(panel);
+                    _isDraggingApp = false;
+                    _dragSourceRow = row;
+                    row.CaptureMouse();
+                    e.Handled = true;
+                };
+                row.MouseMove += delegate(object s, MouseEventArgs e)
+                {
+                    if (_dragAppId != captured.Config.Id || e.LeftButton != MouseButtonState.Pressed) return;
+                    Point curPt = e.GetPosition(panel);
+                    if (!_isDraggingApp)
+                    {
+                        if (Math.Abs(curPt.Y - _dragStartPoint.Y) >= 6.0 || Math.Abs(curPt.X - _dragStartPoint.X) >= 6.0)
+                        {
+                            _isDraggingApp = true;
+                            row.Opacity = 0.45;
+                            AnimateScale(stf, 1.0, 80);
+                        }
+                    }
+                    if (_isDraggingApp)
+                    {
+                        int dropBefore = ComputeDropIndex(panel, curPt);
+                        UpdateDragInsertLine(panel, dropBefore, expanded);
+                        int targetIdx = dropBefore > _dragStartIndex ? dropBefore - 1 : dropBefore;
+                        if (targetIdx < 0) targetIdx = 0;
+                        if (targetIdx >= panel.Children.Count) targetIdx = panel.Children.Count - 1;
+                        _dragTargetIndex = targetIdx;
+                    }
+                };
                 row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
-                    AnimateScale(stf, 1.07, 100);
-                    _manager.SwitchToApp(captured.Config.Id);
+                    bool wasOurDrag = (_dragAppId == captured.Config.Id);
+                    bool didDragMove = _isDraggingApp;
+                    int fromIdx = _dragStartIndex;
+                    int toIdx = _dragTargetIndex;
+                    string dragId = _dragAppId;
+                    if (row.IsMouseCaptured) row.ReleaseMouseCapture();
+                    ResetAppDragState();
+
+                    if (!wasOurDrag) return;
+                    e.Handled = true;
+
+                    if (didDragMove)
+                    {
+                        if (toIdx != fromIdx && !string.IsNullOrEmpty(dragId))
+                        {
+                            _manager.MoveApp(dragId, toIdx);
+                        }
+                    }
+                    else
+                    {
+                        AnimateScale(stf, 1.07, 100);
+                        _manager.SwitchToApp(captured.Config.Id);
+                    }
+                };
+                row.LostMouseCapture += delegate(object s, MouseEventArgs e)
+                {
+                    if (_dragAppId == captured.Config.Id)
+                    {
+                        ResetAppDragState();
+                    }
                 };
                 row.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
@@ -939,6 +1106,16 @@ namespace WindowDockHub
                         _hoverSplitBtn = false;
                         _splitPopoverHideTimer.Stop();
                         _splitPopoverHideTimer.Start();
+                    },
+                    delegate(bool dragging)
+                    {
+                        _isHoverRailDragging = dragging;
+                        if (dragging) _hoverRailHideTimer.Stop();
+                        else if (!_hoverEdgeOrRail && _manager.IsImmersiveFullscreen)
+                        {
+                            _hoverRailHideTimer.Stop();
+                            _hoverRailHideTimer.Start();
+                        }
                     });
                 _hoverRailWin.MouseEnter += delegate(object s, MouseEventArgs e)
                 {
@@ -969,18 +1146,34 @@ namespace WindowDockHub
         {
             List<ContextMenuEntry> items = new List<ContextMenuEntry>();
             string sub = st.Config.IsWebView
-                ? (st.Config.WebUrl ?? "内置网页容器")
-                : (st.Config.ProcessName + (st.IsEmbedded ? " · 已内嵌" : " · 未启动"));
+                ? (st.IsEmbedded ? (st.Config.WebUrl ?? "内置网页容器") : "内置网页容器 · 未启动")
+                : (st.Config.ProcessName + (st.IsRestarting ? " · 正在重启…" : (st.IsEmbedded ? " · 已内嵌" : (st.IsRunning ? " · 运行中" : " · 未启动"))));
             items.Add(ContextMenuEntry.Header(st.Config.Name, sub));
             items.Add(ContextMenuEntry.Divider());
 
             if (st.Config.IsWebView)
             {
-                items.Add(ContextMenuEntry.Item(
-                    "刷新网页",
-                    VectorIcons.MenuLaunchIcon(_palette.RailIcon),
-                    false,
-                    delegate() { _manager.ReloadWebApp(st.Config.Id); }));
+                if (st.IsRunning)
+                {
+                    items.Add(ContextMenuEntry.Item(
+                        "刷新网页",
+                        VectorIcons.RestartIcon(_palette.RailIcon, 14),
+                        false,
+                        delegate() { _manager.ReloadWebApp(st.Config.Id); }));
+                    items.Add(ContextMenuEntry.Item(
+                        "重启网页容器",
+                        VectorIcons.RestartIcon(_palette.Accent, 14),
+                        false,
+                        delegate() { _manager.RestartApp(st.Config.Id); }));
+                }
+                else
+                {
+                    items.Add(ContextMenuEntry.Item(
+                        "启动网页容器",
+                        VectorIcons.MenuLaunchIcon(_palette.RailIcon),
+                        false,
+                        delegate() { _manager.SwitchToApp(st.Config.Id); }));
+                }
                 if (st.Config.ShouldApplyGeminiWidescreen())
                 {
                     bool wsOn = _manager.Config.GeminiWidescreenEnabled;
@@ -996,9 +1189,31 @@ namespace WindowDockHub
                                 _manager.Config.GeminiWidescreenMaxWidthPx);
                         }));
                 }
+                items.Add(ContextMenuEntry.Item(
+                    "在系统浏览器中打开",
+                    VectorIcons.ExternalOpenIcon(_palette.RailIcon),
+                    false,
+                    delegate() { _manager.OpenWebAppInBrowser(st.Config.Id); }));
+                if (st.IsRunning)
+                {
+                    items.Add(ContextMenuEntry.Item(
+                        "开发者工具 (DevTools)",
+                        VectorIcons.DevToolsIcon(_palette.RailIcon),
+                        false,
+                        delegate() { _manager.OpenWebAppDevTools(st.Config.Id); }));
+                }
+                items.Add(ContextMenuEntry.Divider());
                 items.Add(ContextMenuEntry.Item("宽屏与设置…", VectorIcons.SettingsGearIcon(_palette.RailIcon), false, delegate() { OpenSettingsDialog(); }));
                 items.Add(ContextMenuEntry.Item("窗口管理", VectorIcons.MenuWindowIcon(_palette.RailIcon), false, delegate() { OpenManageDialog(); }));
                 items.Add(ContextMenuEntry.Divider());
+                if (st.IsRunning)
+                {
+                    items.Add(ContextMenuEntry.Item(
+                        "退出网页容器",
+                        VectorIcons.PowerQuitIcon(_palette.Minor, 14),
+                        false,
+                        delegate() { _manager.QuitApp(st.Config.Id); }));
+                }
                 items.Add(ContextMenuEntry.Item("从侧栏移除", VectorIcons.CloseIcon(_palette.Danger), true, delegate() { _manager.RemoveAppConfig(st.Config.Id); }));
             }
             else
@@ -1017,6 +1232,30 @@ namespace WindowDockHub
                         }));
                     }
                     items.Add(ContextMenuEntry.Divider());
+                }
+
+                if (st.IsRunning)
+                {
+                    items.Add(ContextMenuEntry.Item(
+                        "软件内重启",
+                        VectorIcons.RestartIcon(_palette.Accent, 14),
+                        false,
+                        delegate() { _manager.RestartApp(st.Config.Id); }));
+                }
+
+                if (_manager.HasNativeTrayMenu(st.Config.Id))
+                {
+                    Point capPt = screenPtPx;
+                    items.Add(ContextMenuEntry.Item(
+                        "打开软件自带托盘菜单",
+                        VectorIcons.MoreDotsIcon(_palette.Accent, 14),
+                        false,
+                        delegate()
+                        {
+                            _manager.TriggerEmbeddedAppNativeTrayMenu(
+                                st.Config.Id,
+                                new NativeMethods.POINT { X = (int)Math.Round(capPt.X), Y = (int)Math.Round(capPt.Y) });
+                        }));
                 }
 
                 if (!string.IsNullOrEmpty(st.Config.LaunchPath))
@@ -1039,6 +1278,14 @@ namespace WindowDockHub
 
                 items.Add(ContextMenuEntry.Item("窗口管理", VectorIcons.MenuWindowIcon(_palette.RailIcon), false, delegate() { OpenManageDialog(); }));
                 items.Add(ContextMenuEntry.Divider());
+                if (st.IsRunning)
+                {
+                    items.Add(ContextMenuEntry.Item(
+                        "退出软件",
+                        VectorIcons.PowerQuitIcon(_palette.Danger, 14),
+                        true,
+                        delegate() { _manager.QuitApp(st.Config.Id); }));
+                }
                 items.Add(ContextMenuEntry.Item("从侧栏移除", VectorIcons.CloseIcon(_palette.Danger), true, delegate() { _manager.RemoveAppConfig(st.Config.Id); }));
             }
 
@@ -1486,13 +1733,75 @@ namespace WindowDockHub
         {
             if (_trayHoverCard != null) return;
             List<TrayAppItemView> items = _manager.BuildTrayAppItems();
-            _trayHoverCard = new TrayHoverCard(items, _palette, delegate(string appId)
-            {
-                _hoverTrayCard = false;
-                CloseTrayHoverCard();
-                _manager.RestoreHostToFront();
-                _manager.SwitchToApp(appId);
-            });
+            _trayHoverCard = new TrayHoverCard(
+                items,
+                _palette,
+                delegate(string appId)
+                {
+                    _hoverTrayCard = false;
+                    CloseTrayHoverCard();
+                    _manager.RestoreHostToFront();
+                    _manager.SwitchToApp(appId);
+                },
+                delegate(string appId)
+                {
+                    _hoverTrayCard = false;
+                    CloseTrayHoverCard();
+                    ManagedAppState st = _manager.GetAppState(appId);
+                    if (st != null && !st.Config.IsWebView && !st.IsRunning)
+                    {
+                        _manager.RestoreHostToFront();
+                        _manager.SwitchToApp(appId);
+                    }
+                    else
+                    {
+                        _manager.RestartApp(appId);
+                    }
+                },
+                delegate(string appId)
+                {
+                    _hoverTrayCard = false;
+                    CloseTrayHoverCard();
+                    _manager.QuitApp(appId);
+                },
+                delegate(string appId, Point pt)
+                {
+                    _hoverTrayCard = false;
+                    CloseTrayHoverCard();
+                    ManagedAppState st = _manager.GetAppState(appId);
+                    if (st == null) return;
+                    if (!st.Config.IsWebView && _manager.HasNativeTrayMenu(appId))
+                    {
+                        bool ok = _manager.TriggerEmbeddedAppNativeTrayMenu(
+                            appId,
+                            new NativeMethods.POINT { X = (int)Math.Round(pt.X), Y = (int)Math.Round(pt.Y) });
+                        if (!ok) ShowFloatingAppMenu(st, pt);
+                    }
+                    else
+                    {
+                        ShowFloatingAppMenu(st, pt);
+                    }
+                },
+                delegate(string appId, Point pt)
+                {
+                    _hoverTrayCard = false;
+                    CloseTrayHoverCard();
+                    ManagedAppState st = _manager.GetAppState(appId);
+                    if (st != null) ShowFloatingAppMenu(st, pt);
+                },
+                delegate()
+                {
+                    _hoverTrayCard = false;
+                    CloseTrayHoverCard();
+                    _manager.RestoreHostToFront();
+                },
+                delegate()
+                {
+                    _hoverTrayCard = false;
+                    CloseTrayHoverCard();
+                    _manager.RestoreHostToFront();
+                    OpenSettingsDialog();
+                });
             _trayHoverCard.HoverChanged += delegate(bool inside)
             {
                 _hoverTrayCard = inside;
@@ -1657,8 +1966,17 @@ namespace WindowDockHub
         private readonly Action<ManagedAppState, Point> _onAppMenu;
         private readonly Action<FrameworkElement> _onSplitEnter;
         private readonly Action _onSplitLeave;
+        private readonly Action<bool> _onDragChanged;
         private readonly Border _shell;
         private readonly StackPanel _appsPanel;
+        private readonly Canvas _dragOverlay;
+        private readonly Border _dragLine;
+        private string _dragAppId;
+        private int _dragStartIndex = -1;
+        private int _dragTargetIndex = -1;
+        private Point _dragStartPoint;
+        private bool _isDragging;
+        private Grid _dragSourceHost;
         private readonly Button _splitBtn;
         private readonly Button _restoreBtn;
         private readonly Button _settingsBtn;
@@ -1672,7 +1990,8 @@ namespace WindowDockHub
             Action onAdd,
             Action<ManagedAppState, Point> onAppMenu,
             Action<FrameworkElement> onSplitEnter,
-            Action onSplitLeave)
+            Action onSplitLeave,
+            Action<bool> onDragChanged)
         {
             _manager = manager;
             _onSettings = onSettings;
@@ -1680,6 +1999,7 @@ namespace WindowDockHub
             _onAppMenu = onAppMenu;
             _onSplitEnter = onSplitEnter;
             _onSplitLeave = onSplitLeave;
+            _onDragChanged = onDragChanged;
 
             Owner = owner;
             WindowStyle = WindowStyle.None;
@@ -1703,8 +2023,14 @@ namespace WindowDockHub
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             StackPanel mid = new StackPanel { Margin = new Thickness(0, 14, 0, 8) };
+            Grid appsHost = new Grid();
             _appsPanel = new StackPanel();
-            mid.Children.Add(_appsPanel);
+            appsHost.Children.Add(_appsPanel);
+            _dragOverlay = new Canvas { IsHitTestVisible = false };
+            _dragLine = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = initialPalette.Indicator, Visibility = Visibility.Collapsed };
+            _dragOverlay.Children.Add(_dragLine);
+            appsHost.Children.Add(_dragOverlay);
+            mid.Children.Add(appsHost);
 
             _addBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 6, 0, 0), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "添加应用" };
             _addBtn.Click += delegate(object s, RoutedEventArgs e) { if (_onAdd != null) _onAdd(); };
@@ -1734,8 +2060,66 @@ namespace WindowDockHub
             Content = _shell;
         }
 
+        private void ResetDrag()
+        {
+            bool wasDragging = _isDragging;
+            if (_dragSourceHost != null)
+            {
+                _dragSourceHost.Opacity = 1.0;
+                _dragSourceHost = null;
+            }
+            if (_dragLine != null) _dragLine.Visibility = Visibility.Collapsed;
+            _dragAppId = null;
+            _dragStartIndex = -1;
+            _dragTargetIndex = -1;
+            _isDragging = false;
+            if (wasDragging && _onDragChanged != null) _onDragChanged(false);
+        }
+
+        private int ComputeHoverDropIndex(Point posInPanel)
+        {
+            int count = _appsPanel.Children.Count;
+            if (count <= 1) return 0;
+            for (int i = 0; i < count; i++)
+            {
+                FrameworkElement child = _appsPanel.Children[i] as FrameworkElement;
+                if (child == null) continue;
+                Point tl = child.TranslatePoint(new Point(0, 0), _appsPanel);
+                double midY = tl.Y + child.ActualHeight / 2.0;
+                if (posInPanel.Y < midY) return i;
+            }
+            return count;
+        }
+
+        private void UpdateHoverDragLine(int dropBefore, UiPalette p)
+        {
+            if (_dragLine == null || _appsPanel.Children.Count == 0) return;
+            double y = 0;
+            if (dropBefore <= 0)
+            {
+                FrameworkElement first = _appsPanel.Children[0] as FrameworkElement;
+                y = first != null ? first.TranslatePoint(new Point(0, 0), _appsPanel).Y : 0;
+            }
+            else if (dropBefore >= _appsPanel.Children.Count)
+            {
+                FrameworkElement last = _appsPanel.Children[_appsPanel.Children.Count - 1] as FrameworkElement;
+                if (last != null) y = last.TranslatePoint(new Point(0, 0), _appsPanel).Y + last.ActualHeight;
+            }
+            else
+            {
+                FrameworkElement cur = _appsPanel.Children[dropBefore] as FrameworkElement;
+                if (cur != null) y = cur.TranslatePoint(new Point(0, 0), _appsPanel).Y;
+            }
+            _dragLine.Width = 42;
+            _dragLine.Background = p.Indicator;
+            Canvas.SetLeft(_dragLine, 12);
+            Canvas.SetTop(_dragLine, Math.Max(0, y - 1.5));
+            _dragLine.Visibility = Visibility.Visible;
+        }
+
         public void Refresh(WindowDockManager manager, UiPalette p)
         {
+            ResetDrag();
             _shell.Background = p.IsDark ? UiPalette.BrushA("#24262C", 0.92) : UiPalette.BrushA("#FFFFFF", 0.94);
             _shell.BorderBrush = p.DialogRimBrush;
             _shell.Effect = p.CreateShadow();
@@ -1745,7 +2129,7 @@ namespace WindowDockHub
             {
                 ManagedAppState st = manager.Apps[i];
                 bool isActive = (st.Config.Id == manager.ActiveAppId);
-                Grid host = new Grid { Width = 42, Height = 42, Margin = new Thickness(0, 6, 0, 6), Cursor = Cursors.Hand, ToolTip = st.Config.Name };
+                Grid host = new Grid { Width = 42, Height = 42, Margin = new Thickness(0, 6, 0, 6), Cursor = Cursors.Hand, ToolTip = st.Config.Name + "（拖拽可排序，右键更多）" };
                 Border disc = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(21), Background = p.AvatarDiscBg, BorderBrush = isActive ? p.Indicator : p.AvatarDiscBorder, BorderThickness = new Thickness(isActive ? 2.4 : 1) };
                 if (st.IconSource != null)
                 {
@@ -1764,8 +2148,79 @@ namespace WindowDockHub
                     disc.Child = new TextBlock { Text = string.IsNullOrEmpty(st.Config.Name) ? "?" : st.Config.Name.Substring(0, 1), FontWeight = FontWeights.Bold, Foreground = p.Ink, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 }
                 host.Children.Add(disc);
+                if (st.IsRunning || st.IsLaunching || st.IsRestarting)
+                {
+                    Ellipse dot = new Ellipse
+                    {
+                        Width = 9,
+                        Height = 9,
+                        Fill = (st.IsLaunching || st.IsRestarting) ? p.Warning : p.Success,
+                        Stroke = p.Paper,
+                        StrokeThickness = 1.5,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Bottom
+                    };
+                    host.Children.Add(dot);
+                }
                 ManagedAppState cap = st;
-                host.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { manager.SwitchToApp(cap.Config.Id); };
+                int capIdx = i;
+                UiPalette capPalette = p;
+                host.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+                {
+                    _dragAppId = cap.Config.Id;
+                    _dragStartIndex = capIdx;
+                    _dragTargetIndex = capIdx;
+                    _dragStartPoint = e.GetPosition(_appsPanel);
+                    _isDragging = false;
+                    _dragSourceHost = host;
+                    host.CaptureMouse();
+                    e.Handled = true;
+                };
+                host.MouseMove += delegate(object s, MouseEventArgs e)
+                {
+                    if (_dragAppId != cap.Config.Id || e.LeftButton != MouseButtonState.Pressed) return;
+                    Point curPt = e.GetPosition(_appsPanel);
+                    if (!_isDragging && (Math.Abs(curPt.Y - _dragStartPoint.Y) >= 6.0 || Math.Abs(curPt.X - _dragStartPoint.X) >= 6.0))
+                    {
+                        _isDragging = true;
+                        host.Opacity = 0.45;
+                        if (_onDragChanged != null) _onDragChanged(true);
+                    }
+                    if (_isDragging)
+                    {
+                        int dropBefore = ComputeHoverDropIndex(curPt);
+                        UpdateHoverDragLine(dropBefore, capPalette);
+                        int targetIdx = dropBefore > _dragStartIndex ? dropBefore - 1 : dropBefore;
+                        if (targetIdx < 0) targetIdx = 0;
+                        if (targetIdx >= _appsPanel.Children.Count) targetIdx = _appsPanel.Children.Count - 1;
+                        _dragTargetIndex = targetIdx;
+                    }
+                };
+                host.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                {
+                    bool wasOurDrag = (_dragAppId == cap.Config.Id);
+                    bool didDrag = _isDragging;
+                    int fromIdx = _dragStartIndex;
+                    int toIdx = _dragTargetIndex;
+                    string dragId = _dragAppId;
+                    if (host.IsMouseCaptured) host.ReleaseMouseCapture();
+                    ResetDrag();
+                    if (!wasOurDrag) return;
+                    e.Handled = true;
+                    if (didDrag)
+                    {
+                        if (toIdx != fromIdx && !string.IsNullOrEmpty(dragId))
+                            manager.MoveApp(dragId, toIdx);
+                    }
+                    else
+                    {
+                        manager.SwitchToApp(cap.Config.Id);
+                    }
+                };
+                host.LostMouseCapture += delegate(object s, MouseEventArgs e)
+                {
+                    if (_dragAppId == cap.Config.Id) ResetDrag();
+                };
                 host.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
                     if (_onAppMenu != null) _onAppMenu(cap, PointToScreen(e.GetPosition(this)));
