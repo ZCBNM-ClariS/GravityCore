@@ -8,15 +8,16 @@
 
 ## ✨ 中文更新日志
 
-### 1. 双角标智能状态指示系统全面升级
-- **FlClash / Clash / Mihomo 代理状态配色优化与内核兼容**：
-  - **已开启代理（系统代理 / TUN 模式）**：右下角显示**蓝色圆点（`#3B82F6`）**（Tooltip 区分「系统代理中」/「TUN 模式」）。
-  - **未开启代理 / 待机**：新增**红色圆点（`#EF4444`）**（Tooltip「未开启代理」）。
-  - **代理异常 / 本机断网**：保留**黄色圆点（`#EAB308`）**。
+### 1. 四角状态角标统一分工规范全面升级
+- **FlClash / Clash / Mihomo 代理状态迁移至右上角（持续性状态专位）**：
+  - **右上角（持续性模式 / 开关状态，悬停底部分屏按钮时常驻显示，右下角自动清空隐藏）**：
+    - **已开启代理（系统代理 / TUN 模式）**：**蓝色圆点（`#3B82F6`）**（Tooltip 区分「系统代理中」/「TUN 模式」）。
+    - **未开启代理 / 待机**：新增**红色圆点（`#EF4444`）**（Tooltip「未开启代理」）。
+    - **代理异常 / 本机断网**：保留**黄色圆点（`#EAB308`）**。
   - **左上角运行状态**：保留绿点（`#22C55E`）/ 灰点（`#6B7280`）。
   - 扩展支持 `FlClashCore`、`verge-mihomo`、`mihomo`、`clash-meta`、`clash-verge`、`clash-nyanpasu`、`clash-core`、`clash-win64`、`clash-rs`、`clash` 等内核进程与 `Mihomo` 虚拟网卡，并在本地端口可达时避免误报异常。
-- **可扩展 AI 状态规则引擎**：内置 Antigravity、Gemini、ChatGPT、Claude、DeepSeek、Kimi 等状态探测规则。
-- **嵌入浏览器状态与深色托盘通知卡片**：支持左下角青蓝色下载进度环 + 箭头、右下角红色未读数字角标，以及右下角轻量深色通知提醒卡片（含网站 Favicon、标题/域名与条数；零配置原生监测，亦附可选 `browser_extension/` 伴侣扩展）。
+- **可扩展 AI 状态规则引擎（右下角瞬时状态）**：内置 Antigravity、Gemini、ChatGPT、Claude、DeepSeek、Kimi 等状态探测规则（工作中转圈 Spinner、等待交互黄点、完成蓝点）。
+- **嵌入浏览器状态与深色托盘通知卡片**：左下角青蓝色下载进度环 + 箭头、右下角红色未读数字角标，以及右下角轻量深色通知提醒卡片（含网站 Favicon、标题/域名与条数；零配置原生监测，亦附可选 `browser_extension/` 伴侣扩展）。
 
 ### 2. 窗口聚合、动效与高分屏体验打磨
 - **短行程阻尼滑入动效（`CubicOut`）**：平滑切换无生硬回弹，侧栏选中圈顺滑跟移；新增「轻量切换动效（低开销模式）」，关闭毛玻璃或掉帧时自动降级。
@@ -54,13 +55,15 @@
 
 **GravityCore v1.1.5** is a milestone release consolidating major architecture upgrades, fluid window-hosting polish, refined proxy status colors, and a completely redesigned frameless dark installer. All binaries and metadata are consistently signed **`ClariS`**.
 
-### 1. Dual-Badge Smart Status System
-- **Proxy Badge Swap & Broad Core Support (FlClash / Clash / Mihomo)**:
-  - **Proxy Active (System Proxy / TUN)**: **Blue dot (`#3B82F6`)** (tooltip distinguishes System Proxy vs. TUN mode).
-  - **Proxy Off / Standby**: **Red dot (`#EF4444`)** (tooltip "Proxy off").
-  - **Proxy Error / Offline**: **Yellow dot (`#EAB308`)** preserved; top-left Running/Stopped dots (`#22C55E` / `#6B7280`) unchanged.
+### 1. Four-Corner Smart Status Badge System
+- **Proxy Badge Moved to Top-Right (Persistent Mode Slot) & Broad Core Support**:
+  - **Top-right (persistent mode / switch status — stays visible when bottom split buttons hover; bottom-right cleared to avoid duplication)**:
+    - **Proxy Active (System Proxy / TUN)**: **Blue dot (`#3B82F6`)** (tooltip distinguishes System Proxy vs. TUN mode).
+    - **Proxy Off / Standby**: **Red dot (`#EF4444`)** (tooltip "Proxy off").
+    - **Proxy Error / Offline**: **Yellow dot (`#EAB308`)** preserved.
+  - **Top-left Running/Stopped dots** (`#22C55E` / `#6B7280`) unchanged.
   - Supports `FlClashCore`, `verge-mihomo`, `mihomo`, `clash-meta`, `clash-verge`, `clash-nyanpasu`, `clash-core`, `clash-win64`, `clash-rs`, `clash`, and `Mihomo` virtual adapters, avoiding false errors when the local proxy port is reachable.
-- **Extensible AI Status Rules**: Built-in rules for Antigravity, Gemini, ChatGPT, Claude, DeepSeek, and Kimi.
+- **Extensible AI Status Rules (Bottom-right Transient Slot)**: Built-in rules for Antigravity, Gemini, ChatGPT, Claude, DeepSeek, and Kimi (working spinner, waiting yellow dot, done blue dot).
 - **Embedded Browser Badges & Dark Tray Toasts**: Cyan bottom-left download ring, red bottom-right unread badge, and compact dark toast cards (zero-config native monitoring + optional `browser_extension/`).
 
 ### 2. Fluid Window Hosting & High-DPI Polish
