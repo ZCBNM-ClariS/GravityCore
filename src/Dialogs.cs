@@ -423,6 +423,9 @@ namespace WindowDockHub
             // Hibernation / Memory Protection card (Item 16)
             stack.Children.Add(BuildHibernationSection());
 
+            // Global SMTP mail auth & recipient address book (ChatWindowCollector)
+            stack.Children.Add(ChatCollectorUi.BuildGlobalMailAuthSection(_manager, Palette, this));
+
             // GitHub Updates card (Item 4)
             stack.Children.Add(BuildUpdateSection());
 
@@ -1351,13 +1354,21 @@ namespace WindowDockHub
                 string pn = _manager.Config.Apps[i].ProcessName;
                 if (!string.IsNullOrEmpty(pn)) existingProcs.Add(pn);
             }
+            HashSet<IntPtr> embeddedHwnds = new HashSet<IntPtr>();
+            for (int i = 0; i < _manager.Apps.Count; i++)
+            {
+                ManagedAppState ast = _manager.Apps[i];
+                if (ast != null && ast.Pane != null && ast.Pane.IsValid)
+                    embeddedHwnds.Add(ast.Pane.ChildHwnd);
+            }
 
             int shown = 0;
             for (int i = 0; i < wins.Count; i++)
             {
                 WindowInfo w = wins[i];
                 if (string.IsNullOrEmpty(w.ProcessName)) continue;
-                bool alreadyAdded = existingProcs.Contains(w.ProcessName);
+                bool alreadyAdded = embeddedHwnds.Contains(w.Hwnd);
+                bool sameProcExists = existingProcs.Contains(w.ProcessName);
                 shown++;
 
                 Border card = new Border();
@@ -1368,6 +1379,7 @@ namespace WindowDockHub
 
                 DockPanel row = new DockPanel();
                 WindowInfo captured = w;
+                bool capSameProc = sameProcExists;
                 Button addBtn = UiFactory.PillButton(alreadyAdded ? "已添加" : "接入", Palette, !alreadyAdded, false);
                 addBtn.Height = 30;
                 addBtn.FontSize = 12;
@@ -1378,12 +1390,19 @@ namespace WindowDockHub
                 {
                     AppItemConfig item = new AppItemConfig();
                     item.Id = Guid.NewGuid().ToString("N");
-                    item.Name = captured.ProcessName;
+                    string winName = captured.ProcessName;
+                    if (capSameProc && !string.IsNullOrEmpty(captured.Title))
+                    {
+                        winName = captured.Title.Trim();
+                        if (winName.Length > 28) winName = winName.Substring(0, 28) + "…";
+                    }
+                    item.Name = winName;
                     item.ProcessName = captured.ProcessName;
                     item.LaunchPath = captured.ExecutablePath ?? string.Empty;
                     item.AutoLaunch = false;
                     item.Enabled = true;
                     item.AccentHex = "#AABFFF";
+                    item.IsManualWindowBind = capSameProc;
                     _manager.AddAppConfig(item, captured.Hwnd);
                     Close();
                 };

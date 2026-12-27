@@ -107,6 +107,14 @@ $sources = @(
     (Join-Path $root 'src\BrowserMonitorService.cs'),
     (Join-Path $root 'src\LinkRedirectRouter.cs'),
     (Join-Path $root 'src\TrayToastWindow.cs'),
+    (Join-Path $root 'src\ChatImageDecoder.cs'),
+    (Join-Path $root 'src\ChatTextCollector.cs'),
+    (Join-Path $root 'src\ChatFileWatcher.cs'),
+    (Join-Path $root 'src\ChatImagePreloader.cs'),
+    (Join-Path $root 'src\GroupMailSender.cs'),
+    (Join-Path $root 'src\SchedulePackager.cs'),
+    (Join-Path $root 'src\ChatWindowCollector.cs'),
+    (Join-Path $root 'src\ChatCollectorUi.cs'),
     (Join-Path $root 'src\HibernationManager.cs'),
     (Join-Path $root 'src\UpdateService.cs'),
     (Join-Path $root 'src\HotkeyManager.cs'),
@@ -141,6 +149,11 @@ $cscArgs = @(
     "/r:$fwDir\System.Windows.Forms.dll",
     "/r:$fwDir\System.Drawing.dll",
     "/r:$fwDir\System.Runtime.Serialization.dll",
+    "/r:$fwDir\System.Security.dll",
+    "/r:$fwDir\System.IO.Compression.dll",
+    "/r:$fwDir\System.IO.Compression.FileSystem.dll",
+    "/r:$wpfDir\UIAutomationClient.dll",
+    "/r:$wpfDir\UIAutomationTypes.dll",
     "/r:$fwDir\System.Xml.dll",
     "/r:$wv2Core",
     "/r:$wv2Wpf"
@@ -164,7 +177,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.1.6 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.1.7 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

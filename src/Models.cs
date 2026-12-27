@@ -202,6 +202,110 @@ namespace WindowDockHub
     }
 
     [DataContract]
+    public class ChatMailAuthConfig
+    {
+        [DataMember]
+        public string PresetProvider { get; set; }
+
+        [DataMember]
+        public string SenderEmail { get; set; }
+
+        [DataMember]
+        public string EncryptedPasswordBase64 { get; set; }
+
+        [DataMember]
+        public string SmtpHost { get; set; }
+
+        [DataMember]
+        public int SmtpPort { get; set; }
+
+        [DataMember]
+        public bool EnableSsl { get; set; }
+
+        [DataMember]
+        public List<string> AddressBook { get; set; }
+
+        public ChatMailAuthConfig()
+        {
+            PresetProvider = "gmail";
+            SenderEmail = string.Empty;
+            EncryptedPasswordBase64 = string.Empty;
+            SmtpHost = "smtp.gmail.com";
+            SmtpPort = 587;
+            EnableSsl = true;
+            AddressBook = new List<string>();
+        }
+    }
+
+    [DataContract]
+    public class ChatScheduleSlotConfig
+    {
+        [DataMember]
+        public string Id { get; set; }
+
+        [DataMember]
+        public string StartTime { get; set; }
+
+        [DataMember]
+        public string EndTime { get; set; }
+
+        [DataMember]
+        public bool SilentMode { get; set; }
+
+        [DataMember]
+        public bool Enabled { get; set; }
+
+        public ChatScheduleSlotConfig()
+        {
+            Id = Guid.NewGuid().ToString("N");
+            StartTime = "09:00";
+            EndTime = "12:00";
+            SilentMode = false;
+            Enabled = true;
+        }
+    }
+
+    [DataContract]
+    public class ChatCollectorAppConfig
+    {
+        [DataMember]
+        public bool Enabled { get; set; }
+
+        [DataMember]
+        public List<string> WatchDirectories { get; set; }
+
+        [DataMember]
+        public List<ChatScheduleSlotConfig> Schedules { get; set; }
+
+        [DataMember]
+        public string RecipientEmail { get; set; }
+
+        [DataMember]
+        public string ArchiveDirectory { get; set; }
+
+        [DataMember]
+        public int RetentionDays { get; set; }
+
+        [DataMember]
+        public bool EnableNewMessageToast { get; set; }
+
+        [DataMember]
+        public bool EnableScrollPreload { get; set; }
+
+        public ChatCollectorAppConfig()
+        {
+            Enabled = false;
+            WatchDirectories = new List<string>();
+            Schedules = new List<ChatScheduleSlotConfig>();
+            RecipientEmail = string.Empty;
+            ArchiveDirectory = string.Empty;
+            RetentionDays = 15;
+            EnableNewMessageToast = true;
+            EnableScrollPreload = true;
+        }
+    }
+
+    [DataContract]
     public class AppItemConfig
     {
         [DataMember]
@@ -249,6 +353,15 @@ namespace WindowDockHub
         [DataMember]
         public bool ExcludeFromHibernation { get; set; }
 
+        [DataMember]
+        public bool IsHiddenFromSidebar { get; set; }
+
+        [DataMember]
+        public bool IsManualWindowBind { get; set; }
+
+        [DataMember]
+        public ChatCollectorAppConfig ChatCollector { get; set; }
+
         public bool IsWebView
         {
             get { return string.Equals(Kind, "webview", StringComparison.OrdinalIgnoreCase); }
@@ -277,6 +390,9 @@ namespace WindowDockHub
             IsMuted = false;
             IsDetached = false;
             ExcludeFromHibernation = false;
+            IsHiddenFromSidebar = false;
+            IsManualWindowBind = false;
+            ChatCollector = new ChatCollectorAppConfig();
         }
     }
 
@@ -440,6 +556,9 @@ namespace WindowDockHub
         [DataMember]
         public List<AiStatusRuleConfig> AiStatusRules { get; set; }
 
+        [DataMember]
+        public ChatMailAuthConfig ChatMailAuth { get; set; }
+
         public DockConfig()
         {
             Apps = new List<AppItemConfig>();
@@ -488,6 +607,7 @@ namespace WindowDockHub
             HibernationTimeoutMinutes = 30;
             HibernationWhitelistAppIds = new List<string>();
             AiStatusRules = AppStatusRegistry.CreateDefaultRules();
+            ChatMailAuth = new ChatMailAuthConfig();
         }
 
         public static List<HotkeyBindingConfig> CreateDefaultHotkeys()
@@ -715,6 +835,26 @@ namespace WindowDockHub
                 return dir;
             }
         }
+
+        public static string DefaultChatArchivesDir
+        {
+            get
+            {
+                string dir = Path.Combine(DataDir, "ChatArchives");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
+
+        public static string ChatCollectorStagingDir
+        {
+            get
+            {
+                string dir = Path.Combine(DataDir, "ChatStaging");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
     }
 
     public static class Logger
@@ -753,7 +893,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.1.6";
+        public const string AppVersion = "1.1.7";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
@@ -989,6 +1129,21 @@ namespace WindowDockHub
                 cfg.AiStatusRules = AppStatusRegistry.CreateDefaultRules();
                 changed = true;
             }
+            if (cfg.ChatMailAuth == null)
+            {
+                cfg.ChatMailAuth = new ChatMailAuthConfig();
+                changed = true;
+            }
+            if (cfg.ChatMailAuth.AddressBook == null)
+            {
+                cfg.ChatMailAuth.AddressBook = new List<string>();
+                changed = true;
+            }
+            if (cfg.ChatMailAuth.SmtpPort <= 0 || cfg.ChatMailAuth.SmtpPort > 65535)
+            {
+                cfg.ChatMailAuth.SmtpPort = 587;
+                changed = true;
+            }
             AppStatusRegistry.LoadRules(cfg.AiStatusRules);
             L.ApplyLanguage(cfg.Language, false);
 
@@ -997,6 +1152,26 @@ namespace WindowDockHub
             {
                 AppItemConfig item = cfg.Apps[i];
                 if (item == null) continue;
+                if (item.ChatCollector == null)
+                {
+                    item.ChatCollector = new ChatCollectorAppConfig();
+                    changed = true;
+                }
+                if (item.ChatCollector.WatchDirectories == null)
+                {
+                    item.ChatCollector.WatchDirectories = new List<string>();
+                    changed = true;
+                }
+                if (item.ChatCollector.Schedules == null)
+                {
+                    item.ChatCollector.Schedules = new List<ChatScheduleSlotConfig>();
+                    changed = true;
+                }
+                if (item.ChatCollector.RetentionDays <= 0)
+                {
+                    item.ChatCollector.RetentionDays = 15;
+                    changed = true;
+                }
                 if (string.Equals(item.Id, "gemini", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(item.Kind))
                 {
                     item.Kind = "webview";

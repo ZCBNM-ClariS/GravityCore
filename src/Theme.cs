@@ -720,6 +720,110 @@ namespace WindowDockHub
             c.Children.Add(fill);
             return c;
         }
+
+        public static UIElement DrawerIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            double s = size / 18.0;
+            Path p = new Path
+            {
+                Stroke = stroke,
+                StrokeThickness = 1.5,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Data = Geometry.Parse(string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    "M {0:0.##},{1:0.##} L {2:0.##},{3:0.##} L {4:0.##},{5:0.##} L {6:0.##},{7:0.##} Z M {8:0.##},{9:0.##} L {10:0.##},{11:0.##} L {12:0.##},{13:0.##} L {14:0.##},{15:0.##} L {16:0.##},{17:0.##}",
+                    3.2 * s, 3.8 * s,
+                    14.8 * s, 3.8 * s,
+                    15.8 * s, 14.2 * s,
+                    2.2 * s, 14.2 * s,
+                    2.6 * s, 10.2 * s,
+                    6.0 * s, 10.2 * s,
+                    7.2 * s, 12.0 * s,
+                    10.8 * s, 12.0 * s,
+                    12.0 * s, 10.2 * s))
+            };
+            c.Children.Add(p);
+            c.Children.Add(MkLine(12.0 * s, 10.2 * s, 15.4 * s, 10.2 * s, 1.5, stroke));
+            return c;
+        }
+
+        public static UIElement ArchiveIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            double s = size / 16.0;
+            Rectangle top = new Rectangle { Width = 12 * s, Height = 3 * s, RadiusX = 1, RadiusY = 1, Stroke = stroke, StrokeThickness = 1.3 };
+            Canvas.SetLeft(top, 2 * s);
+            Canvas.SetTop(top, 2.5 * s);
+            c.Children.Add(top);
+            Rectangle body = new Rectangle { Width = 10 * s, Height = 8 * s, RadiusX = 1, RadiusY = 1, Stroke = stroke, StrokeThickness = 1.3 };
+            Canvas.SetLeft(body, 3 * s);
+            Canvas.SetTop(body, 5.5 * s);
+            c.Children.Add(body);
+            c.Children.Add(MkLine(6.2 * s, 8.8 * s, 9.8 * s, 8.8 * s, 1.3, stroke));
+            return c;
+        }
+
+        public static UIElement MailSendIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            double s = size / 16.0;
+            Path p = new Path
+            {
+                Stroke = stroke,
+                StrokeThickness = 1.3,
+                StrokeLineJoin = PenLineJoin.Round,
+                Data = Geometry.Parse(string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    "M {0:0.##},{1:0.##} L {2:0.##},{3:0.##} L {4:0.##},{5:0.##} L {6:0.##},{7:0.##} Z M {8:0.##},{9:0.##} L {10:0.##},{11:0.##}",
+                    2 * s, 8 * s,
+                    14 * s, 2.5 * s,
+                    10.2 * s, 13.8 * s,
+                    7.2 * s, 9.4 * s,
+                    14 * s, 2.5 * s,
+                    7.2 * s, 9.4 * s))
+            };
+            c.Children.Add(p);
+            return c;
+        }
+
+        public static UIElement EyeOffIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            double s = size / 16.0;
+            Path p = new Path
+            {
+                Stroke = stroke,
+                StrokeThickness = 1.3,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Data = Geometry.Parse(string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    "M {0:0.##},{1:0.##} Q {2:0.##},{3:0.##} {4:0.##},{5:0.##} M {6:0.##},{7:0.##} Q {8:0.##},{9:0.##} {10:0.##},{11:0.##}",
+                    2 * s, 8 * s,
+                    8 * s, 3 * s,
+                    14 * s, 8 * s,
+                    2 * s, 8 * s,
+                    8 * s, 13 * s,
+                    14 * s, 8 * s))
+            };
+            c.Children.Add(p);
+            c.Children.Add(MkLine(2.8 * s, 13.2 * s, 13.2 * s, 2.8 * s, 1.35, stroke));
+            return c;
+        }
+
+        public static UIElement RestoreSidebarIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            double s = size / 16.0;
+            c.Children.Add(MkLine(3 * s, 8 * s, 12.5 * s, 8 * s, 1.4, stroke));
+            c.Children.Add(MkLine(8.5 * s, 4.5 * s, 12.5 * s, 8 * s, 1.4, stroke));
+            c.Children.Add(MkLine(8.5 * s, 11.5 * s, 12.5 * s, 8 * s, 1.4, stroke));
+            c.Children.Add(MkLine(3 * s, 3 * s, 3 * s, 13 * s, 1.4, stroke));
+            return c;
+        }
     }
 
     public class ChatSwitch : Border

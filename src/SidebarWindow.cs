@@ -92,7 +92,10 @@ namespace WindowDockHub
         private Border _botDivider;
         private Button _splitBtn;
         private Button _maxBtn;
+        private Button _drawerBtn;
         private Button _settingsBtn;
+        private HiddenDrawerPopup _drawerPopup;
+        private bool _collectorEventsHooked;
 
         private Border _contentGround;
         private Canvas _webViewHostCanvas;
@@ -428,6 +431,10 @@ namespace WindowDockHub
             };
             bottom.Children.Add(_maxBtn);
 
+            _drawerBtn = CreateRailActionButton(null, L.T("drawer.tooltip"), 40);
+            _drawerBtn.Click += delegate(object s, RoutedEventArgs e) { ToggleDrawerPopup(); };
+            bottom.Children.Add(_drawerBtn);
+
             _botDivider = new Border();
             _botDivider.Height = 1;
             _botDivider.Margin = new Thickness(14, 7, 14, 7);
@@ -707,7 +714,8 @@ namespace WindowDockHub
             }
 
             string rowsSig = BuildRowsSignature(expanded);
-            if (_lastRowsSignature == rowsSig && _appRowRefs.Count == _manager.Apps.Count && _appIconsPanel.Children.Count == _manager.Apps.Count)
+            List<ManagedAppState> visibleApps = _manager.GetVisibleSidebarApps();
+            if (_lastRowsSignature == rowsSig && _appRowRefs.Count == visibleApps.Count && _appIconsPanel.Children.Count == visibleApps.Count)
             {
                 RefreshAppRowsInPlace(expanded);
             }
@@ -948,7 +956,7 @@ namespace WindowDockHub
             ResetAppDragState();
             panel.Children.Clear();
             _appRowRefs.Clear();
-            List<ManagedAppState> apps = _manager.Apps;
+            List<ManagedAppState> apps = _manager.GetVisibleSidebarApps();
 
             for (int i = 0; i < apps.Count; i++)
             {
@@ -1251,7 +1259,7 @@ namespace WindowDockHub
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
             sb.Append(expanded ? "E|" : "C|");
             sb.Append(_palette.IsDark ? "D|" : "L|");
-            List<ManagedAppState> apps = _manager.Apps;
+            List<ManagedAppState> apps = _manager.GetVisibleSidebarApps();
             for (int i = 0; i < apps.Count; i++)
             {
                 ManagedAppState st = apps[i];
@@ -1268,7 +1276,7 @@ namespace WindowDockHub
 
         private void RefreshAppRowsInPlace(bool expanded)
         {
-            List<ManagedAppState> apps = _manager.Apps;
+            List<ManagedAppState> apps = _manager.GetVisibleSidebarApps();
             for (int i = 0; i < apps.Count; i++)
             {
                 ManagedAppState st = apps[i];
@@ -1311,7 +1319,7 @@ namespace WindowDockHub
             if (_activeSlidePill == null) return;
             int activeIdx = -1;
             ManagedAppState activeState = null;
-            List<ManagedAppState> apps = _manager.Apps;
+            List<ManagedAppState> apps = _manager.GetVisibleSidebarApps();
             for (int i = 0; i < apps.Count; i++)
             {
                 if (apps[i] != null && apps[i].Config != null && apps[i].Config.Id == _manager.ActiveAppId)
@@ -1443,6 +1451,109 @@ namespace WindowDockHub
 
             _gearAnimIcon = new AnimatedGearIcon(_palette.RailIcon);
             ConfigureBottomButton(_settingsBtn, _gearAnimIcon, "设置", _palette.Ink, expanded, false);
+
+            UpdateDrawerButtonVisual(expanded);
+        }
+
+        private void UpdateDrawerButtonVisual(bool expanded)
+        {
+            if (_drawerBtn == null) return;
+            List<ManagedAppState> hidden = _manager.GetHiddenSidebarApps();
+            int hiddenCount = hidden.Count;
+            int unreadTotal = _manager.ChatCollector != null ? _manager.ChatCollector.GetTotalHiddenUnreadCount(hidden) : 0;
+            bool viewingHidden = false;
+            for (int i = 0; i < hidden.Count; i++)
+            {
+                if (hidden[i] != null && hidden[i].Config != null && hidden[i].Config.Id == _manager.ActiveAppId)
+                {
+                    viewingHidden = true;
+                    break;
+                }
+            }
+
+            bool highlight = hiddenCount > 0 || viewingHidden;
+            Brush iconFg = highlight ? _palette.Indicator : _palette.RailIcon;
+            Grid glyphHost = new Grid { Width = 22, Height = 22, ClipToBounds = false };
+            UIElement ico = VectorIcons.DrawerIcon(iconFg, 18);
+            if (ico is FrameworkElement)
+            {
+                FrameworkElement fe = (FrameworkElement)ico;
+                fe.HorizontalAlignment = HorizontalAlignment.Center;
+                fe.VerticalAlignment = VerticalAlignment.Center;
+            }
+            glyphHost.Children.Add(ico);
+
+            if (unreadTotal > 0 || hiddenCount > 0)
+            {
+                Border badge = new Border();
+                badge.CornerRadius = new CornerRadius(7);
+                badge.Background = unreadTotal > 0
+                    ? new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44))
+                    : _palette.Indicator;
+                badge.MinWidth = 14;
+                badge.Height = 14;
+                badge.Padding = new Thickness(3, 0, 3, 0);
+                badge.HorizontalAlignment = HorizontalAlignment.Right;
+                badge.VerticalAlignment = VerticalAlignment.Top;
+                badge.Margin = new Thickness(0, -4, -5, 0);
+                TextBlock bt = new TextBlock();
+                bt.Text = unreadTotal > 0 ? (unreadTotal > 99 ? "99+" : unreadTotal.ToString()) : hiddenCount.ToString();
+                bt.FontSize = 8.8;
+                bt.FontWeight = FontWeights.Bold;
+                bt.Foreground = Brushes.White;
+                bt.HorizontalAlignment = HorizontalAlignment.Center;
+                bt.VerticalAlignment = VerticalAlignment.Center;
+                badge.Child = bt;
+                glyphHost.Children.Add(badge);
+            }
+
+            string lbl = hiddenCount > 0 ? string.Format("{0} ({1})", L.T("drawer.tooltip"), hiddenCount) : L.T("drawer.tooltip");
+            _drawerBtn.ToolTip = lbl;
+            ConfigureBottomButton(_drawerBtn, glyphHost, lbl, highlight ? _palette.Indicator : _palette.Ink, expanded, viewingHidden);
+        }
+
+        private void ToggleDrawerPopup()
+        {
+            if (_drawerPopup != null)
+            {
+                _drawerPopup.SafeClose();
+                _drawerPopup = null;
+                return;
+            }
+            if (_drawerBtn == null || !_drawerBtn.IsVisible) return;
+
+            List<ManagedAppState> hidden = _manager.GetHiddenSidebarApps();
+            _drawerPopup = new HiddenDrawerPopup(
+                hidden,
+                _manager.ActiveAppId,
+                _manager.ChatCollector,
+                _palette,
+                delegate(string appId)
+                {
+                    _manager.RestoreHostToFront();
+                    SwitchWithSlide(appId, false);
+                },
+                delegate(string appId)
+                {
+                    _manager.SetHiddenFromSidebar(appId, false);
+                });
+            _drawerPopup.Closed += delegate(object s, EventArgs e) { _drawerPopup = null; };
+
+            try
+            {
+                Point ptPx = _drawerBtn.PointToScreen(new Point(0, 0));
+                double scale = 1.0;
+                PresentationSource src = PresentationSource.FromVisual(_drawerBtn);
+                if (src != null && src.CompositionTarget != null)
+                    scale = src.CompositionTarget.TransformToDevice.M11;
+                Rect anchorDip = new Rect(ptPx.X / scale, ptPx.Y / scale, _drawerBtn.ActualWidth, _drawerBtn.ActualHeight);
+                _drawerPopup.PositionNearAnchor(anchorDip, _manager.IsSidebarOnRight);
+                _drawerPopup.Show();
+            }
+            catch
+            {
+                if (_drawerPopup != null) { _drawerPopup.SafeClose(); _drawerPopup = null; }
+            }
         }
 
         private void ConfigureBottomButton(Button btn, UIElement glyph, string label, Brush textFg, bool expanded, bool activeRing)
@@ -1826,6 +1937,28 @@ namespace WindowDockHub
 
                 items.Add(ContextMenuEntry.Item("窗口管理", VectorIcons.MenuWindowIcon(_palette.RailIcon), false, delegate() { OpenManageDialog(); }));
                 items.Add(ContextMenuEntry.Divider());
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.chat_collector"),
+                    VectorIcons.ArchiveIcon(_palette.Accent, 14),
+                    false,
+                    delegate() { OpenChatCollectorDialog(st.Config); }));
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.pack_now"),
+                    VectorIcons.MailSendIcon(_palette.RailIcon, 14),
+                    false,
+                    delegate()
+                    {
+                        if (_manager.ChatCollector != null)
+                        {
+                            System.Threading.Tasks.Task unused = _manager.ChatCollector.TriggerManualPackAsync(st.Config.Id);
+                        }
+                    }));
+                items.Add(ContextMenuEntry.Item(
+                    st.Config.IsHiddenFromSidebar ? L.T("menu.restore_sidebar") : L.T("menu.hide_sidebar"),
+                    st.Config.IsHiddenFromSidebar ? VectorIcons.RestoreSidebarIcon(_palette.Accent, 14) : VectorIcons.EyeOffIcon(_palette.RailIcon, 14),
+                    false,
+                    delegate() { _manager.SetHiddenFromSidebar(st.Config.Id, !st.Config.IsHiddenFromSidebar); }));
+                items.Add(ContextMenuEntry.Divider());
                 if (st.IsRunning)
                 {
                     items.Add(ContextMenuEntry.Item(
@@ -1845,6 +1978,91 @@ namespace WindowDockHub
                 if (_manager.IsImmersiveFullscreen) { _hoverRailHideTimer.Stop(); _hoverRailHideTimer.Start(); }
             };
             menu.Show();
+        }
+
+        private void OpenChatCollectorDialog(AppItemConfig appCfg)
+        {
+            if (appCfg == null) return;
+            _isAnyModalOpen = true;
+            EmbeddedPane.ModalOpen = true;
+            try
+            {
+                ChatCollectorSettingsDialog dlg = new ChatCollectorSettingsDialog(_manager, appCfg);
+                dlg.ShowDialog();
+            }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+        }
+
+        private void EnsureCollectorEventsHooked()
+        {
+            if (_collectorEventsHooked || _manager.ChatCollector == null) return;
+            _collectorEventsHooked = true;
+
+            _manager.ChatCollector.UnreadStateChanged += delegate()
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    UpdateDrawerButtonVisual(_manager.IsRailExpanded);
+                }));
+            };
+            _manager.ChatCollector.ChatMessageToastRequested += delegate(ChatMessageToastEventArgs info)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    if (_manager.Config.DoNotDisturb || info == null) return;
+                    try
+                    {
+                        ChatMessageToastWindow toast = new ChatMessageToastWindow(info, delegate(string appId)
+                        {
+                            _manager.RestoreHostToFront();
+                            SwitchWithSlide(appId, false);
+                        });
+                        toast.Show();
+                    }
+                    catch { }
+                }));
+            };
+            _manager.ChatCollector.SchedulePromptRequested += delegate(SchedulePromptEventArgs args)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    if (args == null) return;
+                    try
+                    {
+                        SchedulePromptToastWindow prompt = new SchedulePromptToastWindow(
+                            args,
+                            delegate(SchedulePromptEventArgs a)
+                            {
+                                if (_manager.ChatCollector != null) _manager.ChatCollector.ConfirmPromptPack(a);
+                            },
+                            delegate(SchedulePromptEventArgs a)
+                            {
+                                if (_manager.ChatCollector != null) _manager.ChatCollector.ConfirmPromptSkip(a.AppId, a.OccurrenceKey);
+                            });
+                        prompt.Show();
+                    }
+                    catch { }
+                }));
+            };
+            _manager.ChatCollector.MailResultToastRequested += delegate(MailToastEventArgs args)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    if (args == null) return;
+                    try
+                    {
+                        ChatMessageToastWindow toast = new ChatMessageToastWindow(args, delegate(MailRetryContext ctx)
+                        {
+                            if (_manager.ChatCollector != null)
+                            {
+                                System.Threading.Tasks.Task unused = _manager.ChatCollector.RetrySendMailAsync(ctx);
+                            }
+                        });
+                        toast.Show();
+                    }
+                    catch { }
+                }));
+            };
         }
 
         private void OpenSettingsDialog()
@@ -2061,7 +2279,8 @@ namespace WindowDockHub
 
         private void RefreshAppStatusesInPlace()
         {
-            List<ManagedAppState> apps = _manager.Apps;
+            EnsureCollectorEventsHooked();
+            List<ManagedAppState> apps = _manager.GetVisibleSidebarApps();
             for (int i = 0; i < apps.Count; i++)
             {
                 ManagedAppState st = apps[i];
@@ -2220,7 +2439,7 @@ namespace WindowDockHub
                 double scale = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
                 if (scale <= 0.01) scale = 1.0;
                 _radialMenu = new RadialMenuWindow(
-                    _manager.Apps,
+                    _manager.GetVisibleSidebarApps(),
                     _palette,
                     screenPxX / scale,
                     screenPxY / scale,
@@ -2384,7 +2603,7 @@ namespace WindowDockHub
 
         private void CycleApp(int delta)
         {
-            List<ManagedAppState> apps = _manager.Apps;
+            List<ManagedAppState> apps = _manager.GetVisibleSidebarApps();
             if (apps == null || apps.Count == 0) return;
             int idx = 0;
             for (int i = 0; i < apps.Count; i++)
@@ -3292,9 +3511,10 @@ namespace WindowDockHub
 
             _appsPanel.Children.Clear();
             _hoverBadges.Clear();
-            for (int i = 0; i < manager.Apps.Count; i++)
+            List<ManagedAppState> visibleHoverApps = manager.GetVisibleSidebarApps();
+            for (int i = 0; i < visibleHoverApps.Count; i++)
             {
-                ManagedAppState st = manager.Apps[i];
+                ManagedAppState st = visibleHoverApps[i];
                 bool isActive = (st.Config.Id == manager.ActiveAppId);
                 AppWorkStatus ws = st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle;
                 string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(ws) : string.Empty;

@@ -330,6 +330,86 @@ namespace WindowDockHub
             Add("msg.hibernated", "「{0}」已进入后台休眠保护", "\"{0}\" entered hibernation");
             Add("msg.dnd_on", "免打扰模式已开启", "Do Not Disturb enabled");
             Add("msg.dnd_off", "免打扰模式已关闭", "Do Not Disturb disabled");
+
+            // ChatWindowCollector & Sidebar Drawer
+            Add("menu.chat_collector", "资料收集与打包设置...", "Collector & Packaging Settings...");
+            Add("menu.pack_now", "立即打包并发送", "Package & Send Now");
+            Add("menu.hide_sidebar", "从侧栏隐藏", "Hide from Sidebar");
+            Add("menu.restore_sidebar", "恢复到侧栏", "Restore to Sidebar");
+
+            Add("drawer.tooltip", "已隐藏窗口抽屉", "Hidden Windows Drawer");
+            Add("drawer.title", "已隐藏窗口 ({0})", "Hidden Windows ({0})");
+            Add("drawer.empty", "当前没有已隐藏的窗口", "No hidden windows");
+            Add("drawer.restore", "恢复", "Restore");
+            Add("drawer.unread_fmt", "{0} 条新消息", "{0} new");
+            Add("drawer.viewing", "查看中", "Viewing");
+
+            Add("mail.sec_title", "自动发件邮箱授权", "Auto-Send Email Authorization");
+            Add("mail.preset", "服务商预设", "Provider Preset");
+            Add("mail.preset_custom", "自定义", "Custom");
+            Add("mail.sender", "发件邮箱账号", "Sender Email");
+            Add("mail.auth_code", "授权码 / 应用专用密码", "Auth Code / App Password");
+            Add("mail.auth_saved_hint", "已安全加密保存，留空则保持不变", "Encrypted & saved. Leave blank to keep.");
+            Add("mail.smtp_host", "SMTP 服务器", "SMTP Server");
+            Add("mail.smtp_port", "端口", "Port");
+            Add("mail.ssl", "启用 SSL/TLS", "Enable SSL/TLS");
+            Add("mail.test_btn", "测试发件授权", "Test Authorization");
+            Add("mail.testing", "正在测试连接…", "Testing…");
+            Add("mail.test_ok", "授权测试成功，已发送测试邮件至发件箱", "Success! Test email sent to sender inbox.");
+            Add("mail.test_fail", "测试失败：{0}", "Test failed: {0}");
+            Add("mail.addr_book", "收件邮箱地址簿", "Recipient Address Book");
+            Add("mail.add_addr", "添加", "Add");
+            Add("mail.remove_addr", "删除", "Remove");
+            Add("mail.addr_placeholder", "输入常用收件邮箱", "Enter recipient email");
+            Add("mail.save_btn", "保存发件设置", "Save Mail Settings");
+            Add("mail.saved", "发件授权设置已保存", "Mail settings saved");
+            Add("mail.note_tls", "注：.NET SMTP 支持 STARTTLS（Gmail/QQ/Outlook 推荐 587，163 推荐 25）。", "Note: .NET SMTP uses STARTTLS (587 for Gmail/QQ/Outlook, 25 for 163).");
+
+            Add("collector.title", "资料收集与打包设置 · {0}", "Collector Settings · {0}");
+            Add("collector.enable", "启用资料收集", "Enable Data Collection");
+            Add("collector.enable_desc", "仅开启后才启动文字扫描、目录监听与定时打包", "Background scanning, watchers and schedules run only when enabled");
+            Add("collector.toast_enable", "后台/隐藏时新消息托盘提醒", "New message tray alerts when background/hidden");
+            Add("collector.scroll_preload", "打包前轻滚窗口辅助加载图片", "Gently scroll window to preload images before packing");
+            Add("collector.watch_dirs", "监听目录列表（图片、文档、PDF、录音）", "Watched Directories (images, docs, PDF, audio)");
+            Add("collector.add_dir", "+ 添加目录", "+ Add Folder");
+            Add("collector.remove_dir", "移除", "Remove");
+            Add("collector.no_dirs", "暂未添加监听目录（仍可单独收集文字）", "No folders added (text collection still works)");
+            Add("collector.schedules", "打包时间段（按系统本地时间，初始为空）", "Schedule Slots (local time, empty by default)");
+            Add("collector.add_slot", "+ 添加时段", "+ Add Slot");
+            Add("collector.edit_slot", "保存修改", "Update");
+            Add("collector.del_slot", "删除", "Delete");
+            Add("collector.no_slots", "暂未配置定时打包时段，可随时添加或使用右键手动打包", "No schedules configured. Add one below or pack manually.");
+            Add("collector.start_time", "开始", "Start");
+            Add("collector.end_time", "结束", "End");
+            Add("collector.silent", "静默打包（不弹窗直接发送）", "Silent mode (auto-pack without prompt)");
+            Add("collector.recipient", "目标收件邮箱（可从地址簿选择或直接输入）", "Recipient Email (pick from book or type custom)");
+            Add("collector.recipient_hint", "留空时仅在本地保存归档 zip，不发送邮件", "Leave blank to save local zip archive only");
+            Add("collector.archive_dir", "本地归档保存目录", "Local Archive Directory");
+            Add("collector.browse", "浏览…", "Browse…");
+            Add("collector.retention_days", "自动清理天数", "Retention Days");
+            Add("collector.pack_now", "立即打包并发送", "Pack & Send Now");
+            Add("collector.save", "保存设置", "Save");
+            Add("collector.cancel", "取消", "Cancel");
+            Add("collector.invalid_time", "请输入有效的 HH:mm 时间格式（如 09:00、22:30）", "Enter valid HH:mm time (e.g. 09:00, 22:30)");
+            Add("collector.slot_silent_tag", "静默", "Silent");
+            Add("collector.slot_prompt_tag", "弹窗询问", "Prompt");
+
+            Add("prompt.title", "即将收集打包 · {0}", "Scheduled Pack · {0}");
+            Add("prompt.body", "时段 {0} - {1} 即将结束，超时将自动打包发送。", "Window {0} - {1} is ending soon. Will auto-pack at timeout.");
+            Add("prompt.countdown", "倒计时 {0}", "Countdown {0}");
+            Add("prompt.pack_btn", "立即点开图片并收集打包", "Preload & Pack Now");
+            Add("prompt.skip_btn", "跳过本次", "Skip");
+
+            Add("toast.chat_msg_count", "{0} · {1} 条新消息", "{0} · {1} new message(s)");
+            Add("toast.mail_sent", "「{0}」资料已打包并发送（{1} 个分包）", "\"{0}\" packed and sent ({1} zip part(s))");
+            Add("toast.mail_failed", "「{0}」邮件发送失败，本地归档已保留", "\"{0}\" email failed; local archive kept");
+            Add("toast.retry_send", "重试发送", "Retry Send");
+            Add("toast.open_dir", "打开归档目录", "Open Folder");
+            Add("toast.no_new_data", "「{0}」本时段无新资料，已跳过打包", "\"{0}\" has no new data; skipped");
+            Add("toast.pack_started", "正在为「{0}」收集并打包资料…", "Collecting & packing \"{0}\"…");
+            Add("toast.archive_saved_no_mail", "「{0}」已归档至本地（未配置发件/收件邮箱）", "\"{0}\" archived locally (email not configured)");
+            Add("toast.collector_enabled_tag", "收集中", "Collecting");
+            Add("toast.collector_paused_tag", "已隐藏", "Hidden");
         }
 
         private static void InitEn()

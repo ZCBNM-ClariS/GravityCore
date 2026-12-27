@@ -91,6 +91,7 @@ namespace WindowDockHub
         private BrowserMonitorService _browserMonitor;
         private LinkRedirectRouter _linkRouter;
         private HibernationManager _hibernation;
+        private ChatWindowCollector _chatCollector;
         private readonly Dictionary<string, RestartOverlayWindow> _restartOverlays = new Dictionary<string, RestartOverlayWindow>(StringComparer.OrdinalIgnoreCase);
         private string _splitLeftAppId;
         private int _fitRetryCount;
@@ -170,6 +171,11 @@ namespace WindowDockHub
         public HibernationManager Hibernation
         {
             get { return _hibernation; }
+        }
+
+        public ChatWindowCollector ChatCollector
+        {
+            get { return _chatCollector; }
         }
 
         public bool IsImmersiveFullscreen
@@ -523,7 +529,12 @@ namespace WindowDockHub
                     delegate() { return _config; },
                     GetAppsSnapshot,
                     IsAppBeingViewed,
-                    delegate(string id) { return _browserMonitor != null && _browserMonitor.HasActiveTask(id); },
+                    delegate(string id)
+                    {
+                        if (_browserMonitor != null && _browserMonitor.HasActiveTask(id)) return true;
+                        ManagedAppState hs = GetState(id);
+                        return hs != null && hs.Config != null && hs.Config.ChatCollector != null && hs.Config.ChatCollector.Enabled;
+                    },
                     delegate(string msg) { _dispatcher.BeginInvoke(new Action(delegate() { EmitStatus(msg); })); });
                 _hibernation.HibernationStateChanged += delegate()
                 {
@@ -533,6 +544,19 @@ namespace WindowDockHub
                     }));
                 };
                 _hibernation.Start();
+            }
+
+            if (_chatCollector == null)
+            {
+                _chatCollector = new ChatWindowCollector(
+                    _dispatcher,
+                    delegate() { return _config; },
+                    GetState,
+                    delegate() { return _activeAppId; },
+                    IsAppBeingViewed,
+                    delegate(string id, bool fromRouter) { SwitchToApp(id, fromRouter); },
+                    delegate() { LayoutEmbeddedPanes(false); });
+                _chatCollector.Start();
             }
         }
 
@@ -1281,6 +1305,7 @@ namespace WindowDockHub
 
             if (_hibernation != null) _hibernation.TouchApp(target.Config.Id);
             if (_browserMonitor != null) _browserMonitor.ClearUnread(target.Config.Id);
+            if (_chatCollector != null) _chatCollector.ClearUnread(target.Config.Id);
 
             if (_activeAppId != target.Config.Id)
             {
@@ -2073,25 +2098,78 @@ namespace WindowDockHub
             return GetState(appId);
         }
 
-        public bool MoveApp(string appId, int newVisibleIndex)
+        public List<ManagedAppState> GetVisibleSidebarApps()
         {
-            int oldVisibleIndex = -1;
+            List<ManagedAppState> list = new List<ManagedAppState>();
             for (int i = 0; i < _apps.Count; i++)
             {
-                if (_apps[i].Config.Id == appId)
+                ManagedAppState st = _apps[i];
+                if (st != null && st.Config != null && !st.Config.IsHiddenFromSidebar)
+                    list.Add(st);
+            }
+            return list;
+        }
+
+        public List<ManagedAppState> GetHiddenSidebarApps()
+        {
+            List<ManagedAppState> list = new List<ManagedAppState>();
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                ManagedAppState st = _apps[i];
+                if (st != null && st.Config != null && st.Config.IsHiddenFromSidebar)
+                    list.Add(st);
+            }
+            return list;
+        }
+
+        public void SetHiddenFromSidebar(string appId, bool hidden)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null || st.Config == null) return;
+            st.Config.IsHiddenFromSidebar = hidden;
+            ConfigStore.Save(_config);
+
+            if (hidden)
+            {
+                if (_isSplitScreen && (_splitLeftAppId == appId || _splitSecondaryAppId == appId))
+                {
+                    if (_splitLeftAppId == appId) _splitLeftAppId = null;
+                    if (_splitSecondaryAppId == appId) _splitSecondaryAppId = null;
+                    if (_splitLeftAppId == null && _splitSecondaryAppId == null) _isSplitScreen = false;
+                    SaveSplitMemory();
+                }
+                if (_activeAppId == appId)
+                {
+                    List<ManagedAppState> vis = GetVisibleSidebarApps();
+                    _activeAppId = vis.Count > 0 ? vis[0].Config.Id : null;
+                }
+            }
+
+            if (_chatCollector != null) _chatCollector.SyncWithConfig();
+            LayoutEmbeddedPanes(false);
+            NotifyStateChanged();
+        }
+
+        public bool MoveApp(string appId, int newVisibleIndex)
+        {
+            List<ManagedAppState> visible = GetVisibleSidebarApps();
+            int oldVisibleIndex = -1;
+            for (int i = 0; i < visible.Count; i++)
+            {
+                if (visible[i].Config.Id == appId)
                 {
                     oldVisibleIndex = i;
                     break;
                 }
             }
-            if (oldVisibleIndex < 0 || _apps.Count <= 1) return false;
+            if (oldVisibleIndex < 0 || visible.Count <= 1) return false;
 
             if (newVisibleIndex < 0) newVisibleIndex = 0;
-            if (newVisibleIndex >= _apps.Count) newVisibleIndex = _apps.Count - 1;
+            if (newVisibleIndex >= visible.Count) newVisibleIndex = visible.Count - 1;
             if (oldVisibleIndex == newVisibleIndex) return false;
 
-            AppItemConfig item = _apps[oldVisibleIndex].Config;
-            AppItemConfig anchorItem = _apps[newVisibleIndex].Config;
+            AppItemConfig item = visible[oldVisibleIndex].Config;
+            AppItemConfig anchorItem = visible[newVisibleIndex].Config;
 
             _config.Apps.Remove(item);
             int anchorIdx = _config.Apps.IndexOf(anchorItem);
@@ -2647,7 +2725,7 @@ namespace WindowDockHub
 
         private IntPtr FindBestWindowForApp(AppItemConfig cfg)
         {
-            if (cfg == null || string.IsNullOrEmpty(cfg.ProcessName)) return IntPtr.Zero;
+            if (cfg == null || string.IsNullOrEmpty(cfg.ProcessName) || cfg.IsManualWindowBind) return IntPtr.Zero;
             List<WindowInfo> all = NativeMethods.EnumerateCandidateWindows(true, _selfPid);
             for (int i = 0; i < all.Count; i++)
             {
@@ -2807,6 +2885,7 @@ namespace WindowDockHub
         {
             ConfigStore.Save(_config);
             RebuildStatesFromConfig();
+            if (_chatCollector != null) _chatCollector.SyncWithConfig();
             LayoutEmbeddedPanes(false);
             NotifyStateChanged();
         }
@@ -2874,11 +2953,13 @@ namespace WindowDockHub
         private ManagedAppState ChooseInitialActiveApp()
         {
             ManagedAppState preferred = GetState(_config.LastActiveAppId);
-            if (preferred != null && preferred.IsEmbedded) return preferred;
+            if (preferred != null && preferred.IsEmbedded && !preferred.Config.IsHiddenFromSidebar) return preferred;
             for (int i = 0; i < _apps.Count; i++)
             {
-                if (_apps[i].IsEmbedded) return _apps[i];
+                if (_apps[i].IsEmbedded && !_apps[i].Config.IsHiddenFromSidebar) return _apps[i];
             }
+            List<ManagedAppState> vis = GetVisibleSidebarApps();
+            if (vis.Count > 0) return vis[0];
             return _apps.Count > 0 ? _apps[0] : null;
         }
 
@@ -2934,6 +3015,7 @@ namespace WindowDockHub
             if (_linkRouter != null) { _linkRouter.Dispose(); _linkRouter = null; }
             if (_browserMonitor != null) { _browserMonitor.Dispose(); _browserMonitor = null; }
             if (_hibernation != null) { _hibernation.Dispose(); _hibernation = null; }
+            if (_chatCollector != null) { _chatCollector.Dispose(); _chatCollector = null; }
             foreach (KeyValuePair<string, RestartOverlayWindow> kv in _restartOverlays)
             {
                 try { kv.Value.Close(); } catch { }

@@ -19,7 +19,7 @@ cd GravityCore
 # 编译主程序（输出 dist\GravityCore.exe）
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# 打包单文件安装包（输出 dist\GravityCore_Setup_v1.1.6.exe）
+# 打包单文件安装包（输出 dist\GravityCore_Setup_v1.1.7.exe）
 powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 ```
 

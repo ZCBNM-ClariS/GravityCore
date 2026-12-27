@@ -16,3 +16,10 @@ vendor/
 *.suo
 Thumbs.db
 Desktop.ini
+
+# Runtime user data, credentials & collected chat archives
+config.json
+hidden_state.json
+ChatArchives/
+ChatStaging/
+*.zip
