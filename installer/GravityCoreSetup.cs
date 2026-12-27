@@ -1,4 +1,4 @@
-﻿// GravityCore v1.1.5 Setup - Copyright (c) 2026 ClariS
+﻿// GravityCore v1.1.6 Setup - Copyright (c) 2026 ClariS
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -20,9 +20,9 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("引力核 (GravityCore)")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 ClariS")]
 [assembly: AssemblyTrademark("ClariS")]
-[assembly: AssemblyVersion("1.1.5.0")]
-[assembly: AssemblyFileVersion("1.1.5.0")]
-[assembly: AssemblyInformationalVersion("1.1.5")]
+[assembly: AssemblyVersion("1.1.6.0")]
+[assembly: AssemblyFileVersion("1.1.6.0")]
+[assembly: AssemblyInformationalVersion("1.1.6")]
 
 namespace GravityCoreSetup
 {
@@ -255,7 +255,7 @@ namespace GravityCoreSetup
     internal static class InstallEngine
     {
         public const string AppDisplayName = "引力核 (GravityCore)";
-        public const string AppVersion = "1.1.5";
+        public const string AppVersion = "1.1.6";
         public const string PublisherName = "ClariS";
         public const string UninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\GravityCore";
         public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -554,8 +554,8 @@ namespace GravityCoreSetup
 
             if (onProgress != null)
                 onProgress(42, isEnglish
-                    ? (overwriteExisting ? "Overwriting GravityCore v1.1.5 binaries..." : "Extracting GravityCore v1.1.5 files...")
-                    : (overwriteExisting ? "正在覆盖升级引力核 v1.1.5 程序文件…" : "正在释放引力核 v1.1.5 程序文件…"));
+                    ? (overwriteExisting ? "Overwriting GravityCore v1.1.6 binaries..." : "Extracting GravityCore v1.1.6 files...")
+                    : (overwriteExisting ? "正在覆盖升级引力核 v1.1.6 程序文件…" : "正在释放引力核 v1.1.6 程序文件…"));
 
             string exePath = Path.Combine(targetDir, "GravityCore.exe");
             string wv2CorePath = Path.Combine(targetDir, "Microsoft.Web.WebView2.Core.dll");
@@ -1666,8 +1666,8 @@ namespace GravityCoreSetup
             if (_btnLang != null) _btnLang.Content = _isEnglish ? "中文" : "EN";
             if (_subTitleLbl != null)
                 _subTitleLbl.Text = Tr(
-                    "版本 1.1.5  ·  ClariS  ·  Windows 10/11 (x64)",
-                    "Version 1.1.5  ·  ClariS  ·  Windows 10/11 (x64)");
+                    "版本 1.1.6  ·  ClariS  ·  Windows 10/11 (x64)",
+                    "Version 1.1.6  ·  ClariS  ·  Windows 10/11 (x64)");
             if (_badgeTxtLbl != null)
             {
                 string verStr = string.IsNullOrEmpty(_existing.Version) ? Tr("旧版本", "older version") : ("v" + _existing.Version);
@@ -1880,8 +1880,8 @@ namespace GravityCoreSetup
                             DarkDialog.Show(
                                 this,
                                 overwrite
-                                    ? Tr("引力核 (GravityCore) v1.1.5 已完成覆盖升级，原有应用与配置已保留！", "GravityCore v1.1.5 has been upgraded in-place. Your apps and config have been preserved!")
-                                    : Tr("引力核 (GravityCore) v1.1.5 已成功安装！", "GravityCore v1.1.5 has been installed successfully!"),
+                                    ? Tr("引力核 (GravityCore) v1.1.6 已完成覆盖升级，原有应用与配置已保留！", "GravityCore v1.1.6 has been upgraded in-place. Your apps and config have been preserved!")
+                                    : Tr("引力核 (GravityCore) v1.1.6 已成功安装！", "GravityCore v1.1.6 has been installed successfully!"),
                                 Tr("完成", "Complete"),
                                 MessageBoxButton.OK,
                                 MessageBoxImage.Information,

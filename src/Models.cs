@@ -753,7 +753,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.1.5";
+        public const string AppVersion = "1.1.6";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";

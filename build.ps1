@@ -164,7 +164,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.1.5 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.1.6 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

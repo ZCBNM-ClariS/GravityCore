@@ -19,7 +19,7 @@ cd GravityCore
 # 编译主程序（输出 dist\GravityCore.exe）
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# 打包单文件安装包（输出 dist\GravityCore_Setup_v1.1.5.exe）
+# 打包单文件安装包（输出 dist\GravityCore_Setup_v1.1.6.exe）
 powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 ```
 
@@ -45,4 +45,4 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install_antigravity_hook.ps1
 
 ## 5. Git 仓库说明
 
-工程包内已完整包含 `.git\` 目录（含 `main` 分支、全部提交历史、`v1.0.0` / `v1.0.1` / `v1.0.2` / `v1.1.5` 标签及 `origin` 远程地址 `https://github.com/ZCBNM-ClariS/GravityCore.git`）。在新电脑解压后可直接执行 `git status`、`git pull`、`git push` 继续协作与发版。
+工程包内已完整包含 `.git\` 目录（含 `main` 分支、全部提交历史、`v1.0.0` / `v1.0.1` / `v1.0.2` / `v1.1.5` / `v1.1.6` 标签及 `origin` 远程地址 `https://github.com/ZCBNM-ClariS/GravityCore.git`）。在新电脑解压后可直接执行 `git status`、`git pull`、`git push` 继续协作与发版。
