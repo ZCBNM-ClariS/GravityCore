@@ -1,4 +1,5 @@
-﻿using System;
+﻿// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -82,8 +83,16 @@ namespace WindowDockHub
         private DispatcherTimer _inspectTimer;
         private DispatcherTimer _watchdogTimer;
         private DispatcherTimer _fitRetryTimer;
-        private DispatcherTimer _clientDragTimer;
+        private DispatcherTimer _focusVerifyTimer;
+        private int _focusVerifyToken;
+        private string _focusVerifyAppId;
+        private bool _renderHooked;
         private AppStatusMonitor _statusMonitor;
+        private BrowserMonitorService _browserMonitor;
+        private LinkRedirectRouter _linkRouter;
+        private HibernationManager _hibernation;
+        private readonly Dictionary<string, RestartOverlayWindow> _restartOverlays = new Dictionary<string, RestartOverlayWindow>(StringComparer.OrdinalIgnoreCase);
+        private string _splitLeftAppId;
         private int _fitRetryCount;
         private bool _clientDragActive;
         private EmbeddedPane _dragPane;
@@ -103,6 +112,10 @@ namespace WindowDockHub
         public event Action ImmersiveChanged;
         public event Action<bool> ClientDragChanged;
         public event Action<string> StatusMessage;
+        public event Action<BrowserNotificationInfo> BrowserNotification;
+        public event Action LayoutConfigChanged;
+        public event Action BackdropSettingChanged;
+        public event Action HostRestoreRequested;
 
         public DockConfig Config
         {
@@ -126,7 +139,37 @@ namespace WindowDockHub
 
         public SplitOrientation CurrentSplitOrientation
         {
-            get { return _splitOrientation; }
+            get { return SplitOrientation.Horizontal; }
+        }
+
+        public string SplitLeftAppId
+        {
+            get { return _splitLeftAppId; }
+        }
+
+        public string SplitRightAppId
+        {
+            get { return _splitSecondaryAppId; }
+        }
+
+        public double SplitRatio
+        {
+            get { return (_config.SplitRatio >= 0.25 && _config.SplitRatio <= 0.75) ? _config.SplitRatio : 0.5; }
+        }
+
+        public bool IsSidebarOnRight
+        {
+            get { return string.Equals(_config.SidebarDockSide, "right", StringComparison.OrdinalIgnoreCase); }
+        }
+
+        public BrowserMonitorService BrowserMonitor
+        {
+            get { return _browserMonitor; }
+        }
+
+        public HibernationManager Hibernation
+        {
+            get { return _hibernation; }
         }
 
         public bool IsImmersiveFullscreen
@@ -149,6 +192,16 @@ namespace WindowDockHub
             get { return _hostHwnd != IntPtr.Zero && NativeMethods.IsZoomed(_hostHwnd); }
         }
 
+        public bool IsHostResizing
+        {
+            get { return _isHostResizing; }
+        }
+
+        public bool IsLowOverheadMode
+        {
+            get { return _config.LowOverheadMode || !_config.EnableBackdropBlur; }
+        }
+
         public int EffectiveSidebarWidthDip
         {
             get { return _config.RailExpanded ? 216 : 88; }
@@ -169,14 +222,12 @@ namespace WindowDockHub
             {
                 if (_isSplitScreen)
                 {
-                    return _splitOrientation == SplitOrientation.Vertical
-                        ? "引力核 - 上下并排"
-                        : "引力核 - 左右并排";
+                    return L.T("app.name") + " - " + L.T("split.presets_header");
                 }
                 ManagedAppState active = GetActiveState();
                 if (active != null)
-                    return "引力核 - " + active.Config.Name;
-                return "引力核";
+                    return L.T("app.name") + " - " + active.Config.Name;
+                return L.T("app.name");
             }
         }
 
@@ -185,9 +236,7 @@ namespace WindowDockHub
             _dispatcher = dispatcher;
             _selfPid = (uint)Process.GetCurrentProcess().Id;
             _config = ConfigStore.Load();
-            _splitOrientation = string.Equals(_config.LastSplitOrientation, "vertical", StringComparison.OrdinalIgnoreCase)
-                ? SplitOrientation.Vertical
-                : SplitOrientation.Horizontal;
+            _splitOrientation = SplitOrientation.Horizontal;
             RebuildStatesFromConfig();
         }
 
@@ -223,19 +272,36 @@ namespace WindowDockHub
             if (st.WebPane != null && st.WebPane.IsValid) return st.WebPane;
 
             WebViewPane wp = new WebViewPane(
+                st.Config,
                 st.Config.Id,
                 st.Config.WebUrl,
-                st.Config.ShouldApplyGeminiWidescreen(),
-                IsDarkTheme,
-                _config.GeminiWidescreenEnabled,
-                _config.GeminiWidescreenWidthPercent,
-                _config.GeminiWidescreenMaxWidthPx);
+                IsDarkTheme);
 
             st.WebPane = wp;
             wp.WorkStatusReported += OnWebViewWorkStatusReported;
+            wp.DownloadStateReported += OnWebViewDownloadReported;
+            wp.ExternalUrlRequested += OpenExternalUrl;
+            wp.ExternalUrlFromAppRequested += OnWebViewExternalUrlFromApp;
+            wp.CustomProtocolRequested += OnWebViewCustomProtocol;
+            wp.NavigationStateReported += OnWebViewNavigationState;
+            wp.ReadyNotified += OnWebViewReady;
             if (_attachWebElement != null)
                 _attachWebElement(wp.RootElement);
             return wp;
+        }
+
+        private void OnWebViewDownloadReported(string appId, bool active, double progress, int count)
+        {
+            if (_browserMonitor != null)
+                _browserMonitor.ReportWebViewDownload(appId, active, progress, count);
+        }
+
+        private void OnWebViewReady(string appId)
+        {
+            _dispatcher.BeginInvoke(new Action(delegate()
+            {
+                CloseRestartOverlay(appId);
+            }));
         }
 
         private void OnWebViewWorkStatusReported(string appId, AppWorkStatus status)
@@ -244,11 +310,43 @@ namespace WindowDockHub
                 _statusMonitor.ReportWebViewStatus(appId, status);
         }
 
+        private void OnWebViewExternalUrlFromApp(string sourceAppId, string url)
+        {
+            _dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (!_disposed) OpenExternalUrl(url, sourceAppId);
+            }));
+        }
+
+        private void OnWebViewCustomProtocol(string sourceAppId, string protocolUri)
+        {
+            _dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (!_disposed && _linkRouter != null)
+                    _linkRouter.HandleCustomProtocol(protocolUri);
+            }));
+        }
+
+        private void OnWebViewNavigationState(string appId, string url, string title)
+        {
+            _dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (!_disposed && _linkRouter != null)
+                    _linkRouter.EvaluateBrowserNavigation(appId, url, title, false);
+            }));
+        }
+
         private void DisposeWebPane(ManagedAppState st)
         {
             if (st == null || st.WebPane == null) return;
             WebViewPane wp = st.WebPane;
             wp.WorkStatusReported -= OnWebViewWorkStatusReported;
+            wp.DownloadStateReported -= OnWebViewDownloadReported;
+            wp.ExternalUrlRequested -= OpenExternalUrl;
+            wp.ExternalUrlFromAppRequested -= OnWebViewExternalUrlFromApp;
+            wp.CustomProtocolRequested -= OnWebViewCustomProtocol;
+            wp.NavigationStateReported -= OnWebViewNavigationState;
+            wp.ReadyNotified -= OnWebViewReady;
             st.WebPane = null;
             if (_detachWebElement != null)
             {
@@ -355,14 +453,86 @@ namespace WindowDockHub
             _fitRetryTimer.Interval = TimeSpan.FromMilliseconds(120);
             _fitRetryTimer.Tick += FitRetryTick;
 
-            _clientDragTimer = new DispatcherTimer(DispatcherPriority.Input, _dispatcher);
-            _clientDragTimer.Interval = TimeSpan.FromMilliseconds(8);
-            _clientDragTimer.Tick += ClientDragTimerTick;
-
             if (_statusMonitor == null)
             {
                 _statusMonitor = new AppStatusMonitor(GetAppsSnapshot, IsAppBeingViewed, OnStatusesUpdatedFromMonitor);
                 _statusMonitor.Start();
+            }
+
+            if (_browserMonitor == null)
+            {
+                _browserMonitor = new BrowserMonitorService(
+                    delegate() { return _config; },
+                    GetAppsSnapshot,
+                    IsAppBeingViewed);
+                _browserMonitor.MetricsChanged += delegate(string id, BrowserAppMetrics m)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (!_disposed) NotifyWorkStatusChanged();
+                    }));
+                };
+                _browserMonitor.NewNotificationReceived += delegate(BrowserNotificationInfo info)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (!_disposed && BrowserNotification != null) BrowserNotification(info);
+                    }));
+                };
+                _browserMonitor.BrowserNavigationObserved += delegate(string id, string url, string title, bool tabCreated)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (!_disposed && _linkRouter != null)
+                            _linkRouter.EvaluateBrowserNavigation(id, url, title, tabCreated);
+                    }));
+                };
+                _browserMonitor.BrowserProtocolObserved += delegate(string id, string protocolUrl)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (!_disposed && _linkRouter != null)
+                            _linkRouter.HandleCustomProtocol(protocolUrl);
+                    }));
+                };
+                _browserMonitor.ExternalOpenRequested += delegate(string url)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (!_disposed) OpenExternalUrl(url, _activeAppId);
+                    }));
+                };
+                _browserMonitor.Start();
+            }
+
+            if (_linkRouter == null)
+            {
+                _linkRouter = new LinkRedirectRouter(
+                    _dispatcher,
+                    GetAppsSnapshot,
+                    delegate() { return _activeAppId; },
+                    IsAppBeingViewed,
+                    SwitchAndFocusFromRouter,
+                    EmitStatus);
+                _linkRouter.Start();
+            }
+
+            if (_hibernation == null)
+            {
+                _hibernation = new HibernationManager(
+                    delegate() { return _config; },
+                    GetAppsSnapshot,
+                    IsAppBeingViewed,
+                    delegate(string id) { return _browserMonitor != null && _browserMonitor.HasActiveTask(id); },
+                    delegate(string msg) { _dispatcher.BeginInvoke(new Action(delegate() { EmitStatus(msg); })); });
+                _hibernation.HibernationStateChanged += delegate()
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (!_disposed) NotifyWorkStatusChanged();
+                    }));
+                };
+                _hibernation.Start();
             }
         }
 
@@ -572,14 +742,28 @@ namespace WindowDockHub
             EmbeddedPane.ClientDragActive = true;
             RaiseClientDragChanged(true);
             NativeMethods.SetCapture(_hostHwnd);
-            if (_clientDragTimer != null) _clientDragTimer.Start();
+            HookDragRendering(true);
         }
 
-        private void ClientDragTimerTick(object sender, EventArgs e)
+        private void HookDragRendering(bool enable)
+        {
+            if (enable && !_renderHooked)
+            {
+                _renderHooked = true;
+                CompositionTarget.Rendering += OnDragRenderFrame;
+            }
+            else if (!enable && _renderHooked)
+            {
+                _renderHooked = false;
+                CompositionTarget.Rendering -= OnDragRenderFrame;
+            }
+        }
+
+        private void OnDragRenderFrame(object sender, EventArgs e)
         {
             if (!_clientDragActive)
             {
-                if (_clientDragTimer != null) _clientDragTimer.Stop();
+                HookDragRendering(false);
                 return;
             }
             if (_disposed || _hostHwnd == IntPtr.Zero ||
@@ -620,7 +804,7 @@ namespace WindowDockHub
             if (!_clientDragActive) return;
             _clientDragActive = false;
             EmbeddedPane.ClientDragActive = false;
-            if (_clientDragTimer != null) _clientDragTimer.Stop();
+            HookDragRendering(false);
             if (NativeMethods.GetCapture() == _hostHwnd)
                 NativeMethods.ReleaseCapture();
 
@@ -631,6 +815,7 @@ namespace WindowDockHub
             if (pane != null && pane.IsValid)
             {
                 pane.FitChildAsync();
+                pane.SyncScreenPos(true);
                 StartFitRetries();
             }
             SyncVisibleScreenPositions(true);
@@ -654,6 +839,7 @@ namespace WindowDockHub
             {
                 ManagedAppState st = _apps[i];
                 if (st.Config.IsWebView) continue;
+                if (st.Config.IsDetached) continue; // Respect free detached standalone windows
                 if (st.IsRestarting || DateTime.UtcNow < st.SuppressWatchdogUntilUtc) continue;
                 if (st.Pane != null && !st.Pane.IsValid)
                 {
@@ -733,6 +919,15 @@ namespace WindowDockHub
             ManagedAppState initial = ChooseInitialActiveApp();
             if (initial != null && initial.IsRunning)
                 _activeAppId = initial.Config.Id;
+
+            // Item 11: Restore remembered split-screen state & ratio on startup
+            if (_config.LastSplitEnabled &&
+                (!string.IsNullOrEmpty(_config.LastSplitLeftAppId) || !string.IsNullOrEmpty(_config.LastSplitRightAppId)))
+            {
+                _splitLeftAppId = _config.LastSplitLeftAppId;
+                _splitSecondaryAppId = _config.LastSplitRightAppId;
+                _isSplitScreen = true;
+            }
 
             LayoutEmbeddedPanes(false);
             ConsolidateTrayIconsNow();
@@ -819,6 +1014,9 @@ namespace WindowDockHub
                     st.IconSource = NativeMethods.ExtractAppIconSource(p);
             }
 
+            if (_linkRouter != null)
+                _linkRouter.NotifyAppEmbedded();
+
             // Delayed WM_MOVE sync after Electron cold start finishes initializing internal coordinates
             DispatcherTimer coldSync = new DispatcherTimer(DispatcherPriority.Background, _dispatcher);
             coldSync.Interval = TimeSpan.FromMilliseconds(260);
@@ -835,6 +1033,28 @@ namespace WindowDockHub
             return true;
         }
 
+        public RectPx GetContentAreaClientRectPx()
+        {
+            if (_hostHwnd == IntPtr.Zero) return new RectPx(0, 0, 100, 100);
+            NativeMethods.RECT cr;
+            if (!NativeMethods.GetClientRect(_hostHwnd, out cr)) return new RectPx(0, 0, 100, 100);
+            int cw = cr.Right - cr.Left;
+            int ch = cr.Bottom - cr.Top;
+            int sbW = _isImmersiveFullscreen ? 0 : EffectiveSidebarWidthPx;
+            if (IsSidebarOnRight)
+                return new RectPx(0, 0, Math.Max(10, cw - sbW), Math.Max(10, ch));
+            return new RectPx(sbW, 0, Math.Max(sbW + 10, cw), Math.Max(10, ch));
+        }
+
+        public RectPx GetContentAreaScreenRectPx()
+        {
+            RectPx local = GetContentAreaClientRectPx();
+            if (_hostHwnd == IntPtr.Zero) return local;
+            NativeMethods.POINT pt = new NativeMethods.POINT { X = local.Left, Y = local.Top };
+            NativeMethods.ClientToScreen(_hostHwnd, ref pt);
+            return new RectPx(pt.X, pt.Y, pt.X + local.Width, pt.Y + local.Height);
+        }
+
         public void LayoutEmbeddedPanes(bool resizing)
         {
             if (_hostHwnd == IntPtr.Zero || NativeMethods.IsIconic(_hostHwnd)) return;
@@ -845,13 +1065,26 @@ namespace WindowDockHub
             int ch = cr.Bottom - cr.Top;
             if (cw <= 20 || ch <= 20) return;
 
-            int leftMargin = _isImmersiveFullscreen ? 0 : EffectiveSidebarWidthPx;
-            int availW = Math.Max(10, cw - leftMargin);
+            RectPx content = GetContentAreaClientRectPx();
+            int availW = Math.Max(10, content.Width);
+            double dpiScale = GetDpiScaleSafe();
+            int dividerPx = Math.Max(4, (int)Math.Round(6 * dpiScale));
 
             ManagedAppState active = GetActiveState();
-            ManagedAppState secondary = _isSplitScreen ? GetState(_splitSecondaryAppId) : null;
+            ManagedAppState leftSt = _isSplitScreen ? GetState(_splitLeftAppId) : null;
+            ManagedAppState rightSt = _isSplitScreen ? GetState(_splitSecondaryAppId) : null;
+            if (_isSplitScreen && leftSt == null && rightSt == null)
+            {
+                leftSt = active;
+                _splitLeftAppId = active != null ? active.Config.Id : null;
+            }
+
+            double ratio = SplitRatio;
+            int leftW = Math.Max(40, (int)Math.Round((availW - dividerPx) * ratio));
+            int rightX = content.Left + leftW + dividerPx;
+            int rightW = Math.Max(40, content.Right - rightX);
+
             bool needFitRetry = false;
-            double dpiScale = GetDpiScaleSafe();
 
             for (int i = 0; i < _apps.Count; i++)
             {
@@ -862,25 +1095,19 @@ namespace WindowDockHub
                 bool visible = false;
                 bool isActivePane = false;
 
-                if (_isSplitScreen && active != null && secondary != null && active.IsEmbedded && secondary.IsEmbedded)
+                if (_isSplitScreen)
                 {
-                    if (st.Config.Id == active.Config.Id)
+                    if (leftSt != null && st.Config.Id == leftSt.Config.Id)
                     {
                         visible = true;
                         isActivePane = true;
-                        if (_splitOrientation == SplitOrientation.Vertical)
-                            targetRect = new RectPx(leftMargin, 0, cw, ch / 2);
-                        else
-                            targetRect = new RectPx(leftMargin, 0, leftMargin + availW / 2, ch);
+                        targetRect = new RectPx(content.Left, 0, content.Left + leftW, ch);
                     }
-                    else if (st.Config.Id == secondary.Config.Id)
+                    else if (rightSt != null && st.Config.Id == rightSt.Config.Id)
                     {
                         visible = true;
                         isActivePane = true;
-                        if (_splitOrientation == SplitOrientation.Vertical)
-                            targetRect = new RectPx(leftMargin, ch / 2, cw, ch);
-                        else
-                            targetRect = new RectPx(leftMargin + availW / 2, 0, cw, ch);
+                        targetRect = new RectPx(rightX, 0, rightX + rightW, ch);
                     }
                 }
                 else
@@ -888,7 +1115,7 @@ namespace WindowDockHub
                     isActivePane = (active != null && st.Config.Id == active.Config.Id);
                     visible = isActivePane;
                     if (visible)
-                        targetRect = new RectPx(leftMargin, 0, cw, ch);
+                        targetRect = content;
                 }
 
                 if (st.Config.IsWebView && st.WebPane != null && st.WebPane.IsValid)
@@ -902,6 +1129,8 @@ namespace WindowDockHub
                 }
             }
 
+            SyncRestartOverlayBounds(dpiScale);
+
             if (needFitRetry && !resizing)
                 StartFitRetries();
         }
@@ -913,6 +1142,7 @@ namespace WindowDockHub
             {
                 LayoutEmbeddedPanes(false);
                 SyncVisibleScreenPositions(true);
+                SchedulePostFocusVerify(_activeAppId);
             }
         }
 
@@ -932,12 +1162,49 @@ namespace WindowDockHub
             }
             else if (active.Pane != null && active.Pane.IsValid)
             {
-                active.Pane.FocusChild();
-                active.Pane.SyncScreenPos(false);
+                active.Pane.FocusChild(true);
             }
         }
 
-        private void SyncVisibleScreenPositions(bool force)
+        public void SchedulePostFocusVerify(string expectedAppId)
+        {
+            if (_disposed || string.IsNullOrEmpty(expectedAppId)) return;
+            if (_focusVerifyTimer == null)
+            {
+                _focusVerifyTimer = new DispatcherTimer(DispatcherPriority.Input, _dispatcher);
+                _focusVerifyTimer.Interval = TimeSpan.FromMilliseconds(80);
+                _focusVerifyTimer.Tick += OnPostFocusVerifyTick;
+            }
+            _focusVerifyToken++;
+            _focusVerifyAppId = expectedAppId;
+            _focusVerifyTimer.Stop();
+            _focusVerifyTimer.Start();
+        }
+
+        private void OnPostFocusVerifyTick(object sender, EventArgs e)
+        {
+            if (_focusVerifyTimer != null) _focusVerifyTimer.Stop();
+            if (_disposed || EmbeddedPane.ModalOpen || _clientDragActive) return;
+            if (string.IsNullOrEmpty(_focusVerifyAppId) || _activeAppId != _focusVerifyAppId) return;
+            if (_hostHwnd == IntPtr.Zero || NativeMethods.GetForegroundWindow() != _hostHwnd) return;
+
+            ManagedAppState active = GetActiveState();
+            if (active == null) return;
+            if (active.WebPane != null && active.WebPane.IsValid)
+            {
+                if (!active.WebPane.HasKeyboardFocus())
+                    active.WebPane.FocusContent();
+            }
+            else if (active.Pane != null && active.Pane.IsValid)
+            {
+                if (!active.Pane.HasCorrectKeyboardFocus())
+                    active.Pane.FocusChild(true);
+                else
+                    active.Pane.SyncScreenPos(true);
+            }
+        }
+
+        public void SyncVisibleScreenPositions(bool force)
         {
             ManagedAppState active = GetActiveState();
             if (active != null && active.Pane != null && active.Pane.IsValid) active.Pane.SyncScreenPos(force);
@@ -948,10 +1215,35 @@ namespace WindowDockHub
             }
         }
 
+        public void ForceMaximizeRefit()
+        {
+            LayoutEmbeddedPanes(false);
+            SyncVisibleScreenPositions(true);
+            StartFitRetries();
+        }
+
         public void SwitchToApp(string appId)
         {
+            SwitchToApp(appId, false);
+        }
+
+        private void SwitchToApp(string appId, bool fromRouter)
+        {
+            if (!_dispatcher.CheckAccess())
+            {
+                _dispatcher.BeginInvoke(new Action(delegate() { SwitchToApp(appId, fromRouter); }));
+                return;
+            }
+
             ManagedAppState target = GetState(appId);
             if (target == null) return;
+
+            string prevActiveLog = _activeAppId;
+
+            if (!fromRouter && _linkRouter != null && !string.Equals(appId, _activeAppId, StringComparison.OrdinalIgnoreCase))
+            {
+                _linkRouter.NotifyManualSwitch(appId);
+            }
 
             if (target.Config.IsWebView)
             {
@@ -976,8 +1268,19 @@ namespace WindowDockHub
             if (_isSplitScreen)
             {
                 _isSplitScreen = false;
+                _splitLeftAppId = null;
                 _splitSecondaryAppId = null;
+                SaveSplitMemory();
             }
+
+            if (target.Config.IsDetached)
+            {
+                target.Config.IsDetached = false;
+                ConfigStore.Save(_config);
+            }
+
+            if (_hibernation != null) _hibernation.TouchApp(target.Config.Id);
+            if (_browserMonitor != null) _browserMonitor.ClearUnread(target.Config.Id);
 
             if (_activeAppId != target.Config.Id)
             {
@@ -988,13 +1291,470 @@ namespace WindowDockHub
             }
 
             LayoutEmbeddedPanes(false);
-            if (target.WebPane != null && target.WebPane.IsValid)
-                target.WebPane.FocusContent();
-            else if (target.Pane != null && target.Pane.IsValid)
-                target.Pane.FocusChild();
+            FocusActiveChild();
+            SchedulePostFocusVerify(target.Config.Id);
             if (_statusMonitor != null)
                 _statusMonitor.MarkAppViewed(target.Config.Id);
+            Logger.Info("SwitchToApp: from=" + (prevActiveLog ?? string.Empty) + " to=" + target.Config.Id + " fromRouter=" + (fromRouter ? "1" : "0"));
             NotifyStateChanged();
+        }
+
+        public void SetSplitRatio(double ratio, bool save)
+        {
+            if (ratio < 0.25) ratio = 0.25;
+            if (ratio > 0.75) ratio = 0.75;
+            _config.SplitRatio = ratio;
+            LayoutEmbeddedPanes(true);
+            if (save)
+            {
+                LayoutEmbeddedPanes(false);
+                ConfigStore.Save(_config);
+            }
+        }
+
+        public void AssignToSplitSide(string appId, bool isLeft)
+        {
+            ManagedAppState target = GetState(appId);
+            if (target == null) return;
+            EnsureAppStartedOrEmbedded(target);
+            if (target.Config.IsDetached)
+            {
+                target.Config.IsDetached = false;
+                ConfigStore.Save(_config);
+            }
+
+            if (!_isSplitScreen)
+            {
+                string prevActive = _activeAppId;
+                _isSplitScreen = true;
+                if (isLeft)
+                {
+                    _splitLeftAppId = appId;
+                    _splitSecondaryAppId = (prevActive != appId) ? prevActive : null;
+                }
+                else
+                {
+                    _splitSecondaryAppId = appId;
+                    _splitLeftAppId = (prevActive != appId) ? prevActive : null;
+                }
+            }
+            else
+            {
+                if (isLeft)
+                {
+                    if (_splitSecondaryAppId == appId) _splitSecondaryAppId = _splitLeftAppId;
+                    _splitLeftAppId = appId;
+                }
+                else
+                {
+                    if (_splitLeftAppId == appId) _splitLeftAppId = _splitSecondaryAppId;
+                    _splitSecondaryAppId = appId;
+                }
+            }
+
+            _isImmersiveFullscreen = false;
+            _activeAppId = appId;
+            _config.LastActiveAppId = _activeAppId;
+            if (_hibernation != null) _hibernation.TouchApp(appId);
+            if (_browserMonitor != null) _browserMonitor.ClearUnread(appId);
+            if (_statusMonitor != null) _statusMonitor.MarkAppViewed(appId);
+            SaveSplitMemory();
+            RaiseImmersiveChanged();
+            LayoutEmbeddedPanes(false);
+            FocusActiveChild();
+            SchedulePostFocusVerify(_activeAppId);
+            NotifyStateChanged();
+        }
+
+        public void EnterSplitLeftRight(string leftAppId, string rightAppId, double ratio)
+        {
+            if (ratio < 0.25 || ratio > 0.75) ratio = 0.5;
+            _config.SplitRatio = ratio;
+            _splitLeftAppId = leftAppId;
+            _splitSecondaryAppId = rightAppId;
+            _isSplitScreen = true;
+            _isImmersiveFullscreen = false;
+
+            ManagedAppState l = GetState(leftAppId);
+            ManagedAppState r = GetState(rightAppId);
+            if (l != null) EnsureAppStartedOrEmbedded(l);
+            if (r != null) EnsureAppStartedOrEmbedded(r);
+            _activeAppId = (l != null) ? l.Config.Id : rightAppId;
+            _config.LastActiveAppId = _activeAppId;
+            SaveSplitMemory();
+            RaiseImmersiveChanged();
+            LayoutEmbeddedPanes(false);
+            FocusActiveChild();
+            SchedulePostFocusVerify(_activeAppId);
+            NotifyStateChanged();
+        }
+
+        private void EnsureAppStartedOrEmbedded(ManagedAppState st)
+        {
+            if (st == null) return;
+            if (st.Config.IsWebView)
+            {
+                WebViewPane wp = EnsureWebPane(st);
+                if (wp != null) wp.EnsureInitializedAsync();
+            }
+            else if (!st.IsEmbedded)
+            {
+                IntPtr found = FindBestWindowForApp(st.Config);
+                if (found != IntPtr.Zero) EmbedIntoHost(st, found);
+                else LaunchProcess(st.Config);
+            }
+        }
+
+        private void SaveSplitMemory()
+        {
+            _config.LastSplitEnabled = _isSplitScreen;
+            _config.LastSplitLeftAppId = _splitLeftAppId ?? string.Empty;
+            _config.LastSplitRightAppId = _splitSecondaryAppId ?? string.Empty;
+            ConfigStore.Save(_config);
+        }
+
+        public void SaveCurrentSplitPreset(string name)
+        {
+            if (string.IsNullOrEmpty(_splitLeftAppId) || string.IsNullOrEmpty(_splitSecondaryAppId)) return;
+            if (_config.SplitPresets == null) _config.SplitPresets = new List<SplitPresetConfig>();
+            SplitPresetConfig pr = new SplitPresetConfig();
+            pr.Name = string.IsNullOrEmpty(name) ? "Preset" : name;
+            pr.LeftAppId = _splitLeftAppId;
+            pr.RightAppId = _splitSecondaryAppId;
+            pr.SplitRatio = SplitRatio;
+            _config.SplitPresets.Add(pr);
+            ConfigStore.Save(_config);
+            EmitStatus(L.F("split.preset_saved", pr.Name));
+            NotifyStateChanged();
+        }
+
+        public void DeleteSplitPreset(string presetId)
+        {
+            if (_config.SplitPresets == null) return;
+            _config.SplitPresets.RemoveAll(delegate(SplitPresetConfig p) { return p != null && p.Id == presetId; });
+            ConfigStore.Save(_config);
+            NotifyStateChanged();
+        }
+
+        public void ApplySplitPreset(SplitPresetConfig preset)
+        {
+            if (preset == null) return;
+            EnterSplitLeftRight(preset.LeftAppId, preset.RightAppId, preset.SplitRatio);
+        }
+
+        public void SetSidebarDockSide(string side)
+        {
+            string norm = string.Equals(side, "right", StringComparison.OrdinalIgnoreCase) ? "right" : "left";
+            if (string.Equals(_config.SidebarDockSide, norm, StringComparison.OrdinalIgnoreCase)) return;
+            _config.SidebarDockSide = norm;
+            ConfigStore.Save(_config);
+            Action lc = LayoutConfigChanged;
+            if (lc != null) lc();
+            LayoutEmbeddedPanes(false);
+            NotifyStateChanged();
+        }
+
+        public void SetBackdropBlurEnabled(bool enabled)
+        {
+            _config.EnableBackdropBlur = enabled;
+            _config.BackdropBlurInitialized = true;
+            ConfigStore.Save(_config);
+            Action bc = BackdropSettingChanged;
+            if (bc != null) bc();
+        }
+
+        public void SetLowOverheadMode(bool enabled)
+        {
+            _config.LowOverheadMode = enabled;
+            ConfigStore.Save(_config);
+        }
+
+        public void SetDoNotDisturb(bool enabled)
+        {
+            _config.DoNotDisturb = enabled;
+            ConfigStore.Save(_config);
+            EmitStatus(enabled ? L.T("msg.dnd_on") : L.T("msg.dnd_off"));
+            NotifyWorkStatusChanged();
+            NotifyStateChanged();
+        }
+
+        public void SetLanguage(string langMode)
+        {
+            _config.Language = L.NormalizeMode(langMode);
+            ConfigStore.Save(_config);
+            L.ApplyLanguage(_config.Language, true);
+            NotifyStateChanged();
+        }
+
+        public void ToggleMuteApp(string appId)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null || st.Config == null) return;
+            bool next = !st.Config.IsMuted;
+            st.Config.IsMuted = next;
+            ConfigStore.Save(_config);
+            if (st.WebPane != null && st.WebPane.IsValid)
+            {
+                st.WebPane.SetMuted(next);
+            }
+            else
+            {
+                AudioMuteHelper.SetProcessMuteByNameOrPid(st.Config.ProcessName, st.Pid, next);
+            }
+            NotifyStateChanged();
+        }
+
+        private void EnsureHostVisibleAndFront()
+        {
+            Action restoreReq = HostRestoreRequested;
+            if (restoreReq != null) restoreReq();
+            RestoreHostToFront();
+        }
+
+        private void SwitchAndFocusFromRouter(string targetAppId, bool isReturnTrip)
+        {
+            if (_disposed || string.IsNullOrEmpty(targetAppId)) return;
+            ManagedAppState st = GetState(targetAppId);
+            if (st == null || st.Config == null) return;
+
+            EnsureHostVisibleAndFront();
+            if (_hibernation != null)
+            {
+                _hibernation.WakeApp(targetAppId);
+                _hibernation.TouchApp(targetAppId);
+            }
+
+            SwitchToApp(targetAppId, true);
+            SyncVisibleScreenPositions(true);
+            FocusActiveChild();
+            SchedulePostFocusVerify(targetAppId);
+
+            if (isReturnTrip)
+            {
+                EmitStatus(L.F("msg.returned_source_app", st.Config.Name));
+            }
+        }
+
+        private ManagedAppState FindPreferredBrowserForExternalLink()
+        {
+            ManagedAppState configuredNative = null;
+            ManagedAppState webFallback = null;
+
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                ManagedAppState st = _apps[i];
+                if (st == null || st.Config == null) continue;
+
+                if (LinkRedirectRouter.IsSupportedBrowserApp(st.Config) &&
+                    !string.IsNullOrEmpty(st.Config.LaunchPath) &&
+                    File.Exists(st.Config.LaunchPath))
+                {
+                    if (st.IsEmbedded && st.IsRunning)
+                        return st;
+                    if (configuredNative == null)
+                        configuredNative = st;
+                }
+                else if (webFallback == null && LinkRedirectRouter.IsWebViewBrowserFallback(st.Config))
+                {
+                    webFallback = st;
+                }
+            }
+
+            if (configuredNative != null) return configuredNative;
+            return webFallback;
+        }
+
+        public void OpenExternalUrl(string url)
+        {
+            OpenExternalUrl(url, _activeAppId);
+        }
+
+        public void OpenExternalUrl(string url, string sourceAppId)
+        {
+            if (string.IsNullOrEmpty(url)) return;
+            if (!_dispatcher.CheckAccess())
+            {
+                _dispatcher.BeginInvoke(new Action(delegate() { OpenExternalUrl(url, sourceAppId); }));
+                return;
+            }
+
+            string scheme;
+            if (LinkRedirectRouter.IsCustomProtocolUri(url, out scheme))
+            {
+                try
+                {
+                    ProcessStartInfo ppsi = new ProcessStartInfo();
+                    ppsi.FileName = url;
+                    ppsi.UseShellExecute = true;
+                    Process.Start(ppsi);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error("Custom protocol launch failed: " + url, ex);
+                }
+                if (_linkRouter != null)
+                {
+                    _linkRouter.HandleCustomProtocol(url);
+                }
+                return;
+            }
+
+            if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            ManagedAppState browser = FindPreferredBrowserForExternalLink();
+            if (browser != null && browser.Config != null)
+            {
+                string effectiveSource = !string.IsNullOrEmpty(sourceAppId) ? sourceAppId : _activeAppId;
+                Logger.Info("OpenExternalUrl: source=" + (effectiveSource ?? string.Empty) + " target=" + browser.Config.Id + " url=" + url);
+                if (_linkRouter != null)
+                {
+                    _linkRouter.BeginRedirect(effectiveSource, browser.Config.Id, url, false);
+                }
+
+                try
+                {
+                    EnsureHostVisibleAndFront();
+                    if (_hibernation != null)
+                    {
+                        _hibernation.WakeApp(browser.Config.Id);
+                        _hibernation.TouchApp(browser.Config.Id);
+                    }
+
+                    if (browser.Config.IsWebView)
+                    {
+                        WebViewPane wp = EnsureWebPane(browser);
+                        if (wp != null)
+                        {
+                            wp.EnsureInitializedAsync();
+                            wp.Navigate(url);
+                        }
+                    }
+                    else
+                    {
+                        ProcessStartInfo psi = new ProcessStartInfo();
+                        psi.FileName = browser.Config.LaunchPath;
+                        psi.Arguments = "\"" + url + "\"";
+                        psi.UseShellExecute = true;
+                        Process.Start(psi);
+                    }
+
+                    SwitchToApp(browser.Config.Id, true);
+                    SyncVisibleScreenPositions(true);
+                    FocusActiveChild();
+                    SchedulePostFocusVerify(browser.Config.Id);
+                    EmitStatus(L.T("msg.opened_ext_browser"));
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error("OpenExternalUrl in embedded browser failed", ex);
+                    if (_linkRouter != null) _linkRouter.ClearContext();
+                }
+            }
+
+            // Priority 2: fallback to system default browser
+            Logger.Info("OpenExternalUrl fallback to system browser (no embedded browser available): url=" + url);
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = url;
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+                EmitStatus(L.T("msg.opened_sys_browser"));
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("OpenExternalUrl failed", ex);
+            }
+        }
+
+        public void JumpToNextAlertApp()
+        {
+            string targetId = null;
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                ManagedAppState st = _apps[i];
+                if (st == null || st.Config == null) continue;
+                if (_browserMonitor != null && _browserMonitor.GetMetrics(st.Config.Id).UnreadCount > 0)
+                {
+                    targetId = st.Config.Id;
+                    break;
+                }
+                if (st.WorkStatus == AppWorkStatus.Waiting || st.WorkStatus == AppWorkStatus.Done)
+                {
+                    targetId = st.Config.Id;
+                    break;
+                }
+            }
+            if (!string.IsNullOrEmpty(targetId))
+                SwitchToApp(targetId);
+            else
+                EmitStatus(L.T("msg.no_alert_app"));
+        }
+
+        public void RedockApp(string appId)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null) return;
+            st.Config.IsDetached = false;
+            ConfigStore.Save(_config);
+            SwitchToApp(appId);
+            EmitStatus(L.F("msg.redocked", st.Config.Name));
+        }
+
+        private void ShowRestartOverlay(string appId, string appName)
+        {
+            CloseRestartOverlay(appId);
+            try
+            {
+                RectPx sr = GetContentAreaScreenRectPx();
+                double dpi = GetDpiScaleSafe();
+                RestartOverlayWindow ov = new RestartOverlayWindow(appName, sr, dpi);
+                _restartOverlays[appId] = ov;
+                ov.Show();
+
+                // Safety timeout: never leave black loading overlay stuck if page/process hangs
+                DispatcherTimer guard = new DispatcherTimer(DispatcherPriority.Background, _dispatcher);
+                guard.Interval = TimeSpan.FromSeconds(8);
+                guard.Tick += delegate(object s, EventArgs e)
+                {
+                    guard.Stop();
+                    RestartOverlayWindow cur;
+                    if (_restartOverlays.TryGetValue(appId, out cur) && cur == ov)
+                    {
+                        CloseRestartOverlay(appId);
+                    }
+                };
+                guard.Start();
+            }
+            catch { }
+        }
+
+        private void CloseRestartOverlay(string appId)
+        {
+            RestartOverlayWindow ov;
+            if (_restartOverlays.TryGetValue(appId, out ov))
+            {
+                _restartOverlays.Remove(appId);
+                try { ov.FadeOutAndClose(); } catch { }
+            }
+        }
+
+        private void SyncRestartOverlayBounds(double dpiScale)
+        {
+            if (_restartOverlays.Count == 0) return;
+            RectPx sr = GetContentAreaScreenRectPx();
+            foreach (KeyValuePair<string, RestartOverlayWindow> kv in _restartOverlays)
+            {
+                try { kv.Value.SyncRect(sr, dpiScale); } catch { }
+            }
+        }
+
+        public void ExitSplitScreenPublic()
+        {
+            ExitSplitScreen();
         }
 
         public void QuickToggleLastTwo()
@@ -1041,6 +1801,8 @@ namespace WindowDockHub
             _activeAppId = appId;
             if (_statusMonitor != null) _statusMonitor.MarkAppViewed(appId);
             LayoutEmbeddedPanes(false);
+            FocusActiveChild();
+            SchedulePostFocusVerify(_activeAppId);
             NotifyStateChanged();
         }
 
@@ -1136,7 +1898,9 @@ namespace WindowDockHub
         private void ExitSplitScreen()
         {
             _isSplitScreen = false;
+            _splitLeftAppId = null;
             _splitSecondaryAppId = null;
+            SaveSplitMemory();
             LayoutEmbeddedPanes(false);
             NotifyStateChanged();
         }
@@ -1171,6 +1935,7 @@ namespace WindowDockHub
                 NativeMethods.ShowWindow(_hostHwnd, NativeMethods.SW_RESTORE);
             else
                 NativeMethods.ShowWindow(_hostHwnd, NativeMethods.SW_MAXIMIZE);
+            ForceMaximizeRefit();
             NotifyStateChanged();
         }
 
@@ -1199,7 +1964,7 @@ namespace WindowDockHub
             }
 
             RaiseImmersiveChanged();
-            LayoutEmbeddedPanes(false);
+            ForceMaximizeRefit();
             NotifyStateChanged();
         }
 
@@ -1273,6 +2038,14 @@ namespace WindowDockHub
                 v.HasNativeTrayMenu = !st.Config.IsWebView && st.IsRunning &&
                     TrayConsolidator.HasLiveTrayIconForApp(st.Config.Id, st.Config, _selfPid, _hostHwnd);
                 v.IsActive = (st.Config.Id == _activeAppId) || (_isSplitScreen && st.Config.Id == _splitSecondaryAppId);
+                v.DoNotDisturb = _config.DoNotDisturb;
+                if (_browserMonitor != null)
+                {
+                    BrowserAppMetrics bm = _browserMonitor.GetMetrics(st.Config.Id);
+                    v.HasActiveDownload = bm.HasActiveDownload;
+                    v.DownloadProgress = bm.DownloadProgress;
+                    v.UnreadCount = bm.UnreadCount;
+                }
                 string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(st.WorkStatus) : string.Empty;
                 if (st.IsRestarting)
                     v.StatusText = "正在重启…";
@@ -1641,6 +2414,7 @@ namespace WindowDockHub
 
             if (st.Config.IsWebView)
             {
+                ShowRestartOverlay(appId, st.Config.Name);
                 DisposeWebPane(st);
                 WebViewPane wp = EnsureWebPane(st);
                 if (wp != null) wp.EnsureInitializedAsync();
@@ -1648,7 +2422,7 @@ namespace WindowDockHub
                 if (wasSplit && !string.IsNullOrEmpty(otherSplitId))
                 {
                     _isSplitScreen = true;
-                    _splitOrientation = savedOri;
+                    _splitOrientation = SplitOrientation.Horizontal;
                     if (_activeAppId != otherSplitId && _activeAppId != appId)
                         _activeAppId = appId;
                     _splitSecondaryAppId = (_activeAppId == appId) ? otherSplitId : appId;
@@ -1690,6 +2464,7 @@ namespace WindowDockHub
             st.WorkStatus = AppWorkStatus.Idle;
             st.SuppressWatchdogUntilUtc = DateTime.UtcNow.AddSeconds(30);
             if (_statusMonitor != null) _statusMonitor.NotifyAppRunningChanged(appId, false);
+            ShowRestartOverlay(appId, st.Config.Name);
 
             List<IntPtr> toClose;
             List<uint> extraPids;
@@ -1784,7 +2559,7 @@ namespace WindowDockHub
                                 if (other != null && other.IsEmbedded)
                                 {
                                     _isSplitScreen = true;
-                                    _splitOrientation = savedOri;
+                                    _splitOrientation = SplitOrientation.Horizontal;
                                     if (_activeAppId != otherSplitId && _activeAppId != capId)
                                         _activeAppId = capId;
                                     _splitSecondaryAppId = (_activeAppId == capId) ? otherSplitId : capId;
@@ -1807,6 +2582,7 @@ namespace WindowDockHub
                         {
                             EmitStatus("已重启 " + capName);
                         }
+                        CloseRestartOverlay(capId);
                         NotifyStateChanged();
                     }));
                 }
@@ -1926,6 +2702,8 @@ namespace WindowDockHub
                     {
                         _activeAppId = st.Config.Id;
                         LayoutEmbeddedPanes(false);
+                        FocusActiveChild();
+                        SchedulePostFocusVerify(_activeAppId);
                         ConsolidateTrayIconsNow();
                     }
                     NotifyStateChanged();
@@ -1955,6 +2733,8 @@ namespace WindowDockHub
         {
             ManagedAppState st = GetState(appId);
             if (st == null) return;
+            st.Config.IsDetached = true;
+            ConfigStore.Save(_config);
             if (st.Pane != null)
             {
                 st.Pane.RestoreAndCleanup(true);
@@ -1965,10 +2745,12 @@ namespace WindowDockHub
                 DisposeWebPane(st);
             }
             TrayConsolidator.RestoreByAppId(appId);
-            if (_isSplitScreen && (_splitSecondaryAppId == appId || _activeAppId == appId))
+            if (_isSplitScreen && (_splitSecondaryAppId == appId || _splitLeftAppId == appId || _activeAppId == appId))
             {
-                _isSplitScreen = false;
-                _splitSecondaryAppId = null;
+                if (_splitLeftAppId == appId) _splitLeftAppId = null;
+                if (_splitSecondaryAppId == appId) _splitSecondaryAppId = null;
+                if (_splitLeftAppId == null && _splitSecondaryAppId == null) _isSplitScreen = false;
+                SaveSplitMemory();
             }
             if (_activeAppId == appId)
             {
@@ -1976,6 +2758,7 @@ namespace WindowDockHub
                 ManagedAppState next = ChooseInitialActiveApp();
                 if (next != null && next.IsEmbedded) _activeAppId = next.Config.Id;
             }
+            EmitStatus(L.F("msg.detached", st.Config.Name));
             LayoutEmbeddedPanes(false);
             NotifyStateChanged();
         }
@@ -2142,11 +2925,20 @@ namespace WindowDockHub
         {
             if (_disposed) return;
             _disposed = true;
+            HookDragRendering(false);
             if (_inspectTimer != null) { _inspectTimer.Stop(); _inspectTimer = null; }
             if (_watchdogTimer != null) { _watchdogTimer.Stop(); _watchdogTimer = null; }
             if (_fitRetryTimer != null) { _fitRetryTimer.Stop(); _fitRetryTimer = null; }
-            if (_clientDragTimer != null) { _clientDragTimer.Stop(); _clientDragTimer = null; }
+            if (_focusVerifyTimer != null) { _focusVerifyTimer.Stop(); _focusVerifyTimer = null; }
             if (_statusMonitor != null) { _statusMonitor.Dispose(); _statusMonitor = null; }
+            if (_linkRouter != null) { _linkRouter.Dispose(); _linkRouter = null; }
+            if (_browserMonitor != null) { _browserMonitor.Dispose(); _browserMonitor = null; }
+            if (_hibernation != null) { _hibernation.Dispose(); _hibernation = null; }
+            foreach (KeyValuePair<string, RestartOverlayWindow> kv in _restartOverlays)
+            {
+                try { kv.Value.Close(); } catch { }
+            }
+            _restartOverlays.Clear();
             for (int i = 0; i < _apps.Count; i++)
             {
                 if (_apps[i].WebPane != null) DisposeWebPane(_apps[i]);

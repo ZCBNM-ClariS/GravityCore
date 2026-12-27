@@ -1,4 +1,6 @@
+// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
@@ -16,25 +18,30 @@ namespace WindowDockHub
 
         private readonly string _appId;
         private readonly string _targetUrl;
-        private readonly bool _applyGeminiWidescreen;
+        private readonly AppItemConfig _appConfig;
         private readonly Border _rootBorder;
         private readonly Grid _rootGrid;
         private readonly WebView2 _webView;
         private Border _fallbackPanel;
 
         private bool _isDark;
-        private bool _widescreenEnabled;
-        private int _widescreenWidthPercent;
-        private int _widescreenMaxWidthPx;
+        private bool _isMuted;
+        private bool _isHibernated;
 
         private bool _initialized;
         private bool _initializing;
         private bool _disposed;
-        private string _documentScriptId;
         private string _statusScriptId;
+        private readonly List<CoreWebView2DownloadOperation> _activeDownloads = new List<CoreWebView2DownloadOperation>();
         private static Task<CoreWebView2Environment> _sharedEnvTask;
 
         public event Action<string, AppWorkStatus> WorkStatusReported;
+        public event Action<string, bool, double, int> DownloadStateReported;
+        public event Action<string> ExternalUrlRequested;
+        public event Action<string, string> ExternalUrlFromAppRequested;
+        public event Action<string, string> CustomProtocolRequested;
+        public event Action<string, string, string> NavigationStateReported;
+        public event Action<string> ReadyNotified;
 
         public string AppId
         {
@@ -62,7 +69,12 @@ namespace WindowDockHub
 
         public bool AppliesGeminiWidescreen
         {
-            get { return _applyGeminiWidescreen; }
+            get { return false; }
+        }
+
+        public bool IsHibernated
+        {
+            get { return _isHibernated; }
         }
 
         public FrameworkElement RootElement
@@ -88,22 +100,29 @@ namespace WindowDockHub
             bool widescreenEnabled,
             int widthPercent,
             int maxWidthPx)
+            : this(null, appId, url, isDark)
         {
+        }
+
+        public WebViewPane(AppItemConfig appConfig, string appId, string url, bool isDark)
+        {
+            _appConfig = appConfig;
             _appId = appId ?? string.Empty;
             _targetUrl = NormalizeUrl(url);
-            _applyGeminiWidescreen = applyGeminiWidescreen;
             _isDark = isDark;
-            _widescreenEnabled = widescreenEnabled;
-            _widescreenWidthPercent = ConfigStore.ClampWidthPercent(widthPercent);
-            _widescreenMaxWidthPx = ConfigStore.NormalizeMaxWidthPx(maxWidthPx);
+            _isMuted = appConfig != null && appConfig.IsMuted;
 
             _rootBorder = new Border();
             _rootBorder.Background = GetBackdropBrush(isDark);
             _rootBorder.Visibility = Visibility.Collapsed;
             _rootBorder.SnapsToDevicePixels = true;
+            _rootBorder.UseLayoutRounding = true;
+            _rootBorder.BorderThickness = new Thickness(0);
 
             _rootGrid = new Grid();
+            _rootGrid.Background = GetBackdropBrush(isDark);
             _webView = new WebView2();
+            _webView.Margin = new Thickness(0);
             _webView.DefaultBackgroundColor = isDark
                 ? System.Drawing.Color.FromArgb(255, 19, 19, 20)
                 : System.Drawing.Color.FromArgb(255, 240, 244, 251);
@@ -162,24 +181,22 @@ namespace WindowDockHub
                 core.Settings.IsWebMessageEnabled = true;
 
                 core.NewWindowRequested += OnNewWindowRequested;
+                core.NavigationStarting += OnNavigationStarting;
+                core.SourceChanged += OnSourceChanged;
+                core.DocumentTitleChanged += OnDocumentTitleChanged;
                 core.NavigationCompleted += OnNavigationCompleted;
                 core.WebMessageReceived += OnWebMessageReceived;
+                core.DownloadStarting += OnDownloadStarting;
+                core.IsMuted = _isMuted;
 
                 _initialized = true;
 
-                if (_applyGeminiWidescreen)
-                {
-                    await RegisterDocumentScriptAsync(core);
-                }
-
-                if (ShouldAttachGeminiStatusMonitor())
-                {
-                    await RegisterStatusMonitorScriptAsync(core);
-                }
+                // v1.1.0: Gemini widescreen patch permanently disabled; only attach configurable AI status probes
+                await RegisterStatusMonitorScriptAsync(core);
 
                 ApplyCoreTheme();
                 core.Navigate(_targetUrl);
-                Logger.Info("WebViewPane initialized: appId=" + _appId + " url=" + _targetUrl + " widescreenPatch=" + _applyGeminiWidescreen);
+                Logger.Info("WebViewPane initialized: appId=" + _appId + " url=" + _targetUrl);
             }
             catch (WebView2RuntimeNotFoundException ex)
             {
@@ -197,11 +214,165 @@ namespace WindowDockHub
             }
         }
 
+        private static string ExtractRootDomain(string host)
+        {
+            if (string.IsNullOrEmpty(host)) return string.Empty;
+            string h = host.Trim('.').ToLowerInvariant();
+            string[] parts = h.Split('.');
+            if (parts.Length <= 2) return h;
+            return parts[parts.Length - 2] + "." + parts[parts.Length - 1];
+        }
+
+        private static bool IsSameSiteOrAuthHost(string baseHost, string navHost)
+        {
+            if (string.IsNullOrEmpty(navHost)) return true;
+            string n = navHost.ToLowerInvariant();
+            string b = (baseHost ?? string.Empty).ToLowerInvariant();
+
+            if (!string.IsNullOrEmpty(b))
+            {
+                if (n == b || n.EndsWith("." + b, StringComparison.Ordinal)) return true;
+                string br = ExtractRootDomain(b);
+                string nr = ExtractRootDomain(n);
+                if (!string.IsNullOrEmpty(br) && br == nr) return true;
+            }
+
+            string[] allowedAuthHosts = new string[]
+            {
+                "accounts.google.com", "myaccount.google.com", "accounts.youtube.com",
+                "login.microsoftonline.com", "login.live.com", "appleid.apple.com",
+                "auth0.com", "okta.com"
+            };
+            for (int i = 0; i < allowedAuthHosts.Length; i++)
+            {
+                string ah = allowedAuthHosts[i];
+                if (n == ah || n.EndsWith("." + ah, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        private static string TryUnwrapGoogleRedirect(Uri uri)
+        {
+            if (uri == null) return null;
+            string host = (uri.Host ?? string.Empty).ToLowerInvariant();
+            if ((host == "www.google.com" || host == "google.com") &&
+                string.Equals(uri.AbsolutePath, "/url", StringComparison.OrdinalIgnoreCase))
+            {
+                string query = (uri.Query ?? string.Empty).TrimStart('?');
+                string[] pairs = query.Split('&');
+                for (int i = 0; i < pairs.Length; i++)
+                {
+                    int eq = pairs[i].IndexOf('=');
+                    if (eq <= 0) continue;
+                    string k = pairs[i].Substring(0, eq).ToLowerInvariant();
+                    if (k == "q" || k == "url")
+                    {
+                        string val = Uri.UnescapeDataString(pairs[i].Substring(eq + 1));
+                        if (val.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                            val.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                            return val;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
+        {
+            if (_disposed || e == null) return;
+            try
+            {
+                string uriText = e.Uri ?? string.Empty;
+                string scheme;
+                if (LinkRedirectRouter.IsCustomProtocolUri(uriText, out scheme))
+                {
+                    Action<string, string> proto = CustomProtocolRequested;
+                    if (proto != null) proto(_appId, uriText);
+                    return;
+                }
+
+                // Intercept user-clicked cross-origin links inside non-browser WebView2 apps
+                if (e.IsUserInitiated &&
+                    !LinkRedirectRouter.IsWebViewBrowserFallback(_appConfig) &&
+                    (uriText.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                     uriText.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+                {
+                    Uri navUri;
+                    Uri baseUri;
+                    if (Uri.TryCreate(uriText, UriKind.Absolute, out navUri) &&
+                        Uri.TryCreate(_targetUrl, UriKind.Absolute, out baseUri))
+                    {
+                        string unwrapped = TryUnwrapGoogleRedirect(navUri);
+                        string effectiveUrl = !string.IsNullOrEmpty(unwrapped) ? unwrapped : uriText;
+                        Uri effUri;
+                        if (Uri.TryCreate(effectiveUrl, UriKind.Absolute, out effUri) &&
+                            !IsSameSiteOrAuthHost(baseUri.Host, effUri.Host))
+                        {
+                            e.Cancel = true;
+                            Logger.Info("WebViewPane.NavigationStarting external: appId=" + _appId + " url=" + effectiveUrl);
+                            Action<string, string> extApp = ExternalUrlFromAppRequested;
+                            if (extApp != null)
+                            {
+                                extApp(_appId, effectiveUrl);
+                            }
+                            else
+                            {
+                                Action<string> ext = ExternalUrlRequested;
+                                if (ext != null) ext(effectiveUrl);
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void OnSourceChanged(object sender, CoreWebView2SourceChangedEventArgs e)
+        {
+            ReportNavigationState();
+        }
+
+        private void OnDocumentTitleChanged(object sender, object e)
+        {
+            ReportNavigationState();
+        }
+
+        private void ReportNavigationState()
+        {
+            if (_disposed || _webView.CoreWebView2 == null) return;
+            try
+            {
+                string url = _webView.CoreWebView2.Source ?? string.Empty;
+                string title = _webView.CoreWebView2.DocumentTitle ?? string.Empty;
+                Action<string, string, string> nav = NavigationStateReported;
+                if (nav != null) nav(_appId, url, title);
+            }
+            catch { }
+        }
+
         private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
             try
             {
                 string uriText = e.Uri ?? string.Empty;
+                Logger.Info("WebViewPane.NewWindowRequested: appId=" + _appId + " uri=" + uriText);
+                string scheme;
+                if (LinkRedirectRouter.IsCustomProtocolUri(uriText, out scheme))
+                {
+                    e.Handled = true;
+                    Action<string, string> proto = CustomProtocolRequested;
+                    if (proto != null) proto(_appId, uriText);
+                    try
+                    {
+                        ProcessStartInfo ppsi = new ProcessStartInfo();
+                        ppsi.FileName = uriText;
+                        ppsi.UseShellExecute = true;
+                        Process.Start(ppsi);
+                    }
+                    catch { }
+                    return;
+                }
+
                 Uri uri;
                 if (Uri.TryCreate(uriText, UriKind.Absolute, out uri))
                 {
@@ -221,16 +392,32 @@ namespace WindowDockHub
                     }
                 }
 
-                // External links open in the user's default system browser
+                // External links route through host priority handler (embedded browser first, fallback to system browser)
                 e.Handled = true;
                 if (!string.IsNullOrEmpty(uriText) &&
                     (uriText.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                      uriText.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
                 {
-                    ProcessStartInfo psi = new ProcessStartInfo();
-                    psi.FileName = uriText;
-                    psi.UseShellExecute = true;
-                    Process.Start(psi);
+                    Action<string, string> extApp = ExternalUrlFromAppRequested;
+                    if (extApp != null)
+                    {
+                        extApp(_appId, uriText);
+                    }
+                    else
+                    {
+                        Action<string> ext = ExternalUrlRequested;
+                        if (ext != null)
+                        {
+                            ext(uriText);
+                        }
+                        else
+                        {
+                            ProcessStartInfo psi = new ProcessStartInfo();
+                            psi.FileName = uriText;
+                            psi.UseShellExecute = true;
+                            Process.Start(psi);
+                        }
+                    }
                 }
             }
             catch (Exception ex)
@@ -239,17 +426,76 @@ namespace WindowDockHub
             }
         }
 
-        private async void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
+        private void OnDownloadStarting(object sender, CoreWebView2DownloadStartingEventArgs e)
         {
-            if (_disposed || !_applyGeminiWidescreen || _webView.CoreWebView2 == null) return;
-            try
+            if (_disposed || e == null || e.DownloadOperation == null) return;
+            CoreWebView2DownloadOperation op = e.DownloadOperation;
+            lock (_activeDownloads)
             {
-                await ExecuteLiveWidescreenUpdateAsync();
+                _activeDownloads.Add(op);
             }
-            catch (Exception ex)
+            op.BytesReceivedChanged += OnDownloadProgressChanged;
+            op.StateChanged += OnDownloadStateChanged;
+            ReportDownloads();
+        }
+
+        private void OnDownloadProgressChanged(object sender, object e)
+        {
+            ReportDownloads();
+        }
+
+        private void OnDownloadStateChanged(object sender, object e)
+        {
+            CoreWebView2DownloadOperation op = sender as CoreWebView2DownloadOperation;
+            if (op != null && op.State != CoreWebView2DownloadState.InProgress)
             {
-                Logger.Error("Failed to sync widescreen patch on NavigationCompleted", ex);
+                op.BytesReceivedChanged -= OnDownloadProgressChanged;
+                op.StateChanged -= OnDownloadStateChanged;
+                lock (_activeDownloads)
+                {
+                    _activeDownloads.Remove(op);
+                }
             }
+            ReportDownloads();
+        }
+
+        private void ReportDownloads()
+        {
+            int count = 0;
+            double sum = 0.0;
+            int known = 0;
+            lock (_activeDownloads)
+            {
+                for (int i = _activeDownloads.Count - 1; i >= 0; i--)
+                {
+                    CoreWebView2DownloadOperation op = _activeDownloads[i];
+                    if (op == null || op.State != CoreWebView2DownloadState.InProgress)
+                    {
+                        _activeDownloads.RemoveAt(i);
+                        continue;
+                    }
+                    count++;
+                    if (op.TotalBytesToReceive.HasValue && op.TotalBytesToReceive.Value > 0)
+                    {
+                        sum += Math.Max(0.0, Math.Min(1.0, (double)op.BytesReceived / (double)op.TotalBytesToReceive.Value));
+                        known++;
+                    }
+                }
+            }
+            Action<string, bool, double, int> h = DownloadStateReported;
+            if (h != null)
+            {
+                h(_appId, count > 0, known > 0 ? (sum / known) : -1.0, count);
+            }
+        }
+
+        private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            // v1.1.0: Gemini widescreen patch and DOM scan removed for cleaner runtime performance
+            if (_disposed) return;
+            ReportNavigationState();
+            Action<string> ready = ReadyNotified;
+            if (ready != null) ready(_appId);
         }
 
         public void Place(RectPx area, double dpiScale, bool visible, bool active)
@@ -265,8 +511,8 @@ namespace WindowDockHub
 
             double leftDip = area.Left / dpiScale;
             double topDip = area.Top / dpiScale;
-            double widthDip = Math.Max(1.0, area.Width / dpiScale);
-            double heightDip = Math.Max(1.0, area.Height / dpiScale);
+            double widthDip = Math.Max(1.0, Math.Ceiling(area.Right / dpiScale) - leftDip);
+            double heightDip = Math.Max(1.0, Math.Ceiling(area.Bottom / dpiScale) - topDip);
 
             Canvas.SetLeft(_rootBorder, leftDip);
             Canvas.SetTop(_rootBorder, topDip);
@@ -280,12 +526,49 @@ namespace WindowDockHub
             }
         }
 
+        public System.Drawing.Bitmap CaptureSnapshot()
+        {
+            if (_disposed) return null;
+            try
+            {
+                IntPtr h = _webView.Handle;
+                if (h != IntPtr.Zero && NativeMethods.IsWindow(h))
+                {
+                    return TaskbarThumbnailHelper.CaptureVisibleWindowBitmap(h);
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public bool HasKeyboardFocus()
+        {
+            if (_disposed || _rootBorder.Visibility != Visibility.Visible) return false;
+            try
+            {
+                return _webView.IsKeyboardFocusWithin || _webView.IsFocused;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public void FocusContent()
         {
             if (_disposed || _rootBorder.Visibility != Visibility.Visible) return;
             try
             {
                 _webView.Focus();
+                System.Windows.Input.Keyboard.Focus(_webView);
+                if (_webView.CoreWebView2 != null)
+                {
+                    try
+                    {
+                        _webView.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
+                    }
+                    catch { }
+                }
             }
             catch { }
         }
@@ -365,7 +648,9 @@ namespace WindowDockHub
         {
             if (_disposed) return;
             _isDark = isDark;
-            _rootBorder.Background = GetBackdropBrush(isDark);
+            Brush bg = GetBackdropBrush(isDark);
+            _rootBorder.Background = bg;
+            _rootGrid.Background = bg;
             try
             {
                 _webView.DefaultBackgroundColor = isDark
@@ -390,45 +675,46 @@ namespace WindowDockHub
             catch { }
         }
 
-        public async void ApplyWidescreenConfig(bool enabled, int widthPercent, int maxWidthPx)
+        public void SetMuted(bool muted)
         {
-            _widescreenEnabled = enabled;
-            _widescreenWidthPercent = ConfigStore.ClampWidthPercent(widthPercent);
-            _widescreenMaxWidthPx = ConfigStore.NormalizeMaxWidthPx(maxWidthPx);
-
-            if (_disposed || !_applyGeminiWidescreen || _webView.CoreWebView2 == null)
-                return;
-
+            _isMuted = muted;
             try
             {
-                await RegisterDocumentScriptAsync(_webView.CoreWebView2);
-                await ExecuteLiveWidescreenUpdateAsync();
+                if (!_disposed && _webView.CoreWebView2 != null)
+                {
+                    _webView.CoreWebView2.IsMuted = muted;
+                }
             }
-            catch (Exception ex)
-            {
-                Logger.Error("Failed to apply widescreen config", ex);
-            }
+            catch { }
         }
 
-        private async Task RegisterDocumentScriptAsync(CoreWebView2 core)
+        public async void TryHibernateAsync()
         {
-            if (core == null || _disposed) return;
-            string oldId = _documentScriptId;
-            string script = BuildWidescreenBootstrapScript(_widescreenEnabled, _widescreenWidthPercent, _widescreenMaxWidthPx);
-            string newId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
-            _documentScriptId = newId;
-            if (!string.IsNullOrEmpty(oldId))
+            if (_disposed || _isHibernated || _webView.CoreWebView2 == null) return;
+            try
             {
-                try { core.RemoveScriptToExecuteOnDocumentCreated(oldId); } catch { }
+                if (_rootBorder.Visibility == Visibility.Visible) return;
+                bool ok = await _webView.CoreWebView2.TrySuspendAsync();
+                if (ok) _isHibernated = true;
             }
+            catch { }
         }
 
-        private bool ShouldAttachGeminiStatusMonitor()
+        public void WakeFromHibernation()
         {
-            if (_applyGeminiWidescreen) return true;
-            if (!string.IsNullOrEmpty(_targetUrl) && _targetUrl.IndexOf("gemini.google.com", StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-            return false;
+            if (_disposed || !_isHibernated) return;
+            _isHibernated = false;
+            try
+            {
+                if (_webView.CoreWebView2 != null)
+                    _webView.CoreWebView2.Resume();
+            }
+            catch { }
+        }
+
+        public void ApplyWidescreenConfig(bool enabled, int widthPercent, int maxWidthPx)
+        {
+            // v1.1.0: No-op (Gemini widescreen patch disabled)
         }
 
         private async Task RegisterStatusMonitorScriptAsync(CoreWebView2 core)
@@ -436,8 +722,19 @@ namespace WindowDockHub
             if (core == null || _disposed) return;
             try
             {
+                AppItemConfig cfg = _appConfig;
+                if (cfg == null)
+                {
+                    cfg = new AppItemConfig();
+                    cfg.Id = _appId;
+                    cfg.Kind = "webview";
+                    cfg.WebUrl = _targetUrl;
+                }
+                string script = AppStatusRegistry.BuildWebViewScriptForApp(cfg);
+                if (string.IsNullOrEmpty(script)) return;
+
                 string oldId = _statusScriptId;
-                string newId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildGeminiStatusMonitorScript());
+                string newId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
                 _statusScriptId = newId;
                 if (!string.IsNullOrEmpty(oldId))
                 {
@@ -446,7 +743,7 @@ namespace WindowDockHub
             }
             catch (Exception ex)
             {
-                Logger.Error("Failed to register Gemini status monitor script", ex);
+                Logger.Error("Failed to register AI status monitor script", ex);
             }
         }
 
@@ -591,17 +888,7 @@ namespace WindowDockHub
 })();";
         }
 
-        private async Task ExecuteLiveWidescreenUpdateAsync()
-        {
-            if (_disposed || _webView.CoreWebView2 == null) return;
-            string callJs = string.Format(
-                "if (window.__gcApplyWidescreen) {{ window.__gcApplyWidescreen({0}, {1}, {2}); }} else {{ {3} }}",
-                _widescreenEnabled ? "true" : "false",
-                _widescreenWidthPercent,
-                _widescreenMaxWidthPx,
-                BuildWidescreenBootstrapScript(_widescreenEnabled, _widescreenWidthPercent, _widescreenMaxWidthPx));
-            await _webView.CoreWebView2.ExecuteScriptAsync(callJs);
-        }
+        // ExecuteLiveWidescreenUpdateAsync removed in v1.1.0
 
         /// <summary>
         /// Builds the self-contained Gemini responsive widescreen CSS/JS patch.
@@ -911,7 +1198,7 @@ namespace WindowDockHub
             sp.Margin = new Thickness(24);
 
             TextBlock title = new TextBlock();
-            title.Text = "未检测到 Microsoft Edge WebView2 运行时";
+            title.Text = L.T("wv.runtime_missing");
             title.FontSize = 18;
             title.FontWeight = FontWeights.Bold;
             title.Foreground = p.Ink;
@@ -919,7 +1206,7 @@ namespace WindowDockHub
             sp.Children.Add(title);
 
             TextBlock desc = new TextBlock();
-            desc.Text = "引力核使用系统内置的 WebView2 组件承载 Gemini 网页版并启用宽屏聊天补丁。请先安装免费的 Evergreen WebView2 运行时，或通过侧栏「+ → 选择本地程序」手动接入本地 Gemini.exe。";
+            desc.Text = L.T("wv.runtime_desc");
             desc.FontSize = 13;
             desc.Foreground = p.Minor;
             desc.TextWrapping = TextWrapping.Wrap;
@@ -928,7 +1215,7 @@ namespace WindowDockHub
             desc.Margin = new Thickness(0, 12, 0, 20);
             sp.Children.Add(desc);
 
-            Button dlBtn = UiFactory.PillButton("下载 WebView2 运行时", p, true, false);
+            Button dlBtn = UiFactory.PillButton(L.T("wv.download_rt"), p, true, false);
             dlBtn.HorizontalAlignment = HorizontalAlignment.Center;
             dlBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -962,7 +1249,7 @@ namespace WindowDockHub
             sp.Margin = new Thickness(24);
 
             TextBlock title = new TextBlock();
-            title.Text = "网页容器加载失败";
+            title.Text = L.T("wv.load_failed");
             title.FontSize = 17;
             title.FontWeight = FontWeights.Bold;
             title.Foreground = p.Ink;
@@ -978,7 +1265,7 @@ namespace WindowDockHub
             desc.Margin = new Thickness(0, 10, 0, 18);
             sp.Children.Add(desc);
 
-            Button retryBtn = UiFactory.PillButton("重试加载", p, true, false);
+            Button retryBtn = UiFactory.PillButton(L.T("wv.retry"), p, true, false);
             retryBtn.HorizontalAlignment = HorizontalAlignment.Center;
             retryBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -1001,12 +1288,34 @@ namespace WindowDockHub
         {
             if (_disposed) return;
             _disposed = true;
+            lock (_activeDownloads)
+            {
+                for (int i = 0; i < _activeDownloads.Count; i++)
+                {
+                    try
+                    {
+                        _activeDownloads[i].BytesReceivedChanged -= OnDownloadProgressChanged;
+                        _activeDownloads[i].StateChanged -= OnDownloadStateChanged;
+                    }
+                    catch { }
+                }
+                _activeDownloads.Clear();
+            }
             try
             {
                 if (_webView.CoreWebView2 != null)
                 {
+                    if (!string.IsNullOrEmpty(_statusScriptId))
+                    {
+                        try { _webView.CoreWebView2.RemoveScriptToExecuteOnDocumentCreated(_statusScriptId); } catch { }
+                    }
                     _webView.CoreWebView2.NewWindowRequested -= OnNewWindowRequested;
+                    _webView.CoreWebView2.NavigationStarting -= OnNavigationStarting;
+                    _webView.CoreWebView2.SourceChanged -= OnSourceChanged;
+                    _webView.CoreWebView2.DocumentTitleChanged -= OnDocumentTitleChanged;
                     _webView.CoreWebView2.NavigationCompleted -= OnNavigationCompleted;
+                    _webView.CoreWebView2.WebMessageReceived -= OnWebMessageReceived;
+                    _webView.CoreWebView2.DownloadStarting -= OnDownloadStarting;
                 }
                 _webView.Dispose();
             }

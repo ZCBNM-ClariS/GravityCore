@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "GravityCore Browser Bridge",
+  "version": "1.1.5",
+  "description": "Optional companion bridge for GravityCore v1.1.5 (by ClariS) to stream exact download progress and tab unread notifications to localhost:47892.",
+  "permissions": [
+    "downloads",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:47892/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

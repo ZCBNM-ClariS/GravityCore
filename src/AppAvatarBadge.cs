@@ -1,3 +1,4 @@
+// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,19 +18,37 @@ namespace WindowDockHub
 
         private readonly Border _circleBorder;
         private readonly Ellipse _selectionRing;
+        private readonly Grid _topLeftHost;
+        private readonly Ellipse _topLeftCutout;
         private readonly Ellipse _topLeftDot;
         private readonly SolidColorBrush _topLeftFill;
 
         private readonly Grid _bottomRightHost;
         private readonly ScaleTransform _bottomRightScale;
+        private readonly Ellipse _bottomRightCutout;
         private readonly Ellipse _workDot;
         private readonly SolidColorBrush _workDotFill;
 
         private readonly Grid _spinnerHost;
         private readonly RotateTransform _spinnerRotate;
-        private readonly Ellipse _spinnerBg;
         private readonly Ellipse _spinnerTrack;
         private readonly Path _spinnerArc;
+
+        // v1.1.0: Bottom-left download progress ring + downward arrow
+        private readonly Grid _dlRingHost;
+        private readonly Ellipse _dlRingCutout;
+        private readonly Ellipse _dlRingBg;
+        private readonly Ellipse _dlRingTrack;
+        private readonly Path _dlRingArc;
+        private readonly Path _dlArrow;
+        private readonly RotateTransform _dlSpinRotate;
+        private bool _dlSpinning;
+
+        // v1.1.0: Bottom-right red unread notification count badge
+        private readonly Border _unreadHost;
+        private readonly Border _unreadBadge;
+        private readonly TextBlock _unreadText;
+        private bool _unreadVisible;
 
         private bool _isActive;
         private bool _isSelected;
@@ -37,6 +56,9 @@ namespace WindowDockHub
         private bool _stateInitialized;
         private bool _spinnerRunning;
         private int _hideAnimToken;
+        private bool _bottomBadgesSuppressed;
+        private readonly double _dlInnerSize;
+        private readonly double _dlOuterSize;
 
         public bool IsActive
         {
@@ -52,6 +74,8 @@ namespace WindowDockHub
         {
             get { return _isSelected; }
         }
+
+        public bool UseExternalSelectionRing { get; set; }
 
         public AppAvatarBadge(
             double hostSize,
@@ -79,6 +103,7 @@ namespace WindowDockHub
             _circleBorder.HorizontalAlignment = HorizontalAlignment.Center;
             _circleBorder.VerticalAlignment = VerticalAlignment.Center;
             _circleBorder.SnapsToDevicePixels = true;
+            Panel.SetZIndex(_circleBorder, 1);
             Children.Add(_circleBorder);
 
             _selectionRing = new Ellipse();
@@ -89,29 +114,50 @@ namespace WindowDockHub
             _selectionRing.VerticalAlignment = VerticalAlignment.Center;
             _selectionRing.IsHitTestVisible = false;
             _selectionRing.Opacity = 0.0;
+            Panel.SetZIndex(_selectionRing, 5);
             Children.Add(_selectionRing);
 
-            double edgeMargin = circleSize >= 36.0 ? 1.0 : 0.5;
+            double cutoutPad = circleSize >= 36.0 ? 2.2 : 1.6;
+            double badgeOffset = circleSize >= 36.0 ? -1.5 : -1.0;
 
-            // Top-left badge: running / stopped status (green #22c55e or gray #6b7280)
+            // Top-left badge: running / stopped status (green #22c55e or gray #6b7280) with opaque cutout base
+            double tlOuter = _badgeSize + cutoutPad * 2.0;
+            _topLeftHost = new Grid();
+            _topLeftHost.Width = tlOuter;
+            _topLeftHost.Height = tlOuter;
+            _topLeftHost.HorizontalAlignment = HorizontalAlignment.Left;
+            _topLeftHost.VerticalAlignment = VerticalAlignment.Top;
+            _topLeftHost.Margin = new Thickness(badgeOffset, badgeOffset, 0, 0);
+            _topLeftHost.IsHitTestVisible = false;
+            Panel.SetZIndex(_topLeftHost, 20);
+
+            _topLeftCutout = new Ellipse();
+            _topLeftCutout.Width = tlOuter;
+            _topLeftCutout.Height = tlOuter;
+            _topLeftCutout.Fill = badgeStrokeBrush;
+            _topLeftCutout.HorizontalAlignment = HorizontalAlignment.Center;
+            _topLeftCutout.VerticalAlignment = VerticalAlignment.Center;
+            _topLeftHost.Children.Add(_topLeftCutout);
+
             _topLeftFill = new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x80));
             _topLeftDot = new Ellipse();
             _topLeftDot.Width = _badgeSize;
             _topLeftDot.Height = _badgeSize;
             _topLeftDot.Fill = _topLeftFill;
-            _topLeftDot.Stroke = badgeStrokeBrush;
-            _topLeftDot.StrokeThickness = _badgeStrokeThickness;
-            _topLeftDot.HorizontalAlignment = HorizontalAlignment.Left;
-            _topLeftDot.VerticalAlignment = VerticalAlignment.Top;
-            _topLeftDot.Margin = new Thickness(edgeMargin, edgeMargin, 0, 0);
-            _topLeftDot.IsHitTestVisible = false;
-            Children.Add(_topLeftDot);
+            _topLeftDot.HorizontalAlignment = HorizontalAlignment.Center;
+            _topLeftDot.VerticalAlignment = VerticalAlignment.Center;
+            _topLeftHost.Children.Add(_topLeftDot);
+            Children.Add(_topLeftHost);
 
-            // Bottom-right badge container: work / mode status
+            // Bottom-right badge container: work / mode status with fixed unified cutout base
+            double brInner = _badgeSize + 1.4;
+            double brOuter = brInner + cutoutPad * 2.0;
             _bottomRightHost = new Grid();
+            _bottomRightHost.Width = brOuter;
+            _bottomRightHost.Height = brOuter;
             _bottomRightHost.HorizontalAlignment = HorizontalAlignment.Right;
             _bottomRightHost.VerticalAlignment = VerticalAlignment.Bottom;
-            _bottomRightHost.Margin = new Thickness(0, 0, edgeMargin * 0.5, edgeMargin * 0.5);
+            _bottomRightHost.Margin = new Thickness(0, 0, badgeOffset, badgeOffset);
             _bottomRightHost.IsHitTestVisible = false;
             _bottomRightHost.Visibility = Visibility.Collapsed;
             _bottomRightHost.Opacity = 0.0;
@@ -119,38 +165,35 @@ namespace WindowDockHub
             _bottomRightScale = new ScaleTransform(0.5, 0.5);
             _bottomRightHost.RenderTransform = _bottomRightScale;
 
+            _bottomRightCutout = new Ellipse();
+            _bottomRightCutout.Width = brOuter;
+            _bottomRightCutout.Height = brOuter;
+            _bottomRightCutout.Fill = badgeStrokeBrush;
+            _bottomRightCutout.HorizontalAlignment = HorizontalAlignment.Center;
+            _bottomRightCutout.VerticalAlignment = VerticalAlignment.Center;
+            _bottomRightHost.Children.Add(_bottomRightCutout);
+
             _workDotFill = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6));
             _workDot = new Ellipse();
             _workDot.Width = _badgeSize;
             _workDot.Height = _badgeSize;
             _workDot.Fill = _workDotFill;
-            _workDot.Stroke = badgeStrokeBrush;
-            _workDot.StrokeThickness = _badgeStrokeThickness;
             _workDot.HorizontalAlignment = HorizontalAlignment.Center;
             _workDot.VerticalAlignment = VerticalAlignment.Center;
             _workDot.Visibility = Visibility.Collapsed;
             _bottomRightHost.Children.Add(_workDot);
 
             // Spinner layer (for AppWorkStatus.Working)
-            double spinnerOuter = _badgeSize + 2.6;
-            double spinnerRingSize = Math.Max(6.5, _badgeSize - 1.2);
+            double spinnerRingSize = Math.Max(7.0, brInner - 2.0);
             double spinnerStroke = circleSize >= 36.0 ? 1.85 : 1.55;
             double trackStroke = circleSize >= 36.0 ? 1.7 : 1.4;
 
             _spinnerHost = new Grid();
-            _spinnerHost.Width = spinnerOuter;
-            _spinnerHost.Height = spinnerOuter;
+            _spinnerHost.Width = brInner;
+            _spinnerHost.Height = brInner;
             _spinnerHost.HorizontalAlignment = HorizontalAlignment.Center;
             _spinnerHost.VerticalAlignment = VerticalAlignment.Center;
             _spinnerHost.Visibility = Visibility.Collapsed;
-
-            _spinnerBg = new Ellipse();
-            _spinnerBg.Width = spinnerOuter;
-            _spinnerBg.Height = spinnerOuter;
-            _spinnerBg.Fill = badgeStrokeBrush;
-            _spinnerBg.HorizontalAlignment = HorizontalAlignment.Center;
-            _spinnerBg.VerticalAlignment = VerticalAlignment.Center;
-            _spinnerHost.Children.Add(_spinnerBg);
 
             _spinnerTrack = new Ellipse();
             _spinnerTrack.Width = spinnerRingSize;
@@ -161,14 +204,14 @@ namespace WindowDockHub
             _spinnerHost.Children.Add(_spinnerTrack);
 
             Canvas arcCanvas = new Canvas();
-            arcCanvas.Width = spinnerOuter;
-            arcCanvas.Height = spinnerOuter;
+            arcCanvas.Width = brInner;
+            arcCanvas.Height = brInner;
             arcCanvas.RenderTransformOrigin = new Point(0.5, 0.5);
             _spinnerRotate = new RotateTransform(0.0);
             arcCanvas.RenderTransform = _spinnerRotate;
 
             _spinnerArc = new Path();
-            _spinnerArc.Data = BuildArcGeometry(spinnerOuter / 2.0, spinnerOuter / 2.0, spinnerRingSize / 2.0, -90.0, 260.0);
+            _spinnerArc.Data = BuildArcGeometry(brInner / 2.0, brInner / 2.0, spinnerRingSize / 2.0, -90.0, 260.0);
             _spinnerArc.StrokeThickness = spinnerStroke;
             _spinnerArc.StrokeStartLineCap = PenLineCap.Round;
             _spinnerArc.StrokeEndLineCap = PenLineCap.Round;
@@ -176,13 +219,121 @@ namespace WindowDockHub
             _spinnerHost.Children.Add(arcCanvas);
 
             _bottomRightHost.Children.Add(_spinnerHost);
+            Panel.SetZIndex(_bottomRightHost, 20);
             Children.Add(_bottomRightHost);
 
-            Unloaded += delegate(object s, RoutedEventArgs e) { StopSpinner(); };
+            // Bottom-left: cyan-blue download progress ring + downward arrow with opaque cutout base
+            _dlInnerSize = Math.Max(12.0, _badgeSize + 2.5);
+            _dlOuterSize = _dlInnerSize + cutoutPad * 2.0;
+            double dlRadius = (_dlInnerSize - 2.0) / 2.0;
+            _dlRingHost = new Grid();
+            _dlRingHost.Width = _dlOuterSize;
+            _dlRingHost.Height = _dlOuterSize;
+            _dlRingHost.HorizontalAlignment = HorizontalAlignment.Left;
+            _dlRingHost.VerticalAlignment = VerticalAlignment.Bottom;
+            _dlRingHost.Margin = new Thickness(badgeOffset, 0, 0, badgeOffset);
+            _dlRingHost.IsHitTestVisible = false;
+            _dlRingHost.Visibility = Visibility.Collapsed;
+            Panel.SetZIndex(_dlRingHost, 20);
+
+            _dlRingCutout = new Ellipse();
+            _dlRingCutout.Width = _dlOuterSize;
+            _dlRingCutout.Height = _dlOuterSize;
+            _dlRingCutout.Fill = badgeStrokeBrush;
+            _dlRingCutout.HorizontalAlignment = HorizontalAlignment.Center;
+            _dlRingCutout.VerticalAlignment = VerticalAlignment.Center;
+            _dlRingHost.Children.Add(_dlRingCutout);
+
+            _dlRingBg = new Ellipse();
+            _dlRingBg.Width = _dlInnerSize;
+            _dlRingBg.Height = _dlInnerSize;
+            _dlRingBg.Fill = new SolidColorBrush(Color.FromArgb(235, 16, 20, 26));
+            _dlRingBg.HorizontalAlignment = HorizontalAlignment.Center;
+            _dlRingBg.VerticalAlignment = VerticalAlignment.Center;
+            _dlRingHost.Children.Add(_dlRingBg);
+
+            _dlRingTrack = new Ellipse();
+            _dlRingTrack.Width = dlRadius * 2.0;
+            _dlRingTrack.Height = dlRadius * 2.0;
+            _dlRingTrack.Stroke = new SolidColorBrush(Color.FromArgb(80, 56, 189, 248));
+            _dlRingTrack.StrokeThickness = 1.8;
+            _dlRingTrack.HorizontalAlignment = HorizontalAlignment.Center;
+            _dlRingTrack.VerticalAlignment = VerticalAlignment.Center;
+            _dlRingHost.Children.Add(_dlRingTrack);
+
+            Canvas dlArcCanvas = new Canvas();
+            dlArcCanvas.Width = _dlOuterSize;
+            dlArcCanvas.Height = _dlOuterSize;
+            dlArcCanvas.RenderTransformOrigin = new Point(0.5, 0.5);
+            _dlSpinRotate = new RotateTransform(0.0);
+            dlArcCanvas.RenderTransform = _dlSpinRotate;
+
+            _dlRingArc = new Path();
+            _dlRingArc.Stroke = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+            _dlRingArc.StrokeThickness = 1.9;
+            _dlRingArc.StrokeStartLineCap = PenLineCap.Round;
+            _dlRingArc.StrokeEndLineCap = PenLineCap.Round;
+            _dlRingArc.Data = BuildArcGeometry(_dlOuterSize / 2.0, _dlOuterSize / 2.0, dlRadius, -90.0, 180.0);
+            dlArcCanvas.Children.Add(_dlRingArc);
+            _dlRingHost.Children.Add(dlArcCanvas);
+
+            _dlArrow = new Path();
+            double m = _dlOuterSize / 2.0;
+            double arrowHalfH = _dlInnerSize * 0.22;
+            double arrowHalfW = _dlInnerSize * 0.18;
+            _dlArrow.Data = Geometry.Parse(string.Format("M {0},{1} L {0},{2} M {3},{4} L {0},{2} L {5},{4}",
+                m.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                (m - arrowHalfH).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                (m + arrowHalfH - 0.3).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                (m - arrowHalfW).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                (m + arrowHalfH * 0.18).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                (m + arrowHalfW).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            _dlArrow.Stroke = new SolidColorBrush(Color.FromRgb(0x7D, 0xD3, 0xFC));
+            _dlArrow.StrokeThickness = circleSize >= 36.0 ? 1.45 : 1.25;
+            _dlArrow.StrokeStartLineCap = PenLineCap.Round;
+            _dlArrow.StrokeEndLineCap = PenLineCap.Round;
+            _dlRingHost.Children.Add(_dlArrow);
+            Children.Add(_dlRingHost);
+
+            // Bottom-right red unread notification count badge (for Chromium browsers) with capsule cutout base
+            double pillH = Math.Max(13.0, _badgeSize + 2.5);
+            _unreadHost = new Border();
+            _unreadHost.Background = badgeStrokeBrush;
+            _unreadHost.Padding = new Thickness(cutoutPad);
+            _unreadHost.CornerRadius = new CornerRadius((pillH + cutoutPad * 2.0) / 2.0);
+            _unreadHost.HorizontalAlignment = HorizontalAlignment.Right;
+            _unreadHost.VerticalAlignment = VerticalAlignment.Bottom;
+            _unreadHost.Margin = new Thickness(0, 0, badgeOffset, badgeOffset);
+            _unreadHost.IsHitTestVisible = false;
+            _unreadHost.Visibility = Visibility.Collapsed;
+            Panel.SetZIndex(_unreadHost, 25);
+
+            _unreadBadge = new Border();
+            _unreadBadge.MinWidth = pillH;
+            _unreadBadge.Height = pillH;
+            _unreadBadge.CornerRadius = new CornerRadius(pillH / 2.0);
+            _unreadBadge.Padding = new Thickness(3.5, 0, 3.5, 0);
+            _unreadBadge.Background = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+            _unreadBadge.BorderThickness = new Thickness(0);
+
+            _unreadText = new TextBlock();
+            _unreadText.FontSize = circleSize >= 36.0 ? 9.0 : 8.0;
+            _unreadText.FontWeight = FontWeights.Bold;
+            _unreadText.Foreground = Brushes.White;
+            _unreadText.HorizontalAlignment = HorizontalAlignment.Center;
+            _unreadText.VerticalAlignment = VerticalAlignment.Center;
+            _unreadBadge.Child = _unreadText;
+            _unreadHost.Child = _unreadBadge;
+            Children.Add(_unreadHost);
+
+            Unloaded += delegate(object s, RoutedEventArgs e) { StopSpinner(); StopDlSpin(); };
             Loaded += delegate(object s, RoutedEventArgs e)
             {
-                if (_isActive && _workStatus == AppWorkStatus.Working)
+                if (_isActive && _workStatus == AppWorkStatus.Working && !_unreadVisible)
+                {
+                    _spinnerRunning = false;
                     StartSpinner();
+                }
             };
         }
 
@@ -275,10 +426,10 @@ namespace WindowDockHub
                 _circleBorder.Opacity = targetDiscOpacity;
             }
 
-            // Selection ring
+            // Selection ring (suppressed when sidebar renders a shared sliding ring)
             _selectionRing.Stroke = palette.Indicator;
-            double targetRingOpacity = isSelected ? 1.0 : 0.0;
-            if (useAnim)
+            double targetRingOpacity = (isSelected && !UseExternalSelectionRing) ? 1.0 : 0.0;
+            if (useAnim && !UseExternalSelectionRing)
             {
                 _selectionRing.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(targetRingOpacity, dur) { EasingFunction = ease });
             }
@@ -288,13 +439,8 @@ namespace WindowDockHub
                 _selectionRing.Opacity = targetRingOpacity;
             }
 
-            // Stroke brushes matching current host surface
-            if (badgeStrokeBrush != null)
-            {
-                _topLeftDot.Stroke = badgeStrokeBrush;
-                _workDot.Stroke = badgeStrokeBrush;
-                _spinnerBg.Fill = badgeStrokeBrush;
-            }
+            // Cutout base brushes matching current host surface
+            ApplyCutoutBrush(badgeStrokeBrush);
             _spinnerTrack.Stroke = palette.BadgeSpinnerTrack;
             _spinnerArc.Stroke = palette.BadgeSpinnerArc;
 
@@ -302,18 +448,18 @@ namespace WindowDockHub
             Color topLeftTarget = isActive ? palette.BadgeOnline.Color : palette.BadgeOffline.Color;
             AnimateBrushColor(_topLeftFill, topLeftTarget, useAnim, dur, ease);
 
-            // Bottom-right work/mode badge
-            bool showBottomRight = isActive && workStatus != AppWorkStatus.Idle;
+            // Bottom-right work/mode badge (hidden when idle/inactive or overridden by unread badge)
+            bool showBottomRight = isActive && workStatus != AppWorkStatus.Idle && !_unreadVisible;
             if (!showBottomRight)
             {
                 StopSpinner();
-                if (useAnim && _bottomRightHost.Visibility == Visibility.Visible)
+                if (useAnim && !_unreadVisible && _bottomRightHost.Visibility == Visibility.Visible)
                 {
                     int token = ++_hideAnimToken;
                     DoubleAnimation opAnim = new DoubleAnimation(0.0, dur) { EasingFunction = ease };
                     opAnim.Completed += delegate(object s, EventArgs e)
                     {
-                        if (_hideAnimToken == token && (!_isActive || _workStatus == AppWorkStatus.Idle))
+                        if (_hideAnimToken == token && (!_isActive || _workStatus == AppWorkStatus.Idle || _unreadVisible))
                         {
                             _bottomRightHost.Visibility = Visibility.Collapsed;
                             _workDot.Visibility = Visibility.Collapsed;
@@ -348,7 +494,7 @@ namespace WindowDockHub
             {
                 _workDot.Visibility = Visibility.Collapsed;
                 _spinnerHost.Visibility = Visibility.Visible;
-                StartSpinner();
+                StartSpinner(wasCollapsed);
             }
             else
             {
@@ -359,9 +505,10 @@ namespace WindowDockHub
                 AnimateBrushColor(_workDotFill, dotColor, useAnim && !wasCollapsed, dur, ease);
             }
 
+            double targetBrOp = _bottomBadgesSuppressed ? 0.0 : 1.0;
             if (useAnim)
             {
-                _bottomRightHost.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+                _bottomRightHost.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(targetBrOp, dur) { EasingFunction = ease });
                 _bottomRightScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
                 _bottomRightScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
             }
@@ -370,10 +517,54 @@ namespace WindowDockHub
                 _bottomRightHost.BeginAnimation(UIElement.OpacityProperty, null);
                 _bottomRightScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
                 _bottomRightScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-                _bottomRightHost.Opacity = 1.0;
+                _bottomRightHost.Opacity = targetBrOp;
                 _bottomRightScale.ScaleX = 1.0;
                 _bottomRightScale.ScaleY = 1.0;
             }
+        }
+
+        public void SetBottomBadgesSuppressed(bool suppressed, bool animate)
+        {
+            if (_bottomBadgesSuppressed == suppressed) return;
+            _bottomBadgesSuppressed = suppressed;
+
+            double targetOp = suppressed ? 0.0 : 1.0;
+            TimeSpan dur = TimeSpan.FromMilliseconds(140);
+            CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+            ApplyElementOpacity(_dlRingHost, targetOp, animate, dur, ease);
+            ApplyElementOpacity(_unreadHost, targetOp, animate, dur, ease);
+
+            bool brShouldBeVisible = _isActive && _workStatus != AppWorkStatus.Idle && !_unreadVisible && _bottomRightHost.Visibility == Visibility.Visible;
+            if (brShouldBeVisible)
+            {
+                ApplyElementOpacity(_bottomRightHost, targetOp, animate, dur, ease);
+            }
+        }
+
+        private static void ApplyElementOpacity(UIElement el, double targetOp, bool animate, TimeSpan dur, IEasingFunction ease)
+        {
+            if (el == null) return;
+            if (animate)
+            {
+                DoubleAnimation anim = new DoubleAnimation(targetOp, dur);
+                anim.EasingFunction = ease;
+                el.BeginAnimation(UIElement.OpacityProperty, anim);
+            }
+            else
+            {
+                el.BeginAnimation(UIElement.OpacityProperty, null);
+                el.Opacity = targetOp;
+            }
+        }
+
+        private void ApplyCutoutBrush(Brush badgeStrokeBrush)
+        {
+            if (badgeStrokeBrush == null) return;
+            _topLeftCutout.Fill = badgeStrokeBrush;
+            _bottomRightCutout.Fill = badgeStrokeBrush;
+            _dlRingCutout.Fill = badgeStrokeBrush;
+            _unreadHost.Background = badgeStrokeBrush;
         }
 
         private static Color ResolveWorkDotColor(AppWorkStatus status, UiPalette palette)
@@ -388,6 +579,8 @@ namespace WindowDockHub
                     return palette.BadgeDone.Color;
                 case AppWorkStatus.Tun:
                     return palette.BadgeTun.Color;
+                case AppWorkStatus.ProxyOff:
+                    return palette.BadgeProxyOff.Color;
                 default:
                     return palette.BadgeDone.Color;
             }
@@ -411,7 +604,12 @@ namespace WindowDockHub
 
         private void StartSpinner()
         {
-            if (_spinnerRunning) return;
+            StartSpinner(false);
+        }
+
+        private void StartSpinner(bool forceRestart)
+        {
+            if (_spinnerRunning && !forceRestart) return;
             _spinnerRunning = true;
             DoubleAnimation spin = new DoubleAnimation(0.0, 360.0, TimeSpan.FromMilliseconds(850));
             spin.RepeatBehavior = RepeatBehavior.Forever;
@@ -424,6 +622,109 @@ namespace WindowDockHub
             _spinnerRunning = false;
             _spinnerRotate.BeginAnimation(RotateTransform.AngleProperty, null);
             _spinnerRotate.Angle = 0.0;
+        }
+
+        public void UpdateBrowserBadges(bool hasDownload, double progress, int unreadCount, bool doNotDisturb, Brush badgeStrokeBrush)
+        {
+            ApplyCutoutBrush(badgeStrokeBrush);
+
+            // Bottom-left download progress ring
+            if (hasDownload)
+            {
+                _dlRingHost.Visibility = Visibility.Visible;
+                if (_bottomBadgesSuppressed)
+                {
+                    _dlRingHost.BeginAnimation(UIElement.OpacityProperty, null);
+                    _dlRingHost.Opacity = 0.0;
+                }
+                else
+                {
+                    _dlRingHost.BeginAnimation(UIElement.OpacityProperty, null);
+                    _dlRingHost.Opacity = 1.0;
+                }
+                double dlRadius = (_dlInnerSize - 2.0) / 2.0;
+                if (progress >= 0.0)
+                {
+                    StopDlSpin();
+                    double sweep = Math.Max(14.0, Math.Min(359.0, progress * 360.0));
+                    _dlRingArc.Data = BuildArcGeometry(_dlOuterSize / 2.0, _dlOuterSize / 2.0, dlRadius, -90.0, sweep);
+                }
+                else
+                {
+                    _dlRingArc.Data = BuildArcGeometry(_dlOuterSize / 2.0, _dlOuterSize / 2.0, dlRadius, -90.0, 120.0);
+                    StartDlSpin();
+                }
+            }
+            else
+            {
+                StopDlSpin();
+                _dlRingHost.Visibility = Visibility.Collapsed;
+            }
+
+            // Bottom-right unread count badge (hidden when Do Not Disturb is active)
+            bool showUnread = (unreadCount > 0 && !doNotDisturb);
+            bool wasUnread = _unreadVisible;
+            _unreadVisible = showUnread;
+            if (showUnread)
+            {
+                _unreadText.Text = unreadCount > 99 ? "99+" : unreadCount.ToString();
+                _unreadHost.Visibility = Visibility.Visible;
+                _unreadHost.BeginAnimation(UIElement.OpacityProperty, null);
+                _unreadHost.Opacity = _bottomBadgesSuppressed ? 0.0 : 1.0;
+                _hideAnimToken++;
+                StopSpinner();
+                _bottomRightHost.BeginAnimation(UIElement.OpacityProperty, null);
+                _bottomRightScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                _bottomRightScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                _bottomRightHost.Opacity = 0.0;
+                _bottomRightScale.ScaleX = 0.5;
+                _bottomRightScale.ScaleY = 0.5;
+                _bottomRightHost.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                _unreadHost.Visibility = Visibility.Collapsed;
+                if (wasUnread && _isActive && _workStatus != AppWorkStatus.Idle)
+                {
+                    _hideAnimToken++;
+                    _bottomRightHost.BeginAnimation(UIElement.OpacityProperty, null);
+                    _bottomRightScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    _bottomRightScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                    _bottomRightHost.Opacity = _bottomBadgesSuppressed ? 0.0 : 1.0;
+                    _bottomRightScale.ScaleX = 1.0;
+                    _bottomRightScale.ScaleY = 1.0;
+                    _bottomRightHost.Visibility = Visibility.Visible;
+                    if (_workStatus == AppWorkStatus.Working)
+                    {
+                        _workDot.Visibility = Visibility.Collapsed;
+                        _spinnerHost.Visibility = Visibility.Visible;
+                        StartSpinner(true);
+                    }
+                    else
+                    {
+                        StopSpinner();
+                        _spinnerHost.Visibility = Visibility.Collapsed;
+                        _workDot.Visibility = Visibility.Visible;
+                    }
+                }
+            }
+        }
+
+        private void StartDlSpin()
+        {
+            if (_dlSpinning) return;
+            _dlSpinning = true;
+            DoubleAnimation spin = new DoubleAnimation(0.0, 360.0, TimeSpan.FromMilliseconds(1100));
+            spin.RepeatBehavior = RepeatBehavior.Forever;
+            _dlSpinRotate.BeginAnimation(RotateTransform.AngleProperty, spin);
+        }
+
+        private void StopDlSpin()
+        {
+            if (!_dlSpinning) return;
+            _dlSpinning = false;
+            _dlSpinRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            _dlSpinRotate.Angle = 0.0;
         }
     }
 }

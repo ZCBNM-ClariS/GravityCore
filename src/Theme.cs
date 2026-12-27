@@ -1,4 +1,5 @@
-﻿using System;
+﻿// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -53,6 +54,7 @@ namespace WindowDockHub
         public SolidColorBrush BadgeWaiting;
         public SolidColorBrush BadgeDone;
         public SolidColorBrush BadgeTun;
+        public SolidColorBrush BadgeProxyOff;
         public SolidColorBrush BadgeSpinnerArc;
         public SolidColorBrush BadgeSpinnerTrack;
 
@@ -133,7 +135,8 @@ namespace WindowDockHub
                 p.BadgeOffline = Brush("#6B7280");
                 p.BadgeWaiting = Brush("#EAB308");
                 p.BadgeDone = Brush("#3B82F6");
-                p.BadgeTun = Brush("#EF4444");
+                p.BadgeTun = Brush("#3B82F6");
+                p.BadgeProxyOff = Brush("#EF4444");
                 p.BadgeSpinnerArc = Brush("#60A5FA");
                 p.BadgeSpinnerTrack = BrushA("#3B82F6", 0.26);
             }
@@ -178,7 +181,8 @@ namespace WindowDockHub
                 p.BadgeOffline = Brush("#6B7280");
                 p.BadgeWaiting = Brush("#EAB308");
                 p.BadgeDone = Brush("#3B82F6");
-                p.BadgeTun = Brush("#EF4444");
+                p.BadgeTun = Brush("#3B82F6");
+                p.BadgeProxyOff = Brush("#EF4444");
                 p.BadgeSpinnerArc = Brush("#2563EB");
                 p.BadgeSpinnerTrack = BrushA("#2563EB", 0.22);
             }
@@ -630,6 +634,90 @@ namespace WindowDockHub
             c.Children.Add(MkLine(10.4, 4.6, 13.6, 8.0, 1.45, stroke));
             c.Children.Add(MkLine(13.6, 8.0, 10.4, 11.4, 1.45, stroke));
             c.Children.Add(MkLine(9.0, 3.6, 7.0, 12.4, 1.35, stroke));
+            return c;
+        }
+
+        public static UIElement MuteIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            double s = size / 16.0;
+            c.Children.Add(MkLine(2.5 * s, 6 * s, 5.5 * s, 6 * s, 1.4, stroke));
+            c.Children.Add(MkLine(5.5 * s, 6 * s, 9 * s, 3 * s, 1.4, stroke));
+            c.Children.Add(MkLine(9 * s, 3 * s, 9 * s, 13 * s, 1.4, stroke));
+            c.Children.Add(MkLine(9 * s, 13 * s, 5.5 * s, 10 * s, 1.4, stroke));
+            c.Children.Add(MkLine(5.5 * s, 10 * s, 2.5 * s, 10 * s, 1.4, stroke));
+            c.Children.Add(MkLine(2.5 * s, 6 * s, 2.5 * s, 10 * s, 1.4, stroke));
+            c.Children.Add(MkLine(11 * s, 5.5 * s, 14.5 * s, 10.5 * s, 1.4, stroke));
+            c.Children.Add(MkLine(14.5 * s, 5.5 * s, 11 * s, 10.5 * s, 1.4, stroke));
+            return c;
+        }
+
+        public static UIElement VolumeIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            double s = size / 16.0;
+            c.Children.Add(MkLine(2.5 * s, 6 * s, 5.5 * s, 6 * s, 1.4, stroke));
+            c.Children.Add(MkLine(5.5 * s, 6 * s, 9 * s, 3 * s, 1.4, stroke));
+            c.Children.Add(MkLine(9 * s, 3 * s, 9 * s, 13 * s, 1.4, stroke));
+            c.Children.Add(MkLine(9 * s, 13 * s, 5.5 * s, 10 * s, 1.4, stroke));
+            c.Children.Add(MkLine(5.5 * s, 10 * s, 2.5 * s, 10 * s, 1.4, stroke));
+            c.Children.Add(MkLine(2.5 * s, 6 * s, 2.5 * s, 10 * s, 1.4, stroke));
+            c.Children.Add(MkLine(11.5 * s, 5.5 * s, 11.5 * s, 10.5 * s, 1.4, stroke));
+            c.Children.Add(MkLine(13.8 * s, 3.8 * s, 13.8 * s, 12.2 * s, 1.4, stroke));
+            return c;
+        }
+
+        public static UIElement MoonIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            Path p = new Path();
+            p.Data = Geometry.Parse("M 11.5,9.5 A 4.8,4.8 0 1 1 6.5,3.5 A 3.8,3.8 0 0 0 11.5,9.5 Z");
+            p.Stroke = stroke;
+            p.StrokeThickness = 1.4;
+            p.Stretch = Stretch.Uniform;
+            p.Width = size - 2;
+            p.Height = size - 2;
+            Canvas.SetLeft(p, 1);
+            Canvas.SetTop(p, 1);
+            c.Children.Add(p);
+            return c;
+        }
+
+        public static UIElement UpdateArrowIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            double s = size / 16.0;
+            c.Children.Add(MkLine(8 * s, 13 * s, 8 * s, 3.5 * s, 1.45, stroke));
+            c.Children.Add(MkLine(4.5 * s, 7 * s, 8 * s, 3.5 * s, 1.45, stroke));
+            c.Children.Add(MkLine(11.5 * s, 7 * s, 8 * s, 3.5 * s, 1.45, stroke));
+            return c;
+        }
+
+        public static UIElement SplitLeftIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            Rectangle r = new Rectangle { Width = size - 2, Height = size - 4, RadiusX = 2, RadiusY = 2, Stroke = stroke, StrokeThickness = 1.3 };
+            Canvas.SetLeft(r, 1);
+            Canvas.SetTop(r, 2);
+            c.Children.Add(r);
+            Rectangle fill = new Rectangle { Width = (size - 4) * 0.48, Height = size - 6, RadiusX = 1, RadiusY = 1, Fill = stroke };
+            Canvas.SetLeft(fill, 2);
+            Canvas.SetTop(fill, 3);
+            c.Children.Add(fill);
+            return c;
+        }
+
+        public static UIElement SplitRightIcon(Brush stroke, double size)
+        {
+            Canvas c = new Canvas { Width = size, Height = size };
+            Rectangle r = new Rectangle { Width = size - 2, Height = size - 4, RadiusX = 2, RadiusY = 2, Stroke = stroke, StrokeThickness = 1.3 };
+            Canvas.SetLeft(r, 1);
+            Canvas.SetTop(r, 2);
+            c.Children.Add(r);
+            Rectangle fill = new Rectangle { Width = (size - 4) * 0.48, Height = size - 6, RadiusX = 1, RadiusY = 1, Fill = stroke };
+            Canvas.SetLeft(fill, size - 2 - fill.Width);
+            Canvas.SetTop(fill, 3);
+            c.Children.Add(fill);
             return c;
         }
     }
@@ -1422,6 +1510,10 @@ namespace WindowDockHub
         public bool HasNativeTrayMenu;
         public string WebUrl;
         public ImageSource IconSource;
+        public bool HasActiveDownload;
+        public double DownloadProgress;
+        public int UnreadCount;
+        public bool DoNotDisturb;
     }
 
     public class TrayHoverCard : Window
@@ -1589,10 +1681,17 @@ namespace WindowDockHub
 
                 // Left avatar disc with dual-badge status indicator
                 AppAvatarBadge iconHost = new AppAvatarBadge(32, 28, 17, 8.5, 1.4, palette.CardBadgeStroke);
+                iconHost.UseExternalSelectionRing = false;
                 iconHost.Margin = new Thickness(0, 0, 10, 0);
                 iconHost.VerticalAlignment = VerticalAlignment.Center;
                 iconHost.SetContent(item.IconSource, item.IsWebView, item.IsGeminiWidescreen, item.Name, palette);
                 iconHost.UpdateState(item.IsRunning, item.WorkStatus, item.IsActive, palette, palette.CardBadgeStroke, false);
+                iconHost.UpdateBrowserBadges(
+                    item.HasActiveDownload,
+                    item.DownloadProgress,
+                    item.UnreadCount,
+                    item.DoNotDisturb,
+                    palette.CardBadgeStroke);
 
                 DockPanel.SetDock(iconHost, Dock.Left);
                 dp.Children.Add(iconHost);

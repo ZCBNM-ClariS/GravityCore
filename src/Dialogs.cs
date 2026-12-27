@@ -1,4 +1,5 @@
-﻿using System;
+﻿// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -106,14 +107,14 @@ namespace WindowDockHub
         public bool ExitConfirmed;
         public bool CloseAllApps;
 
-        public ConfirmExitDialog(bool isDark) : base("退出 引力核", 400, 210, isDark)
+        public ConfirmExitDialog(bool isDark) : base(L.T("exit.title"), 400, 210, isDark)
         {
             Grid body = new Grid();
             body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             TextBlock desc = new TextBlock();
-            desc.Text = "请选择退出方式：\n默认退出会恢复并释放所有已隐藏的窗口，保持反重力与 Gemini 独立运行。";
+            desc.Text = L.T("exit.msg");
             desc.TextWrapping = TextWrapping.Wrap;
             desc.LineHeight = 22;
             desc.FontSize = 13;
@@ -126,12 +127,12 @@ namespace WindowDockHub
             btns.HorizontalAlignment = HorizontalAlignment.Right;
             btns.Margin = new Thickness(0, 14, 0, 0);
 
-            Button cancelBtn = UiFactory.PillButton("取消", Palette, false, false);
+            Button cancelBtn = UiFactory.PillButton(L.T("common.cancel"), Palette, false, false);
             cancelBtn.Margin = new Thickness(0, 0, 8, 0);
             cancelBtn.Click += delegate(object s, RoutedEventArgs e) { Close(); };
             btns.Children.Add(cancelBtn);
 
-            Button keepBtn = UiFactory.PillButton("仅退出", Palette, true, false);
+            Button keepBtn = UiFactory.PillButton(L.T("exit.confirm"), Palette, true, false);
             keepBtn.Margin = new Thickness(0, 0, 8, 0);
             keepBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -231,14 +232,21 @@ namespace WindowDockHub
         private readonly Action _onRequestExit;
         private readonly Action _onOpenManage;
         private readonly Action _onOpenShortcuts;
+        private readonly Action _onOpenUpdates;
 
         public SettingsDialog(WindowDockManager manager, Action onOpenManage, Action onOpenShortcuts, Action onRequestExit)
-            : base("设置", 456, 636, manager.IsDarkTheme)
+            : this(manager, onOpenManage, onOpenShortcuts, onRequestExit, null)
+        {
+        }
+
+        public SettingsDialog(WindowDockManager manager, Action onOpenManage, Action onOpenShortcuts, Action onRequestExit, Action onOpenUpdates)
+            : base(L.T("settings.title"), 486, 660, manager.IsDarkTheme)
         {
             _manager = manager;
             _onOpenManage = onOpenManage;
             _onOpenShortcuts = onOpenShortcuts;
             _onRequestExit = onRequestExit;
+            _onOpenUpdates = onOpenUpdates;
             BuildContent();
         }
 
@@ -256,7 +264,7 @@ namespace WindowDockHub
 
             // Section: Color Mode
             TextBlock modeLabel = new TextBlock();
-            modeLabel.Text = "颜色模式";
+            modeLabel.Text = L.T("settings.theme");
             modeLabel.FontSize = 14;
             modeLabel.FontWeight = FontWeights.SemiBold;
             modeLabel.Foreground = Palette.Ink;
@@ -272,26 +280,68 @@ namespace WindowDockHub
             cardsGrid.Margin = new Thickness(0, 0, 0, 14);
 
             string curMode = ThemeHelper.NormalizeMode(_manager.Config.ThemeMode);
-            Border cSys = BuildThemeCard(ThemeHelper.ModeSystem, "跟随系统", curMode == ThemeHelper.ModeSystem);
+            Border cSys = BuildThemeCard(ThemeHelper.ModeSystem, L.T("settings.theme_system"), curMode == ThemeHelper.ModeSystem);
             Grid.SetColumn(cSys, 0);
             cardsGrid.Children.Add(cSys);
 
-            Border cLight = BuildThemeCard(ThemeHelper.ModeLight, "浅色", curMode == ThemeHelper.ModeLight);
+            Border cLight = BuildThemeCard(ThemeHelper.ModeLight, L.T("settings.theme_light"), curMode == ThemeHelper.ModeLight);
             Grid.SetColumn(cLight, 2);
             cardsGrid.Children.Add(cLight);
 
-            Border cDark = BuildThemeCard(ThemeHelper.ModeDark, "深色", curMode == ThemeHelper.ModeDark);
+            Border cDark = BuildThemeCard(ThemeHelper.ModeDark, L.T("settings.theme_dark"), curMode == ThemeHelper.ModeDark);
             Grid.SetColumn(cDark, 4);
             cardsGrid.Children.Add(cDark);
 
             stack.Children.Add(cardsGrid);
 
-            // Gemini Widescreen Section Card
-            stack.Children.Add(BuildGeminiWidescreenSection());
+            // Language selector
+            stack.Children.Add(BuildSegmentRow(
+                L.T("settings.language"),
+                new string[] { L.LangAuto, L.LangZhCn, L.LangEnUs },
+                new string[] { L.T("settings.lang_auto"), L.T("settings.lang_zh"), L.T("settings.lang_en") },
+                L.NormalizeMode(_manager.Config.Language),
+                delegate(string val)
+                {
+                    _manager.SetLanguage(val);
+                    TitleBlock.Text = L.T("settings.title");
+                    BuildContent();
+                }));
+
+            // Sidebar dock side selector
+            stack.Children.Add(BuildSegmentRow(
+                L.T("settings.dock_side"),
+                new string[] { "left", "right" },
+                new string[] { L.T("settings.dock_left"), L.T("settings.dock_right") },
+                _manager.IsSidebarOnRight ? "right" : "left",
+                delegate(string val)
+                {
+                    _manager.SetSidebarDockSide(val);
+                    BuildContent();
+                }));
+
+            // Backdrop Blur toggle (Item 5)
+            stack.Children.Add(BuildSwitchRow(
+                L.T("settings.backdrop_blur"),
+                L.T("settings.backdrop_blur_desc"),
+                _manager.Config.EnableBackdropBlur,
+                delegate(bool val)
+                {
+                    _manager.SetBackdropBlurEnabled(val);
+                }));
+
+            // Low-overhead lightweight transition toggle
+            stack.Children.Add(BuildSwitchRow(
+                L.T("settings.low_overhead"),
+                L.T("settings.low_overhead_desc"),
+                _manager.Config.LowOverheadMode,
+                delegate(bool val)
+                {
+                    _manager.SetLowOverheadMode(val);
+                }));
 
             // Switch rows
             stack.Children.Add(BuildSwitchRow(
-                "展开应用侧栏",
+                L.T("sidebar.expand"),
                 "显示应用名称、运行状态与底部文字标签",
                 _manager.Config.RailExpanded,
                 delegate(bool val)
@@ -300,8 +350,8 @@ namespace WindowDockHub
                 }));
 
             stack.Children.Add(BuildSwitchRow(
-                "开机自动启动",
-                "登录 Windows 时在后台启动 引力核",
+                L.T("settings.autostart"),
+                L.T("app.full_name"),
                 _manager.Config.StartWithWindows,
                 delegate(bool val)
                 {
@@ -311,8 +361,18 @@ namespace WindowDockHub
                 }));
 
             stack.Children.Add(BuildSwitchRow(
-                "启动时自动接入预设应用",
-                "打开软件时自动拉起并整合已启用的应用",
+                L.T("settings.start_minimized"),
+                L.T("tray.show_main"),
+                _manager.Config.StartMinimizedToTray,
+                delegate(bool val)
+                {
+                    _manager.Config.StartMinimizedToTray = val;
+                    _manager.SaveConfigChanges();
+                }));
+
+            stack.Children.Add(BuildSwitchRow(
+                L.T("settings.auto_attach"),
+                "",
                 _manager.Config.AutoAttachOnStartup,
                 delegate(bool val)
                 {
@@ -321,19 +381,56 @@ namespace WindowDockHub
                 }));
 
             stack.Children.Add(BuildSwitchRow(
-                "整合托盘图标",
-                "隐藏已整合软件的托盘图标，仅保留本助手入口",
+                L.T("settings.consolidate_tray"),
+                "",
                 _manager.Config.ConsolidateTrayIcons,
                 delegate(bool val)
                 {
                     _manager.SetConsolidateTrayIcons(val);
                 }));
 
+            // Do Not Disturb (Item 17)
+            stack.Children.Add(BuildSwitchRow(
+                L.T("settings.dnd"),
+                L.T("settings.dnd_desc"),
+                _manager.Config.DoNotDisturb,
+                delegate(bool val)
+                {
+                    _manager.SetDoNotDisturb(val);
+                }));
+
+            // Radial Menu (Item 6)
+            stack.Children.Add(BuildSwitchRow(
+                L.T("settings.radial_enable"),
+                L.T("hk.radial_note"),
+                _manager.Config.RadialMenuEnabled,
+                delegate(bool val)
+                {
+                    _manager.Config.RadialMenuEnabled = val;
+                    _manager.SaveConfigChanges();
+                }));
+
+            stack.Children.Add(BuildSwitchRow(
+                L.T("settings.radial_global"),
+                L.T("settings.radial_global_desc"),
+                _manager.Config.RadialMenuGlobalTrigger,
+                delegate(bool val)
+                {
+                    _manager.Config.RadialMenuGlobalTrigger = val;
+                    _manager.SaveConfigChanges();
+                }));
+
+            // Hibernation / Memory Protection card (Item 16)
+            stack.Children.Add(BuildHibernationSection());
+
+            // GitHub Updates card (Item 4)
+            stack.Children.Add(BuildUpdateSection());
+
             // Link row
             WrapPanel links = new WrapPanel();
-            links.Margin = new Thickness(-10, 14, 0, 8);
+            links.Margin = new Thickness(-10, 12, 0, 8);
 
-            Button manageBtn = UiFactory.LinkPillButton("窗口管理", Palette);
+            Button manageBtn = UiFactory.LinkPillButton(L.T("settings.manage_apps"), Palette);
             manageBtn.Click += delegate(object s, RoutedEventArgs e)
             {
                 Close();
@@ -341,7 +438,7 @@ namespace WindowDockHub
             };
             links.Children.Add(manageBtn);
 
-            Button hkBtn = UiFactory.LinkPillButton("快捷键", Palette);
+            Button hkBtn = UiFactory.LinkPillButton(L.T("settings.manage_shortcuts"), Palette);
             hkBtn.Click += delegate(object s, RoutedEventArgs e)
             {
                 Close();
@@ -355,7 +452,7 @@ namespace WindowDockHub
                 try
                 {
                     ConfigStore.CreateDesktopShortcut(Process.GetCurrentProcess().MainModule.FileName);
-                    scBtn.Content = "已创建 ✓";
+                    scBtn.Content = "✓";
                 }
                 catch { }
             };
@@ -363,12 +460,29 @@ namespace WindowDockHub
 
             stack.Children.Add(links);
 
-            TextBlock footNote = new TextBlock();
-            footNote.Text = "配置保存于 %APPDATA%\\WindowDockHub\\config.json。";
-            footNote.FontSize = 11.5;
-            footNote.Foreground = Palette.Minor;
-            footNote.Margin = new Thickness(0, 4, 0, 0);
-            stack.Children.Add(footNote);
+            // About footer (Item 20: ClariS & v1.1.0)
+            Border aboutCard = new Border();
+            aboutCard.Background = Palette.Muted;
+            aboutCard.BorderBrush = Palette.Divider;
+            aboutCard.BorderThickness = new Thickness(1);
+            aboutCard.CornerRadius = new CornerRadius(12);
+            aboutCard.Padding = new Thickness(12, 10, 12, 10);
+            aboutCard.Margin = new Thickness(0, 6, 0, 4);
+            StackPanel abSp = new StackPanel();
+            TextBlock abLine = new TextBlock();
+            abLine.Text = L.F("settings.about_line", ConfigStore.AppVersion, ConfigStore.DeveloperName);
+            abLine.FontSize = 12.5;
+            abLine.FontWeight = FontWeights.SemiBold;
+            abLine.Foreground = Palette.Ink;
+            abSp.Children.Add(abLine);
+            TextBlock abCopy = new TextBlock();
+            abCopy.Text = L.T("settings.about_copy");
+            abCopy.FontSize = 11.2;
+            abCopy.Foreground = Palette.Minor;
+            abCopy.Margin = new Thickness(0, 2, 0, 0);
+            abSp.Children.Add(abCopy);
+            aboutCard.Child = abSp;
+            stack.Children.Add(aboutCard);
 
             Grid.SetRow(sv, 0);
             sv.Content = stack;
@@ -378,7 +492,7 @@ namespace WindowDockHub
             DockPanel footer = new DockPanel();
             footer.Margin = new Thickness(0, 12, 0, 0);
 
-            Button exitBtn = UiFactory.PillButton("退出应用", Palette, false, true);
+            Button exitBtn = UiFactory.PillButton(L.T("settings.exit_btn"), Palette, false, true);
             exitBtn.Padding = new Thickness(12, 8, 12, 8);
             exitBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -388,7 +502,7 @@ namespace WindowDockHub
             DockPanel.SetDock(exitBtn, Dock.Left);
             footer.Children.Add(exitBtn);
 
-            Button doneBtn = UiFactory.PillButton("完成", Palette, true, false);
+            Button doneBtn = UiFactory.PillButton(L.T("common.ok"), Palette, true, false);
             doneBtn.Width = 84;
             doneBtn.HorizontalAlignment = HorizontalAlignment.Right;
             doneBtn.Click += delegate(object s, RoutedEventArgs e) { Close(); };
@@ -401,7 +515,46 @@ namespace WindowDockHub
             BodyPresenter.Content = body;
         }
 
-        private Border BuildGeminiWidescreenSection()
+        private Border BuildSegmentRow(string title, string[] values, string[] labels, string current, Action<string> onPick)
+        {
+            Border wrap = new Border();
+            wrap.Margin = new Thickness(0, 0, 0, 10);
+            DockPanel dp = new DockPanel();
+            dp.LastChildFill = true;
+
+            StackPanel btnWrap = new StackPanel();
+            btnWrap.Orientation = Orientation.Horizontal;
+            for (int i = 0; i < values.Length; i++)
+            {
+                bool active = string.Equals(values[i], current, StringComparison.OrdinalIgnoreCase);
+                Button b = UiFactory.PillButton(labels[i], Palette, active, false);
+                b.Height = 28;
+                b.Padding = new Thickness(10, 0, 10, 0);
+                b.FontSize = 11.5;
+                b.Margin = new Thickness(i == 0 ? 0 : 6, 0, 0, 0);
+                string capVal = values[i];
+                b.Click += delegate(object s, RoutedEventArgs e)
+                {
+                    if (onPick != null) onPick(capVal);
+                };
+                btnWrap.Children.Add(b);
+            }
+            DockPanel.SetDock(btnWrap, Dock.Right);
+            dp.Children.Add(btnWrap);
+
+            TextBlock lbl = new TextBlock();
+            lbl.Text = title;
+            lbl.FontSize = 13.5;
+            lbl.FontWeight = FontWeights.SemiBold;
+            lbl.Foreground = Palette.Ink;
+            lbl.VerticalAlignment = VerticalAlignment.Center;
+            dp.Children.Add(lbl);
+
+            wrap.Child = dp;
+            return wrap;
+        }
+
+        private Border BuildHibernationSection()
         {
             Border card = new Border();
             card.Background = Palette.Muted;
@@ -409,184 +562,138 @@ namespace WindowDockHub
             card.BorderThickness = new Thickness(1);
             card.CornerRadius = new CornerRadius(14);
             card.Padding = new Thickness(14, 12, 14, 12);
-            card.Margin = new Thickness(0, 2, 0, 12);
+            card.Margin = new Thickness(0, 6, 0, 10);
 
             StackPanel sp = new StackPanel();
-
-            TextBlock secTitle = new TextBlock();
-            secTitle.Text = "Gemini 宽屏聊天";
-            secTitle.FontSize = 13.5;
-            secTitle.FontWeight = FontWeights.SemiBold;
-            secTitle.Foreground = Palette.Accent;
-            secTitle.Margin = new Thickness(0, 0, 0, 8);
-            sp.Children.Add(secTitle);
-
-            bool wsEnabled = _manager.Config.GeminiWidescreenEnabled;
-            int wsPct = ConfigStore.ClampWidthPercent(_manager.Config.GeminiWidescreenWidthPercent);
-            int wsMax = ConfigStore.NormalizeMaxWidthPx(_manager.Config.GeminiWidescreenMaxWidthPx);
-
-            // Controls container (disabled visually when toggle is off)
-            StackPanel detailPanel = new StackPanel();
-            detailPanel.Margin = new Thickness(0, 10, 0, 0);
-            detailPanel.IsEnabled = wsEnabled;
-            detailPanel.Opacity = wsEnabled ? 1.0 : 0.45;
-
-            TextBlock previewLbl = new TextBlock();
-            previewLbl.FontSize = 11.5;
-            previewLbl.Foreground = Palette.Minor;
-            previewLbl.Margin = new Thickness(0, 8, 0, 0);
-
-            TextBlock pctValueLbl = new TextBlock();
-            pctValueLbl.Text = wsPct + "%";
-            pctValueLbl.FontSize = 12.5;
-            pctValueLbl.FontWeight = FontWeights.SemiBold;
-            pctValueLbl.Foreground = Palette.Ink;
-            pctValueLbl.VerticalAlignment = VerticalAlignment.Center;
-
-            Slider pctSlider = new Slider();
-            pctSlider.Minimum = 75;
-            pctSlider.Maximum = 98;
-            pctSlider.TickFrequency = 1;
-            pctSlider.IsSnapToTickEnabled = true;
-            pctSlider.Value = wsPct;
-            pctSlider.VerticalAlignment = VerticalAlignment.Center;
-            pctSlider.Margin = new Thickness(0, 6, 0, 10);
-
-            int[] maxOptions = new int[] { 960, 1200, 1440, 0 };
-            string[] maxLabels = new string[] { "960px", "1200px", "1440px", "无上限" };
-            Button[] maxButtons = new Button[maxOptions.Length];
-
-            Action updatePreviewAndButtons = delegate()
-            {
-                bool on = _manager.Config.GeminiWidescreenEnabled;
-                int p = ConfigStore.ClampWidthPercent(_manager.Config.GeminiWidescreenWidthPercent);
-                int m = ConfigStore.NormalizeMaxWidthPx(_manager.Config.GeminiWidescreenMaxWidthPx);
-                detailPanel.IsEnabled = on;
-                detailPanel.Opacity = on ? 1.0 : 0.45;
-                pctValueLbl.Text = p + "%";
-                if (on)
-                    previewLbl.Text = "当前规则：" + ConfigStore.FormatWidescreenCssWidth(p, m);
-                else
-                    previewLbl.Text = "当前已恢复 Gemini 默认宽度";
-
-                for (int i = 0; i < maxOptions.Length; i++)
+            sp.Children.Add(BuildSwitchRow(
+                L.T("settings.hibernate_enable"),
+                L.T("settings.hibernate_desc"),
+                _manager.Config.EnableAppHibernation,
+                delegate(bool val)
                 {
-                    bool selected = (maxOptions[i] == m);
-                    Button b = maxButtons[i];
-                    if (b == null) continue;
-                    b.Background = selected ? Palette.Accent : Palette.Paper;
-                    b.Foreground = selected ? Palette.OnAccent : Palette.Ink;
-                    b.BorderBrush = selected ? Palette.Accent : Palette.Divider;
-                    b.Template = UiFactory.PillButtonTemplate(12, selected ? Palette.Accent : Palette.Hover);
+                    _manager.Config.EnableAppHibernation = val;
+                    _manager.SaveConfigChanges();
+                    if (!val && _manager.Hibernation != null) _manager.Hibernation.WakeAll();
+                }));
+
+            DockPanel timeoutRow = new DockPanel();
+            TextBlock tVal = new TextBlock();
+            tVal.Text = _manager.Config.HibernationTimeoutMinutes + " min";
+            tVal.FontSize = 12;
+            tVal.Foreground = Palette.Minor;
+            DockPanel.SetDock(tVal, Dock.Right);
+            timeoutRow.Children.Add(tVal);
+            TextBlock tLbl = new TextBlock();
+            tLbl.Text = L.T("settings.hibernate_timeout");
+            tLbl.FontSize = 12;
+            tLbl.Foreground = Palette.Minor;
+            timeoutRow.Children.Add(tLbl);
+            sp.Children.Add(timeoutRow);
+
+            Slider sl = new Slider();
+            sl.Minimum = 5;
+            sl.Maximum = 120;
+            sl.TickFrequency = 5;
+            sl.IsSnapToTickEnabled = true;
+            sl.Value = _manager.Config.HibernationTimeoutMinutes;
+            sl.Margin = new Thickness(0, 4, 0, 0);
+            sl.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
+            {
+                int m = (int)Math.Round(e.NewValue);
+                if (m != _manager.Config.HibernationTimeoutMinutes)
+                {
+                    _manager.Config.HibernationTimeoutMinutes = m;
+                    tVal.Text = m + " min";
+                    _manager.SaveConfigChanges();
                 }
             };
-
-            // Toggle row
-            DockPanel toggleRow = new DockPanel();
-            ChatSwitch wsSwitch = new ChatSwitch(wsEnabled, Palette);
-            wsSwitch.VerticalAlignment = VerticalAlignment.Center;
-            Action<bool> applyToggle = delegate(bool val)
-            {
-                _manager.SetGeminiWidescreen(
-                    val,
-                    _manager.Config.GeminiWidescreenWidthPercent,
-                    _manager.Config.GeminiWidescreenMaxWidthPx);
-                updatePreviewAndButtons();
-            };
-            wsSwitch.Toggled += applyToggle;
-            DockPanel.SetDock(wsSwitch, Dock.Right);
-            toggleRow.Children.Add(wsSwitch);
-
-            StackPanel toggleText = new StackPanel();
-            toggleText.Margin = new Thickness(0, 0, 12, 0);
-            TextBlock tTitle = new TextBlock();
-            tTitle.Text = "宽屏聊天模式";
-            tTitle.FontSize = 13.5;
-            tTitle.FontWeight = FontWeights.SemiBold;
-            tTitle.Foreground = Palette.Ink;
-            toggleText.Children.Add(tTitle);
-
-            TextBlock tDesc = new TextBlock();
-            tDesc.Text = "放宽 Gemini 对话区与输入框宽度，随窗口自适应拉伸";
-            tDesc.FontSize = 11.5;
-            tDesc.Foreground = Palette.Minor;
-            tDesc.Margin = new Thickness(0, 2, 0, 0);
-            toggleText.Children.Add(tDesc);
-            toggleRow.Children.Add(toggleText);
-            toggleRow.Cursor = Cursors.Hand;
-            toggleRow.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
-            {
-                if (wsSwitch.IsMouseOver) return;
-                wsSwitch.IsOn = !wsSwitch.IsOn;
-                applyToggle(wsSwitch.IsOn);
-            };
-            sp.Children.Add(toggleRow);
-
-            // Slider header
-            DockPanel sliderHead = new DockPanel();
-            DockPanel.SetDock(pctValueLbl, Dock.Right);
-            sliderHead.Children.Add(pctValueLbl);
-            TextBlock sliderTitle = new TextBlock();
-            sliderTitle.Text = "宽度占比（75%–98%）";
-            sliderTitle.FontSize = 12;
-            sliderTitle.Foreground = Palette.Minor;
-            sliderHead.Children.Add(sliderTitle);
-            detailPanel.Children.Add(sliderHead);
-
-            pctSlider.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
-            {
-                int newPct = (int)Math.Round(e.NewValue);
-                if (newPct == _manager.Config.GeminiWidescreenWidthPercent) return;
-                _manager.SetGeminiWidescreen(
-                    _manager.Config.GeminiWidescreenEnabled,
-                    newPct,
-                    _manager.Config.GeminiWidescreenMaxWidthPx);
-                updatePreviewAndButtons();
-            };
-            detailPanel.Children.Add(pctSlider);
-
-            // Max width presets
-            TextBlock maxTitle = new TextBlock();
-            maxTitle.Text = "最大宽度上限";
-            maxTitle.FontSize = 12;
-            maxTitle.Foreground = Palette.Minor;
-            maxTitle.Margin = new Thickness(0, 0, 0, 6);
-            detailPanel.Children.Add(maxTitle);
-
-            Grid maxGrid = new Grid();
-            for (int i = 0; i < maxOptions.Length; i++)
-            {
-                if (i > 0) maxGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-                maxGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-                Button btn = new Button();
-                btn.Content = maxLabels[i];
-                btn.Height = 28;
-                btn.FontSize = 12;
-                btn.FontWeight = FontWeights.SemiBold;
-                btn.Cursor = Cursors.Hand;
-                btn.BorderThickness = new Thickness(1);
-                int capVal = maxOptions[i];
-                btn.Click += delegate(object s, RoutedEventArgs e)
-                {
-                    _manager.SetGeminiWidescreen(
-                        _manager.Config.GeminiWidescreenEnabled,
-                        _manager.Config.GeminiWidescreenWidthPercent,
-                        capVal);
-                    updatePreviewAndButtons();
-                };
-                maxButtons[i] = btn;
-                Grid.SetColumn(btn, i * 2);
-                maxGrid.Children.Add(btn);
-            }
-            detailPanel.Children.Add(maxGrid);
-            detailPanel.Children.Add(previewLbl);
-
-            sp.Children.Add(detailPanel);
+            sp.Children.Add(sl);
             card.Child = sp;
-
-            updatePreviewAndButtons();
             return card;
+        }
+
+        private Border BuildUpdateSection()
+        {
+            Border card = new Border();
+            card.Background = Palette.Muted;
+            card.BorderBrush = Palette.Divider;
+            card.BorderThickness = new Thickness(1);
+            card.CornerRadius = new CornerRadius(14);
+            card.Padding = new Thickness(14, 12, 14, 12);
+            card.Margin = new Thickness(0, 0, 0, 10);
+
+            StackPanel sp = new StackPanel();
+            TextBlock hdr = new TextBlock();
+            hdr.Text = L.T("settings.sec_update") + "  ·  v" + ConfigStore.AppVersion;
+            hdr.FontSize = 13.5;
+            hdr.FontWeight = FontWeights.SemiBold;
+            hdr.Foreground = Palette.Accent;
+            hdr.Margin = new Thickness(0, 0, 0, 8);
+            sp.Children.Add(hdr);
+
+            sp.Children.Add(BuildSwitchRow(
+                L.T("settings.auto_check_update"),
+                "",
+                _manager.Config.AutoCheckUpdates,
+                delegate(bool val)
+                {
+                    _manager.Config.AutoCheckUpdates = val;
+                    _manager.SaveConfigChanges();
+                }));
+
+            sp.Children.Add(BuildSwitchRow(
+                L.T("settings.auto_download_update"),
+                "",
+                _manager.Config.AutoDownloadUpdates,
+                delegate(bool val)
+                {
+                    _manager.Config.AutoDownloadUpdates = val;
+                    _manager.SaveConfigChanges();
+                }));
+
+            TextBlock repoLbl = new TextBlock();
+            repoLbl.Text = L.T("settings.update_repo");
+            repoLbl.FontSize = 11.5;
+            repoLbl.Foreground = Palette.Minor;
+            repoLbl.Margin = new Thickness(0, 2, 0, 4);
+            sp.Children.Add(repoLbl);
+
+            DockPanel repoRow = new DockPanel();
+            Button chkBtn = UiFactory.PillButton(L.T("settings.check_update_now"), Palette, true, false);
+            chkBtn.Height = 30;
+            chkBtn.Margin = new Thickness(8, 0, 0, 0);
+            chkBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                Close();
+                if (_onOpenUpdates != null) _onOpenUpdates();
+            };
+            DockPanel.SetDock(chkBtn, Dock.Right);
+            repoRow.Children.Add(chkBtn);
+
+            TextBox repoBox = new TextBox();
+            repoBox.Text = _manager.Config.UpdateRepo ?? ConfigStore.DefaultUpdateRepo;
+            repoBox.Height = 30;
+            repoBox.VerticalContentAlignment = VerticalAlignment.Center;
+            repoBox.Padding = new Thickness(8, 0, 8, 0);
+            repoBox.Background = Palette.Paper;
+            repoBox.Foreground = Palette.Ink;
+            repoBox.BorderBrush = Palette.Divider;
+            repoBox.TextChanged += delegate(object s, TextChangedEventArgs e)
+            {
+                _manager.Config.UpdateRepo = (repoBox.Text ?? string.Empty).Trim();
+                _manager.SaveConfigChanges();
+            };
+            repoRow.Children.Add(repoBox);
+            sp.Children.Add(repoRow);
+
+            card.Child = sp;
+            return card;
+        }
+
+        private Border BuildGeminiWidescreenSection()
+        {
+            // v1.1.0: Gemini widescreen patch disabled & hidden
+            return new Border();
         }
 
         private Border BuildThemeCard(string mode, string label, bool active)
@@ -850,9 +957,7 @@ namespace WindowDockHub
                 string statusStr;
                 if (st.Config.IsWebView)
                 {
-                    statusStr = "内置网页容器 · " + (st.Config.ShouldApplyGeminiWidescreen()
-                        ? (_manager.Config.GeminiWidescreenEnabled ? "宽屏已开启" : "默认宽度")
-                        : (st.Config.WebUrl ?? string.Empty));
+                    statusStr = L.T("status.webview") + " · " + (st.Config.WebUrl ?? string.Empty);
                     sub.Text = statusStr;
                 }
                 else
@@ -1117,50 +1222,57 @@ namespace WindowDockHub
             addLocalBtn.Click += AddLocalProgram;
             _localPane.Children.Add(addLocalBtn);
 
-            // Pane 3: Built-in WebView2 app
+            // Pane 3: Built-in WebView2 app (v1.1.0: AI quick templates, widescreen patch removed)
             _webPane = new StackPanel();
             _webPane.Visibility = Visibility.Collapsed;
 
-            _webPane.Children.Add(CreateFieldLabel("显示名称"));
+            TextBlock tplLbl = CreateFieldLabel(L.T("add.templates"));
+            _webPane.Children.Add(tplLbl);
+            WrapPanel tplPanel = new WrapPanel();
+            tplPanel.Margin = new Thickness(0, 6, 0, 12);
+            string[] tNames = new string[] { "Gemini", "ChatGPT", "Claude", "DeepSeek", "Kimi" };
+            string[] tUrls = new string[] { "https://gemini.google.com", "https://chatgpt.com", "https://claude.ai", "https://chat.deepseek.com", "https://kimi.moonshot.cn" };
+            for (int ti = 0; ti < tNames.Length; ti++)
+            {
+                Button tb = UiFactory.PillButton(tNames[ti], Palette, false, false);
+                tb.Height = 26;
+                tb.FontSize = 11.5;
+                tb.Padding = new Thickness(10, 0, 10, 0);
+                tb.Margin = new Thickness(0, 0, 6, 6);
+                string capN = tNames[ti];
+                string capU = tUrls[ti];
+                tb.Click += delegate(object s, RoutedEventArgs e)
+                {
+                    _webNameBox.Text = capN;
+                    _webUrlBox.Text = capU;
+                };
+                tplPanel.Children.Add(tb);
+            }
+            _webPane.Children.Add(tplPanel);
+
+            _webPane.Children.Add(CreateFieldLabel(L.T("add.name")));
             _webNameBox = CreateInputBox();
             _webNameBox.Margin = new Thickness(0, 6, 0, 12);
             _webPane.Children.Add(_webNameBox);
 
-            _webPane.Children.Add(CreateFieldLabel("网页地址（如 https://gemini.google.com）"));
+            _webPane.Children.Add(CreateFieldLabel(L.T("add.url")));
             _webUrlBox = CreateInputBox();
             _webUrlBox.Text = "https://";
             _webUrlBox.Margin = new Thickness(0, 6, 0, 14);
             _webPane.Children.Add(_webUrlBox);
 
-            DockPanel wsRow = new DockPanel();
-            wsRow.Margin = new Thickness(0, 0, 0, 18);
             _webWidescreenSwitch = new ChatSwitch(false, Palette);
-            DockPanel.SetDock(_webWidescreenSwitch, Dock.Right);
-            wsRow.Children.Add(_webWidescreenSwitch);
-            TextBlock wsLbl = new TextBlock();
-            wsLbl.Text = "启用 Gemini 宽屏样式补丁";
-            wsLbl.FontSize = 13;
-            wsLbl.Foreground = Palette.Ink;
-            wsLbl.VerticalAlignment = VerticalAlignment.Center;
-            wsRow.Children.Add(wsLbl);
-            _webPane.Children.Add(wsRow);
-
-            _webUrlBox.TextChanged += delegate(object s, TextChangedEventArgs e)
-            {
-                string u = (_webUrlBox.Text ?? string.Empty);
-                if (u.IndexOf("gemini.google.com", StringComparison.OrdinalIgnoreCase) >= 0)
-                    _webWidescreenSwitch.IsOn = true;
-            };
+            _webWidescreenSwitch.Visibility = Visibility.Collapsed;
 
             TextBlock webTip = new TextBlock();
-            webTip.Text = "内置 WebView2 容器会持久化登录态与偏好设置；若需使用本地 Gemini.exe 原生窗口，请切换到「选择本地程序」。";
+            webTip.Text = L.T("status.webview");
             webTip.FontSize = 11.5;
             webTip.Foreground = Palette.Minor;
             webTip.TextWrapping = TextWrapping.Wrap;
             webTip.Margin = new Thickness(0, 0, 0, 16);
             _webPane.Children.Add(webTip);
 
-            Button addWebBtn = UiFactory.PillButton("添加到侧栏", Palette, true, false);
+            Button addWebBtn = UiFactory.PillButton(L.T("common.add"), Palette, true, false);
             addWebBtn.HorizontalAlignment = HorizontalAlignment.Right;
             addWebBtn.Click += AddWebApp;
             _webPane.Children.Add(addWebBtn);
@@ -1383,7 +1495,8 @@ namespace WindowDockHub
             item.Name = name;
             item.Kind = "webview";
             item.WebUrl = url;
-            item.EnableWidescreenPatch = _webWidescreenSwitch.IsOn;
+            item.EnableWidescreenPatch = false;
+            item.StatusRuleId = "auto";
             item.AutoLaunch = true;
             item.Enabled = true;
             item.AccentHex = "#8E75FF";

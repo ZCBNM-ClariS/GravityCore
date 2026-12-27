@@ -96,21 +96,38 @@ $fwDir = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 
 $sources = @(
     (Join-Path $root 'src\AssemblyInfo.cs'),
+    (Join-Path $root 'src\Localization.cs'),
     (Join-Path $root 'src\NativeMethods.cs'),
     (Join-Path $root 'src\Models.cs'),
+    (Join-Path $root 'src\AiStatusProviders.cs'),
+    (Join-Path $root 'src\AudioMuteHelper.cs'),
     (Join-Path $root 'src\Theme.cs'),
     (Join-Path $root 'src\AppAvatarBadge.cs'),
     (Join-Path $root 'src\AppStatusMonitor.cs'),
+    (Join-Path $root 'src\BrowserMonitorService.cs'),
+    (Join-Path $root 'src\LinkRedirectRouter.cs'),
+    (Join-Path $root 'src\TrayToastWindow.cs'),
+    (Join-Path $root 'src\HibernationManager.cs'),
+    (Join-Path $root 'src\UpdateService.cs'),
+    (Join-Path $root 'src\HotkeyManager.cs'),
+    (Join-Path $root 'src\RadialMenuWindow.cs'),
+    (Join-Path $root 'src\SlideTransitionOverlay.cs'),
+    (Join-Path $root 'src\RestartOverlayWindow.cs'),
+    (Join-Path $root 'src\EmptySplitPlaceholder.cs'),
     (Join-Path $root 'src\EmbeddedPane.cs'),
     (Join-Path $root 'src\WebViewPane.cs'),
     (Join-Path $root 'src\WindowDockManager.cs'),
     (Join-Path $root 'src\Dialogs.cs'),
+    (Join-Path $root 'src\HotkeySettingsDialog.cs'),
+    (Join-Path $root 'src\UpdateDialog.cs'),
+    (Join-Path $root 'src\SplitPickerDialog.cs'),
     (Join-Path $root 'src\SidebarWindow.cs'),
     (Join-Path $root 'src\Program.cs')
 )
 
 $cscArgs = @(
     '/nologo',
+    '/codepage:65001',
     '/target:winexe',
     '/optimize+',
     '/platform:x64',
@@ -147,7 +164,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) - 多应用聚合工作台（内置 Gemini 宽屏容器）'
+    $sc.Description = '引力核 (GravityCore) v1.1.5 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

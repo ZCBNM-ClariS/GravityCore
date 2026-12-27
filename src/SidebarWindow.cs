@@ -1,4 +1,5 @@
-﻿using System;
+﻿// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -16,15 +17,34 @@ namespace WindowDockHub
 {
     public class SidebarWindow : Window
     {
-        private const int HOTKEY_BASE_ID = 9000;
-        private const int HOTKEY_QUICK_TOGGLE = 9100;
-        private const int HOTKEY_SPLIT_SCREEN = 9101;
         private const double CIRCLE_SIZE = 42.0;
 
         private readonly WindowDockManager _manager;
         private readonly uint _wakeMessageId;
         private readonly uint _exitMessageId;
+        private readonly bool _startMinimized;
         private UiPalette _palette;
+
+        // v1.1.0 controllers
+        private readonly HotkeyManager _hotkeys = new HotkeyManager();
+        private RadialMenuWindow _radialMenu;
+        private SlideTransitionOverlay _slideOverlay;
+        private SlideTransitionOverlay _activeSingleOverlay;
+        private bool _altCycleActive;
+        private readonly Dictionary<string, System.Windows.Media.Imaging.BitmapSource> _cycleFrameCache = new Dictionary<string, System.Windows.Media.Imaging.BitmapSource>(StringComparer.OrdinalIgnoreCase);
+
+        // v1.1.0 split UI overlays
+        private EmptySplitPlaceholder _emptyLeftHolder;
+        private EmptySplitPlaceholder _emptyRightHolder;
+        private Border _splitDivider;
+        private bool _draggingSplitDivider;
+        private Border _snapPreviewOverlay;
+        private bool _dragIsSnapOut;
+        private bool _dragSnapLeft;
+        private DispatcherTimer _dragHoverSwitchTimer;
+        private string _dragHoverTargetAppId;
+        private ColumnDefinition _contentCol;
+        private bool _silentStartupDone;
 
         private Grid _hostGrid;
         private ColumnDefinition _sidebarCol;
@@ -39,15 +59,28 @@ namespace WindowDockHub
             public string AppId;
             public Border Row;
             public AppAvatarBadge Badge;
+            public Grid SplitOverlay;
+            public TextBlock NameTb;
             public TextBlock StatusTb;
             public int Index;
         }
+
+        private DispatcherTimer _splitHoverShowTimer;
+        private DispatcherTimer _splitHoverHideTimer;
+        private string _splitHoverCandidateAppId;
+        private string _splitHoverVisibleAppId;
+        private int _splitHoverAnimToken;
 
         private readonly Dictionary<string, AppRowVisualRefs> _appRowRefs = new Dictionary<string, AppRowVisualRefs>(StringComparer.OrdinalIgnoreCase);
 
         private StackPanel _appIconsPanel;
         private Canvas _dragOverlayCanvas;
         private Border _dragInsertLine;
+        private Border _activeSlidePill;
+        private double _lastActivePillY = -1.0;
+        private Ellipse _activeSlideRing;
+        private double _lastActiveRingY = -1.0;
+        private string _lastRowsSignature;
         private string _dragAppId;
         private int _dragStartIndex = -1;
         private int _dragTargetIndex = -1;
@@ -95,9 +128,15 @@ namespace WindowDockHub
         private DispatcherTimer _glassRefreshTimer;
 
         public SidebarWindow(uint wakeMessageId, uint exitMessageId)
+            : this(wakeMessageId, exitMessageId, false)
+        {
+        }
+
+        public SidebarWindow(uint wakeMessageId, uint exitMessageId, bool startMinimized)
         {
             _wakeMessageId = wakeMessageId;
             _exitMessageId = exitMessageId;
+            _startMinimized = startMinimized;
             _manager = new WindowDockManager(Dispatcher);
             _palette = UiPalette.ForDark(_manager.IsDarkTheme);
 
@@ -106,7 +145,52 @@ namespace WindowDockHub
             _manager.ThemeChanged += OnThemeChanged;
             _manager.ImmersiveChanged += OnImmersiveChanged;
             _manager.ClientDragChanged += OnClientDragChanged;
+            _manager.BrowserNotification += OnBrowserNotification;
+            _manager.LayoutConfigChanged += OnLayoutConfigChanged;
+            _manager.BackdropSettingChanged += OnBackdropSettingChanged;
+            _manager.HostRestoreRequested += OnHostRestoreRequested;
+            L.LanguageChanged += OnLanguageChanged;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+
+            _dragHoverSwitchTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher);
+            _dragHoverSwitchTimer.Interval = TimeSpan.FromMilliseconds(380);
+            _dragHoverSwitchTimer.Tick += delegate(object s, EventArgs e)
+            {
+                _dragHoverSwitchTimer.Stop();
+                if (!string.IsNullOrEmpty(_dragHoverTargetAppId))
+                {
+                    SwitchWithSlide(_dragHoverTargetAppId, false);
+                }
+            };
+
+            _splitHoverShowTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher);
+            _splitHoverShowTimer.Interval = TimeSpan.FromMilliseconds(480);
+            _splitHoverShowTimer.Tick += delegate(object s, EventArgs e)
+            {
+                _splitHoverShowTimer.Stop();
+                if (_isDraggingApp || !string.IsNullOrEmpty(_dragHoverTargetAppId)) return;
+                string candId = _splitHoverCandidateAppId;
+                if (string.IsNullOrEmpty(candId)) return;
+                AppRowVisualRefs refs;
+                if (_appRowRefs.TryGetValue(candId, out refs) && refs != null && refs.Row != null && refs.Row.IsMouseOver)
+                {
+                    ShowSplitOverlayForApp(candId);
+                }
+            };
+
+            _splitHoverHideTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher);
+            _splitHoverHideTimer.Interval = TimeSpan.FromMilliseconds(180);
+            _splitHoverHideTimer.Tick += delegate(object s, EventArgs e)
+            {
+                _splitHoverHideTimer.Stop();
+                string visId = _splitHoverVisibleAppId;
+                if (string.IsNullOrEmpty(visId)) return;
+                AppRowVisualRefs refs;
+                if (!_appRowRefs.TryGetValue(visId, out refs) || refs == null || refs.Row == null || !refs.Row.IsMouseOver)
+                {
+                    HideSplitOverlayForApp(visId, true);
+                }
+            };
 
             _acrylicRestoreTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
             _acrylicRestoreTimer.Interval = TimeSpan.FromMilliseconds(150);
@@ -164,6 +248,8 @@ namespace WindowDockHub
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.CanResize;
             ShowInTaskbar = true;
+            UseLayoutRounding = true;
+            SnapsToDevicePixels = true;
 
             // Enable WPF glass frame composition properly for Win10 Acrylic
             System.Windows.Shell.WindowChrome chrome = new System.Windows.Shell.WindowChrome();
@@ -208,9 +294,12 @@ namespace WindowDockHub
         private void BuildUi()
         {
             _hostGrid = new Grid();
+            _hostGrid.UseLayoutRounding = true;
+            _hostGrid.SnapsToDevicePixels = true;
             _sidebarCol = new ColumnDefinition { Width = new GridLength(_manager.EffectiveSidebarWidthDip) };
+            _contentCol = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
             _hostGrid.ColumnDefinitions.Add(_sidebarCol);
-            _hostGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _hostGrid.ColumnDefinitions.Add(_contentCol);
 
             // Left column: full-coverage outer frosted glass + inner floating capsule
             _outerGlassBorder = new Border();
@@ -256,7 +345,7 @@ namespace WindowDockHub
             }
 
             _railTitleBlock = new TextBlock();
-            _railTitleBlock.Text = "引力核";
+            _railTitleBlock.Text = L.T("app.name");
             _railTitleBlock.FontSize = 15.5;
             _railTitleBlock.FontWeight = FontWeights.Bold;
             _railTitleBlock.Foreground = _palette.Ink;
@@ -264,7 +353,7 @@ namespace WindowDockHub
             _brandPanel.Children.Add(_railTitleBlock);
             _headerGrid.Children.Add(_brandPanel);
 
-            _foldBtn = CreateRailActionButton(null, "展开 / 折叠侧栏", 40);
+            _foldBtn = CreateRailActionButton(null, L.T("sidebar.collapse"), 40);
             _foldBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.ToggleCollapse(); };
             _headerGrid.Children.Add(_foldBtn);
 
@@ -277,11 +366,32 @@ namespace WindowDockHub
             midStack.Margin = new Thickness(0, 4, 0, 4);
 
             Grid appsHost = new Grid();
+            appsHost.ClipToBounds = false;
             _appIconsPanel = new StackPanel();
+            _appIconsPanel.ClipToBounds = false;
             appsHost.Children.Add(_appIconsPanel);
 
             _dragOverlayCanvas = new Canvas();
             _dragOverlayCanvas.IsHitTestVisible = false;
+            _activeSlidePill = new Border();
+            _activeSlidePill.Width = 3.5;
+            _activeSlidePill.Height = 26;
+            _activeSlidePill.CornerRadius = new CornerRadius(1.75);
+            _activeSlidePill.Background = _palette.Indicator;
+            _activeSlidePill.Visibility = Visibility.Collapsed;
+            Canvas.SetLeft(_activeSlidePill, 2);
+            Canvas.SetTop(_activeSlidePill, 0);
+            _dragOverlayCanvas.Children.Add(_activeSlidePill);
+            _activeSlideRing = new Ellipse();
+            _activeSlideRing.Width = CIRCLE_SIZE;
+            _activeSlideRing.Height = CIRCLE_SIZE;
+            _activeSlideRing.StrokeThickness = 2.4;
+            _activeSlideRing.Stroke = _palette.Indicator;
+            _activeSlideRing.IsHitTestVisible = false;
+            _activeSlideRing.Visibility = Visibility.Collapsed;
+            Canvas.SetLeft(_activeSlideRing, 0);
+            Canvas.SetTop(_activeSlideRing, 0);
+            _dragOverlayCanvas.Children.Add(_activeSlideRing);
             _dragInsertLine = new Border();
             _dragInsertLine.Height = 3;
             _dragInsertLine.CornerRadius = new CornerRadius(1.5);
@@ -302,26 +412,8 @@ namespace WindowDockHub
             StackPanel bottom = new StackPanel();
             bottom.Margin = new Thickness(0, 6, 0, 14);
 
-            _splitBtn = CreateRailActionButton(null, "并排显示（悬停选择左右 / 上下，Alt+S）", 40);
-            _splitBtn.Click += delegate(object s, RoutedEventArgs e)
-            {
-                CloseSplitPopover();
-                _manager.ToggleSplitScreen();
-            };
-            _splitBtn.MouseEnter += delegate(object s, MouseEventArgs e)
-            {
-                _hoverSplitBtn = true;
-                _splitPopoverHideTimer.Stop();
-                if (_splitAnimIcon != null) _splitAnimIcon.SetHovered(true);
-                ShowSplitPopover(_splitBtn);
-            };
-            _splitBtn.MouseLeave += delegate(object s, MouseEventArgs e)
-            {
-                _hoverSplitBtn = false;
-                if (_splitAnimIcon != null) _splitAnimIcon.SetHovered(false);
-                _splitPopoverHideTimer.Stop();
-                _splitPopoverHideTimer.Start();
-            };
+            _splitBtn = CreateRailActionButton(null, L.T("sidebar.dock_side_tip"), 40);
+            _splitBtn.Visibility = Visibility.Collapsed; // v1.1.0: removed legacy split button
             bottom.Children.Add(_splitBtn);
 
             _maxBtn = CreateRailActionButton(null, "全屏显示 / 还原窗口", 40);
@@ -364,6 +456,8 @@ namespace WindowDockHub
 
             // Right column: fallback vacant/loading background behind native SetParent panes
             _contentGround = new Border();
+            _contentGround.BorderThickness = new Thickness(0);
+            _contentGround.Margin = new Thickness(0);
             _contentGround.Background = _palette.IsDark ? UiPalette.Brush("#141518") : UiPalette.Brush("#F0F4FB");
             StackPanel vacantSp = new StackPanel();
             vacantSp.VerticalAlignment = VerticalAlignment.Center;
@@ -386,13 +480,70 @@ namespace WindowDockHub
             Grid.SetColumn(_contentGround, 1);
             _hostGrid.Children.Add(_contentGround);
 
-            // Overlay host canvas for built-in WebView2 containers (positioned strictly in right pane / split area)
+            // Overlay host canvas for built-in WebView2 containers, empty split placeholders, divider & snap preview
             _webViewHostCanvas = new Canvas();
             _webViewHostCanvas.Background = null;
             _webViewHostCanvas.ClipToBounds = true;
             Grid.SetColumn(_webViewHostCanvas, 0);
             Grid.SetColumnSpan(_webViewHostCanvas, 2);
             _hostGrid.Children.Add(_webViewHostCanvas);
+
+            _snapPreviewOverlay = new Border();
+            _snapPreviewOverlay.Background = new SolidColorBrush(Color.FromArgb(65, 96, 165, 250));
+            _snapPreviewOverlay.BorderBrush = new SolidColorBrush(Color.FromArgb(200, 96, 165, 250));
+            _snapPreviewOverlay.BorderThickness = new Thickness(2);
+            _snapPreviewOverlay.CornerRadius = new CornerRadius(12);
+            _snapPreviewOverlay.IsHitTestVisible = false;
+            _snapPreviewOverlay.Visibility = Visibility.Collapsed;
+            TextBlock snapLbl = new TextBlock();
+            snapLbl.FontSize = 16;
+            snapLbl.FontWeight = FontWeights.SemiBold;
+            snapLbl.Foreground = Brushes.White;
+            snapLbl.HorizontalAlignment = HorizontalAlignment.Center;
+            snapLbl.VerticalAlignment = VerticalAlignment.Center;
+            _snapPreviewOverlay.Child = snapLbl;
+            _webViewHostCanvas.Children.Add(_snapPreviewOverlay);
+
+            _emptyLeftHolder = new EmptySplitPlaceholder(true, _palette, OpenSplitPicker, delegate() { _manager.ExitSplitScreenPublic(); });
+            _emptyLeftHolder.Visibility = Visibility.Collapsed;
+            _webViewHostCanvas.Children.Add(_emptyLeftHolder);
+
+            _emptyRightHolder = new EmptySplitPlaceholder(false, _palette, OpenSplitPicker, delegate() { _manager.ExitSplitScreenPublic(); });
+            _emptyRightHolder.Visibility = Visibility.Collapsed;
+            _webViewHostCanvas.Children.Add(_emptyRightHolder);
+
+            _splitDivider = new Border();
+            _splitDivider.Width = 6;
+            _splitDivider.Background = new SolidColorBrush(Color.FromArgb(60, 148, 163, 184));
+            _splitDivider.Cursor = Cursors.SizeWE;
+            _splitDivider.Visibility = Visibility.Collapsed;
+            _splitDivider.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                _draggingSplitDivider = true;
+                _splitDivider.CaptureMouse();
+                e.Handled = true;
+            };
+            _splitDivider.MouseMove += delegate(object s, MouseEventArgs e)
+            {
+                if (!_draggingSplitDivider || e.LeftButton != MouseButtonState.Pressed) return;
+                RectPx cr = _manager.GetContentAreaClientRectPx();
+                double dpi = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
+                if (dpi <= 0.01) dpi = 1.0;
+                Point pt = e.GetPosition(_webViewHostCanvas);
+                double localX = pt.X * dpi - cr.Left;
+                double ratio = localX / Math.Max(1.0, cr.Width);
+                _manager.SetSplitRatio(ratio, false);
+                SyncSplitChromeOverlays();
+            };
+            _splitDivider.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (!_draggingSplitDivider) return;
+                _draggingSplitDivider = false;
+                if (_splitDivider.IsMouseCaptured) _splitDivider.ReleaseMouseCapture();
+                _manager.SetSplitRatio(_manager.SplitRatio, true);
+                SyncSplitChromeOverlays();
+            };
+            _webViewHostCanvas.Children.Add(_splitDivider);
 
             _manager.SetWebViewHostCallbacks(
                 delegate(FrameworkElement el)
@@ -500,8 +651,11 @@ namespace WindowDockHub
             _palette = UiPalette.ForDark(_manager.IsDarkTheme);
 
             _sidebarCol.Width = new GridLength(immersive ? 0 : _manager.EffectiveSidebarWidthDip);
+            ApplyDockSideLayout();
             _outerGlassBorder.Visibility = immersive ? Visibility.Collapsed : Visibility.Visible;
-            _outerGlassBorder.Background = _palette.OuterGlassTint;
+            _outerGlassBorder.Background = _manager.Config.EnableBackdropBlur
+                ? _palette.OuterGlassTint
+                : (_palette.IsDark ? UiPalette.Brush("#18191D") : UiPalette.Brush("#ECEFF4"));
             UpdateWindowChromeBorder();
             _capsuleBorder.Background = _palette.CapsuleBg;
             _capsuleBorder.BorderBrush = _palette.CapsuleRimBrush;
@@ -510,6 +664,9 @@ namespace WindowDockHub
             _contentGround.Background = _palette.IsDark ? UiPalette.Brush("#141518") : UiPalette.Brush("#F0F4FB");
             _vacantTitle.Foreground = _palette.Ink;
             _vacantSub.Foreground = _palette.Minor;
+            if (_emptyLeftHolder != null) _emptyLeftHolder.ApplyPaletteAndText(_palette);
+            if (_emptyRightHolder != null) _emptyRightHolder.ApplyPaletteAndText(_palette);
+            SyncSplitChromeOverlays();
 
             int embeddedCount = 0;
             for (int i = 0; i < _manager.Apps.Count; i++)
@@ -536,7 +693,8 @@ namespace WindowDockHub
             _foldBtn.Width = 40;
             _foldBtn.HorizontalContentAlignment = HorizontalAlignment.Center;
             _foldBtn.Content = VectorIcons.FoldIcon(expanded, _palette.RailIcon);
-            _foldBtn.ToolTip = expanded ? "收起应用侧栏" : "展开应用侧栏";
+            if (_railTitleBlock != null) _railTitleBlock.Text = L.T("app.name");
+            _foldBtn.ToolTip = expanded ? L.T("sidebar.collapse") : L.T("sidebar.expand");
             if (expanded)
             {
                 _foldBtn.HorizontalAlignment = HorizontalAlignment.Right;
@@ -548,7 +706,16 @@ namespace WindowDockHub
                 _foldBtn.Margin = new Thickness(0);
             }
 
-            RebuildAppRows(_appIconsPanel, expanded);
+            string rowsSig = BuildRowsSignature(expanded);
+            if (_lastRowsSignature == rowsSig && _appRowRefs.Count == _manager.Apps.Count && _appIconsPanel.Children.Count == _manager.Apps.Count)
+            {
+                RefreshAppRowsInPlace(expanded);
+            }
+            else
+            {
+                RebuildAppRows(_appIconsPanel, expanded);
+                _lastRowsSignature = rowsSig;
+            }
             RebuildAddRowContent(_addRow, expanded);
             RebuildBottomButtons(expanded);
 
@@ -662,8 +829,122 @@ namespace WindowDockHub
             return "未启动 · 点击拉起";
         }
 
+        private Button CreateCornerSplitButton(bool isLeft, string appId)
+        {
+            Brush normalBg = _palette.IsDark ? UiPalette.BrushA("#222733", 0.94) : UiPalette.BrushA("#FFFFFF", 0.96);
+            Brush hoverBg = _palette.IsDark ? UiPalette.BrushA("#333B4E", 0.98) : _palette.ActiveCardTint;
+            Brush normalBorder = _palette.AvatarDiscBorder;
+
+            FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
+            border.Name = "bd";
+            border.SetValue(Border.BackgroundProperty, normalBg);
+            border.SetValue(Border.BorderBrushProperty, normalBorder);
+            border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(9.5));
+
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            border.AppendChild(cp);
+
+            ControlTemplate tpl = new ControlTemplate(typeof(Button));
+            tpl.VisualTree = border;
+
+            Trigger hoverTrig = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hoverTrig.Setters.Add(new Setter(Border.BackgroundProperty, hoverBg, "bd"));
+            hoverTrig.Setters.Add(new Setter(Border.BorderBrushProperty, _palette.Indicator, "bd"));
+            tpl.Triggers.Add(hoverTrig);
+
+            Button btn = new Button();
+            btn.Width = 19;
+            btn.Height = 19;
+            btn.Padding = new Thickness(0);
+            btn.Background = Brushes.Transparent;
+            btn.BorderThickness = new Thickness(0);
+            btn.Template = tpl;
+            btn.Cursor = Cursors.Hand;
+            btn.ToolTip = L.T(isLeft ? "sidebar.split_left" : "sidebar.split_right");
+            btn.Content = isLeft ? VectorIcons.SplitLeftIcon(_palette.Ink, 11) : VectorIcons.SplitRightIcon(_palette.Ink, 11);
+            btn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                e.Handled = true;
+                CancelAllSplitHover(true);
+                _manager.AssignToSplitSide(appId, isLeft);
+            };
+            return btn;
+        }
+
+        private void ShowSplitOverlayForApp(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return;
+            if (!string.IsNullOrEmpty(_splitHoverVisibleAppId) && _splitHoverVisibleAppId != appId)
+            {
+                HideSplitOverlayForApp(_splitHoverVisibleAppId, false);
+            }
+
+            AppRowVisualRefs refs;
+            if (!_appRowRefs.TryGetValue(appId, out refs) || refs == null || refs.SplitOverlay == null)
+                return;
+
+            _splitHoverAnimToken++;
+            _splitHoverVisibleAppId = appId;
+            refs.SplitOverlay.Visibility = Visibility.Visible;
+            refs.SplitOverlay.IsHitTestVisible = true;
+            DoubleAnimation fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140));
+            fadeIn.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+            refs.SplitOverlay.BeginAnimation(UIElement.OpacityProperty, fadeIn);
+            if (refs.Badge != null) refs.Badge.SetBottomBadgesSuppressed(true, true);
+        }
+
+        private void HideSplitOverlayForApp(string appId, bool animate)
+        {
+            if (string.IsNullOrEmpty(appId)) return;
+            if (_splitHoverVisibleAppId == appId) _splitHoverVisibleAppId = null;
+
+            AppRowVisualRefs refs;
+            if (!_appRowRefs.TryGetValue(appId, out refs) || refs == null || refs.SplitOverlay == null)
+                return;
+
+            Grid overlay = refs.SplitOverlay;
+            overlay.IsHitTestVisible = false;
+            if (refs.Badge != null) refs.Badge.SetBottomBadgesSuppressed(false, animate);
+
+            int token = ++_splitHoverAnimToken;
+            if (animate && overlay.Visibility == Visibility.Visible)
+            {
+                DoubleAnimation fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(120));
+                fadeOut.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+                fadeOut.Completed += delegate(object s, EventArgs e)
+                {
+                    if (_splitHoverAnimToken == token || _splitHoverVisibleAppId != appId)
+                    {
+                        overlay.Visibility = Visibility.Collapsed;
+                    }
+                };
+                overlay.BeginAnimation(UIElement.OpacityProperty, fadeOut);
+            }
+            else
+            {
+                overlay.BeginAnimation(UIElement.OpacityProperty, null);
+                overlay.Opacity = 0.0;
+                overlay.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void CancelAllSplitHover(bool immediate)
+        {
+            if (_splitHoverShowTimer != null) _splitHoverShowTimer.Stop();
+            if (_splitHoverHideTimer != null) _splitHoverHideTimer.Stop();
+            _splitHoverCandidateAppId = null;
+            if (!string.IsNullOrEmpty(_splitHoverVisibleAppId))
+            {
+                HideSplitOverlayForApp(_splitHoverVisibleAppId, !immediate);
+            }
+        }
+
         private void RebuildAppRows(StackPanel panel, bool expanded)
         {
+            CancelAllSplitHover(true);
             ResetAppDragState();
             panel.Children.Clear();
             _appRowRefs.Clear();
@@ -679,10 +960,12 @@ namespace WindowDockHub
                 row.Margin = expanded ? new Thickness(6, 2, 6, 2) : new Thickness(0, 2, 0, 2);
                 row.CornerRadius = new CornerRadius(expanded ? 12 : 0);
                 row.Cursor = Cursors.Hand;
+                row.ClipToBounds = false;
                 row.Background = (expanded && isActive) ? _palette.RailHover : Brushes.Transparent;
                 row.ToolTip = FormatAppTooltip(st, i);
 
                 Grid g = new Grid();
+                g.ClipToBounds = false;
                 if (expanded)
                 {
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
@@ -690,19 +973,71 @@ namespace WindowDockHub
                 }
 
                 AppAvatarBadge badge = new AppAvatarBadge(46, CIRCLE_SIZE, 24, 10.5, 1.8, _palette.SidebarBadgeStroke);
+                badge.UseExternalSelectionRing = false;
                 badge.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
                 if (expanded) badge.Margin = new Thickness(6, 0, 0, 0);
                 badge.VerticalAlignment = VerticalAlignment.Center;
                 badge.SetContent(st.IconSource, st.Config.IsWebView, st.Config.ShouldApplyGeminiWidescreen(), st.Config.Name, _palette);
                 badge.UpdateState(st.IsRunning, st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle, isActive, _palette, _palette.SidebarBadgeStroke, false);
+                if (_manager.BrowserMonitor != null)
+                {
+                    BrowserAppMetrics bm = _manager.BrowserMonitor.GetMetrics(st.Config.Id);
+                    badge.UpdateBrowserBadges(
+                        bm.HasActiveDownload,
+                        bm.DownloadProgress,
+                        bm.UnreadCount,
+                        _manager.Config.DoNotDisturb,
+                        _palette.SidebarBadgeStroke);
+                }
 
                 ScaleTransform stf = new ScaleTransform(1.0, 1.0);
                 badge.RenderTransform = stf;
                 badge.RenderTransformOrigin = new Point(0.5, 0.5);
 
-                Grid.SetColumn(badge, 0);
-                g.Children.Add(badge);
+                Grid iconSlot = new Grid();
+                iconSlot.Width = 56;
+                iconSlot.Height = 50;
+                iconSlot.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+                iconSlot.VerticalAlignment = VerticalAlignment.Center;
+                if (expanded) iconSlot.Margin = new Thickness(2, 0, 0, 0);
+                iconSlot.ClipToBounds = false;
 
+                badge.HorizontalAlignment = HorizontalAlignment.Center;
+                badge.VerticalAlignment = VerticalAlignment.Center;
+                badge.Margin = new Thickness(0);
+                Panel.SetZIndex(badge, 1);
+                iconSlot.Children.Add(badge);
+
+                // Symmetric corner quick-split buttons aligned to bottom-left / bottom-right of icon disc
+                string capSplitId = st.Config.Id;
+                Grid splitOverlay = new Grid();
+                splitOverlay.Width = 56;
+                splitOverlay.Height = 48;
+                splitOverlay.HorizontalAlignment = HorizontalAlignment.Center;
+                splitOverlay.VerticalAlignment = VerticalAlignment.Center;
+                splitOverlay.ClipToBounds = false;
+                splitOverlay.Opacity = 0.0;
+                splitOverlay.Visibility = Visibility.Collapsed;
+                splitOverlay.IsHitTestVisible = false;
+                Panel.SetZIndex(splitOverlay, 30);
+
+                Button btnSplitL = CreateCornerSplitButton(true, capSplitId);
+                btnSplitL.HorizontalAlignment = HorizontalAlignment.Left;
+                btnSplitL.VerticalAlignment = VerticalAlignment.Bottom;
+                btnSplitL.Margin = new Thickness(0, 0, 0, -1);
+                splitOverlay.Children.Add(btnSplitL);
+
+                Button btnSplitR = CreateCornerSplitButton(false, capSplitId);
+                btnSplitR.HorizontalAlignment = HorizontalAlignment.Right;
+                btnSplitR.VerticalAlignment = VerticalAlignment.Bottom;
+                btnSplitR.Margin = new Thickness(0, 0, 0, -1);
+                splitOverlay.Children.Add(btnSplitR);
+
+                iconSlot.Children.Add(splitOverlay);
+                Grid.SetColumn(iconSlot, 0);
+                g.Children.Add(iconSlot);
+
+                TextBlock nameTb = null;
                 TextBlock statusTb = null;
                 if (expanded)
                 {
@@ -711,7 +1046,7 @@ namespace WindowDockHub
                     textSp.HorizontalAlignment = HorizontalAlignment.Left;
                     textSp.Margin = new Thickness(2, 0, 10, 0);
 
-                    TextBlock nameTb = new TextBlock();
+                    nameTb = new TextBlock();
                     nameTb.Text = st.Config.Name;
                     nameTb.FontSize = 14;
                     nameTb.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
@@ -735,6 +1070,8 @@ namespace WindowDockHub
                 visualRef.AppId = st.Config.Id;
                 visualRef.Row = row;
                 visualRef.Badge = badge;
+                visualRef.SplitOverlay = splitOverlay;
+                visualRef.NameTb = nameTb;
                 visualRef.StatusTb = statusTb;
                 visualRef.Index = i;
                 _appRowRefs[st.Config.Id] = visualRef;
@@ -746,18 +1083,41 @@ namespace WindowDockHub
                 bool capActive = isActive;
                 row.MouseEnter += delegate(object s, MouseEventArgs e)
                 {
-                    if (_isDraggingApp) return;
+                    if (_isDraggingApp || !string.IsNullOrEmpty(_dragHoverTargetAppId)) return;
                     if (expanded && !capActive) row.Background = _palette.RailHover;
                     AnimateScale(stf, 1.07, 140);
+
+                    if (_splitHoverVisibleAppId == captured.Config.Id)
+                    {
+                        _splitHoverHideTimer.Stop();
+                    }
+                    else
+                    {
+                        _splitHoverHideTimer.Stop();
+                        _splitHoverCandidateAppId = captured.Config.Id;
+                        _splitHoverShowTimer.Stop();
+                        _splitHoverShowTimer.Start();
+                    }
                 };
                 row.MouseLeave += delegate(object s, MouseEventArgs e)
                 {
+                    if (_splitHoverCandidateAppId == captured.Config.Id)
+                    {
+                        _splitHoverShowTimer.Stop();
+                        _splitHoverCandidateAppId = null;
+                    }
+                    if (_splitHoverVisibleAppId == captured.Config.Id)
+                    {
+                        _splitHoverHideTimer.Stop();
+                        _splitHoverHideTimer.Start();
+                    }
                     if (_isDraggingApp) return;
                     if (expanded && !capActive) row.Background = Brushes.Transparent;
                     AnimateScale(stf, 1.0, 140);
                 };
                 row.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
                 {
+                    CancelAllSplitHover(true);
                     AnimateScale(stf, 0.96, 80);
                     _dragAppId = captured.Config.Id;
                     _dragStartIndex = capturedIdx;
@@ -772,32 +1132,56 @@ namespace WindowDockHub
                 {
                     if (_dragAppId != captured.Config.Id || e.LeftButton != MouseButtonState.Pressed) return;
                     Point curPt = e.GetPosition(panel);
+                    Point hostPt = e.GetPosition(_hostGrid);
                     if (!_isDraggingApp)
                     {
                         if (Math.Abs(curPt.Y - _dragStartPoint.Y) >= 6.0 || Math.Abs(curPt.X - _dragStartPoint.X) >= 6.0)
                         {
                             _isDraggingApp = true;
+                            CancelAllSplitHover(true);
                             row.Opacity = 0.45;
                             AnimateScale(stf, 1.0, 80);
                         }
                     }
                     if (_isDraggingApp)
                     {
-                        int dropBefore = ComputeDropIndex(panel, curPt);
-                        UpdateDragInsertLine(panel, dropBefore, expanded);
-                        int targetIdx = dropBefore > _dragStartIndex ? dropBefore - 1 : dropBefore;
-                        if (targetIdx < 0) targetIdx = 0;
-                        if (targetIdx >= panel.Children.Count) targetIdx = panel.Children.Count - 1;
-                        _dragTargetIndex = targetIdx;
+                        double sbW = _manager.EffectiveSidebarWidthDip;
+                        bool outsideSidebar = _manager.IsSidebarOnRight
+                            ? (hostPt.X < _hostGrid.ActualWidth - sbW - 12.0)
+                            : (hostPt.X > sbW + 12.0);
+                        if (outsideSidebar && _hostGrid.ActualWidth > sbW + 80.0)
+                        {
+                            _dragIsSnapOut = true;
+                            _dragInsertLine.Visibility = Visibility.Collapsed;
+                            double contentStart = _manager.IsSidebarOnRight ? 0.0 : sbW;
+                            double contentW = Math.Max(1.0, _hostGrid.ActualWidth - sbW);
+                            _dragSnapLeft = (hostPt.X - contentStart) < (contentW / 2.0);
+                            ShowSnapPreview(contentStart, contentW, _dragSnapLeft);
+                        }
+                        else
+                        {
+                            _dragIsSnapOut = false;
+                            HideSnapPreview();
+                            int dropBefore = ComputeDropIndex(panel, curPt);
+                            UpdateDragInsertLine(panel, dropBefore, expanded);
+                            int targetIdx = dropBefore > _dragStartIndex ? dropBefore - 1 : dropBefore;
+                            if (targetIdx < 0) targetIdx = 0;
+                            if (targetIdx >= panel.Children.Count) targetIdx = panel.Children.Count - 1;
+                            _dragTargetIndex = targetIdx;
+                        }
                     }
                 };
                 row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
                     bool wasOurDrag = (_dragAppId == captured.Config.Id);
                     bool didDragMove = _isDraggingApp;
+                    bool wasSnapOut = _dragIsSnapOut;
+                    bool snapLeft = _dragSnapLeft;
                     int fromIdx = _dragStartIndex;
                     int toIdx = _dragTargetIndex;
                     string dragId = _dragAppId;
+                    _dragIsSnapOut = false;
+                    HideSnapPreview();
                     if (row.IsMouseCaptured) row.ReleaseMouseCapture();
                     ResetAppDragState();
 
@@ -806,7 +1190,11 @@ namespace WindowDockHub
 
                     if (didDragMove)
                     {
-                        if (toIdx != fromIdx && !string.IsNullOrEmpty(dragId))
+                        if (wasSnapOut && !string.IsNullOrEmpty(dragId))
+                        {
+                            _manager.AssignToSplitSide(dragId, snapLeft);
+                        }
+                        else if (toIdx != fromIdx && !string.IsNullOrEmpty(dragId))
                         {
                             _manager.MoveApp(dragId, toIdx);
                         }
@@ -814,8 +1202,30 @@ namespace WindowDockHub
                     else
                     {
                         AnimateScale(stf, 1.07, 100);
-                        _manager.SwitchToApp(captured.Config.Id);
+                        SwitchWithSlide(captured.Config.Id, false);
                     }
+                };
+                row.AllowDrop = true;
+                row.DragEnter += delegate(object s, DragEventArgs e)
+                {
+                    CancelAllSplitHover(true);
+                    if (_isDraggingApp) return;
+                    _dragHoverTargetAppId = captured.Config.Id;
+                    _dragHoverSwitchTimer.Stop();
+                    _dragHoverSwitchTimer.Start();
+                };
+                row.DragLeave += delegate(object s, DragEventArgs e)
+                {
+                    if (_dragHoverTargetAppId == captured.Config.Id)
+                    {
+                        _dragHoverSwitchTimer.Stop();
+                        _dragHoverTargetAppId = null;
+                    }
+                };
+                row.Drop += delegate(object s, DragEventArgs e)
+                {
+                    _dragHoverSwitchTimer.Stop();
+                    _dragHoverTargetAppId = null;
                 };
                 row.LostMouseCapture += delegate(object s, MouseEventArgs e)
                 {
@@ -826,11 +1236,127 @@ namespace WindowDockHub
                 };
                 row.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
+                    CancelAllSplitHover(true);
                     ShowFloatingAppMenu(captured, PointToScreen(e.GetPosition(this)));
                     e.Handled = true;
                 };
 
                 panel.Children.Add(row);
+            }
+            UpdateActiveSlidePill(expanded, true);
+        }
+
+        private string BuildRowsSignature(bool expanded)
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.Append(expanded ? "E|" : "C|");
+            sb.Append(_palette.IsDark ? "D|" : "L|");
+            List<ManagedAppState> apps = _manager.Apps;
+            for (int i = 0; i < apps.Count; i++)
+            {
+                ManagedAppState st = apps[i];
+                if (st == null || st.Config == null) continue;
+                sb.Append(st.Config.Id);
+                sb.Append('|');
+                sb.Append(st.Config.Name);
+                sb.Append('|');
+                sb.Append(st.IconSource != null ? "1" : "0");
+                sb.Append(';');
+            }
+            return sb.ToString();
+        }
+
+        private void RefreshAppRowsInPlace(bool expanded)
+        {
+            List<ManagedAppState> apps = _manager.Apps;
+            for (int i = 0; i < apps.Count; i++)
+            {
+                ManagedAppState st = apps[i];
+                if (st == null || st.Config == null) continue;
+                AppRowVisualRefs refs;
+                if (_appRowRefs.TryGetValue(st.Config.Id, out refs) && refs != null)
+                {
+                    bool isActive = (st.Config.Id == _manager.ActiveAppId);
+                    refs.Row.Background = (expanded && isActive) ? _palette.RailHover : Brushes.Transparent;
+                    refs.Row.ToolTip = FormatAppTooltip(st, i);
+                    refs.Badge.UseExternalSelectionRing = false;
+                    refs.Badge.UpdateState(
+                        st.IsRunning,
+                        st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle,
+                        isActive,
+                        _palette,
+                        _palette.SidebarBadgeStroke,
+                        true);
+                    if (_manager.BrowserMonitor != null)
+                    {
+                        BrowserAppMetrics bm = _manager.BrowserMonitor.GetMetrics(st.Config.Id);
+                        refs.Badge.UpdateBrowserBadges(
+                            bm.HasActiveDownload,
+                            bm.DownloadProgress,
+                            bm.UnreadCount,
+                            _manager.Config.DoNotDisturb,
+                            _palette.SidebarBadgeStroke);
+                    }
+                    if (refs.NameTb != null)
+                        refs.NameTb.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
+                    if (refs.StatusTb != null)
+                        refs.StatusTb.Text = FormatExpandedSubtitle(st);
+                }
+            }
+            UpdateActiveSlidePill(expanded, true);
+        }
+
+        private void UpdateActiveSlidePill(bool expanded, bool animate)
+        {
+            if (_activeSlidePill == null) return;
+            int activeIdx = -1;
+            ManagedAppState activeState = null;
+            List<ManagedAppState> apps = _manager.Apps;
+            for (int i = 0; i < apps.Count; i++)
+            {
+                if (apps[i] != null && apps[i].Config != null && apps[i].Config.Id == _manager.ActiveAppId)
+                {
+                    activeIdx = i;
+                    activeState = apps[i];
+                    break;
+                }
+            }
+            if (activeIdx < 0)
+            {
+                _activeSlidePill.Visibility = Visibility.Collapsed;
+                if (_activeSlideRing != null) _activeSlideRing.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            bool lowOverhead = TransitionPerfGuard.ShouldUseLowOverhead(_manager.IsLowOverheadMode);
+            double animMs = lowOverhead ? 110.0 : 190.0;
+            QuinticEase ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
+
+            double rowStride = expanded ? 64.0 : 60.0;
+            double rowH = expanded ? 60.0 : 56.0;
+            double targetY = activeIdx * rowStride + 2.0 + (rowH - _activeSlidePill.Height) / 2.0;
+            _activeSlidePill.Background = _palette.Indicator;
+            _activeSlidePill.Visibility = Visibility.Visible;
+
+            double curPillY = Canvas.GetTop(_activeSlidePill);
+            double startPillY = !double.IsNaN(curPillY) && _lastActivePillY >= 0.0 ? curPillY : _lastActivePillY;
+            if (animate && startPillY >= 0.0 && Math.Abs(startPillY - targetY) > 0.5)
+            {
+                DoubleAnimation anim = new DoubleAnimation(startPillY, targetY, TimeSpan.FromMilliseconds(animMs));
+                anim.EasingFunction = ease;
+                _activeSlidePill.BeginAnimation(Canvas.TopProperty, anim);
+            }
+            else
+            {
+                _activeSlidePill.BeginAnimation(Canvas.TopProperty, null);
+                Canvas.SetTop(_activeSlidePill, targetY);
+            }
+            _lastActivePillY = targetY;
+
+            if (_activeSlideRing != null)
+            {
+                _activeSlideRing.BeginAnimation(Canvas.TopProperty, null);
+                _activeSlideRing.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -1042,6 +1568,19 @@ namespace WindowDockHub
             }));
         }
 
+        private Rect GetCurrentMonitorWorkAreaDip()
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                RectPx waPx = NativeMethods.GetMonitorWorkArea(hwnd);
+                double dpi = NativeMethods.GetDpiScaleForWindow(hwnd);
+                if (dpi <= 0.01) dpi = 1.0;
+                return new Rect(waPx.Left / dpi, waPx.Top / dpi, waPx.Width / dpi, waPx.Height / dpi);
+            }
+            return SystemParameters.WorkArea;
+        }
+
         private void ShowEdgeTrigger()
         {
             if (_edgeTriggerWin == null)
@@ -1054,8 +1593,8 @@ namespace WindowDockHub
                     ShowHoverRail();
                 };
             }
-            Rect wa = SystemParameters.WorkArea;
-            _edgeTriggerWin.Left = wa.Left;
+            Rect wa = GetCurrentMonitorWorkAreaDip();
+            _edgeTriggerWin.Left = _manager.IsSidebarOnRight ? (wa.Right - _edgeTriggerWin.Width) : wa.Left;
             _edgeTriggerWin.Top = wa.Top;
             _edgeTriggerWin.Height = wa.Height;
             _edgeTriggerWin.Show();
@@ -1095,6 +1634,10 @@ namespace WindowDockHub
                             _hoverRailHideTimer.Stop();
                             _hoverRailHideTimer.Start();
                         }
+                    },
+                    delegate(string appId)
+                    {
+                        SwitchWithSlide(appId, false);
                     });
                 _hoverRailWin.MouseEnter += delegate(object s, MouseEventArgs e)
                 {
@@ -1109,8 +1652,9 @@ namespace WindowDockHub
                 };
             }
             _hoverRailWin.Refresh(_manager, _palette);
-            Rect wa = SystemParameters.WorkArea;
-            _hoverRailWin.Left = wa.Left;
+            Rect wa = GetCurrentMonitorWorkAreaDip();
+            _hoverRailWin.Left = _manager.IsSidebarOnRight ? (wa.Right - _hoverRailWin.ActualWidth - 4) : wa.Left;
+            if (_manager.IsSidebarOnRight && _hoverRailWin.ActualWidth <= 1) _hoverRailWin.Left = wa.Right - 92;
             _hoverRailWin.Top = wa.Top;
             _hoverRailWin.Height = wa.Height;
             _hoverRailWin.Show();
@@ -1246,14 +1790,39 @@ namespace WindowDockHub
                         delegate() { _manager.LaunchNewInstanceOfApp(st.Config.Id); }));
                 }
 
-                if (st.IsEmbedded)
+                if (st.Config.IsDetached)
                 {
                     items.Add(ContextMenuEntry.Item(
-                        "弹出为独立窗口",
+                        L.T("menu.redock"),
+                        VectorIcons.MenuWindowIcon(_palette.Accent),
+                        false,
+                        delegate() { _manager.RedockApp(st.Config.Id); }));
+                }
+                else if (st.IsEmbedded)
+                {
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.detach"),
                         VectorIcons.MenuDetachIcon(_palette.RailIcon),
                         false,
                         delegate() { _manager.DetachApp(st.Config.Id); }));
                 }
+
+                items.Add(ContextMenuEntry.Item(
+                    st.Config.IsMuted ? L.T("menu.unmute") : L.T("menu.mute"),
+                    st.Config.IsMuted ? VectorIcons.VolumeIcon(_palette.RailIcon, 14) : VectorIcons.MuteIcon(_palette.RailIcon, 14),
+                    false,
+                    delegate() { _manager.ToggleMuteApp(st.Config.Id); }));
+
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.split_left"),
+                    VectorIcons.SplitLeftIcon(_palette.RailIcon, 14),
+                    false,
+                    delegate() { _manager.AssignToSplitSide(st.Config.Id, true); }));
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.split_right"),
+                    VectorIcons.SplitRightIcon(_palette.RailIcon, 14),
+                    false,
+                    delegate() { _manager.AssignToSplitSide(st.Config.Id, false); }));
 
                 items.Add(ContextMenuEntry.Item("窗口管理", VectorIcons.MenuWindowIcon(_palette.RailIcon), false, delegate() { OpenManageDialog(); }));
                 items.Add(ContextMenuEntry.Divider());
@@ -1288,7 +1857,37 @@ namespace WindowDockHub
                     _manager,
                     delegate() { OpenManageDialog(); },
                     delegate() { OpenShortcutsDialog(); },
-                    delegate() { PromptExitDialog(); });
+                    delegate() { PromptExitDialog(); },
+                    delegate() { OpenUpdateDialog(null); });
+                dlg.ShowDialog();
+            }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+        }
+
+        private void OpenUpdateDialog(UpdateCheckResult preloaded)
+        {
+            _isAnyModalOpen = true;
+            EmbeddedPane.ModalOpen = true;
+            try
+            {
+                UpdateDialog dlg = new UpdateDialog(_manager, preloaded, delegate()
+                {
+                    _closeAllOnExit = false;
+                    _exiting = true;
+                    Close();
+                });
+                dlg.ShowDialog();
+            }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+        }
+
+        private void OpenSplitPicker(bool assignLeft)
+        {
+            _isAnyModalOpen = true;
+            EmbeddedPane.ModalOpen = true;
+            try
+            {
+                SplitPickerDialog dlg = new SplitPickerDialog(_manager, assignLeft);
                 dlg.ShowDialog();
             }
             finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
@@ -1327,7 +1926,11 @@ namespace WindowDockHub
             EmbeddedPane.ModalOpen = true;
             try
             {
-                ShortcutsDialog dlg = new ShortcutsDialog(_manager.IsDarkTheme);
+                HotkeySettingsDialog dlg = new HotkeySettingsDialog(_manager, delegate()
+                {
+                    IntPtr h = new WindowInteropHelper(this).Handle;
+                    if (h != IntPtr.Zero) RegisterHotKeys(h);
+                });
                 dlg.ShowDialog();
             }
             finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
@@ -1371,16 +1974,46 @@ namespace WindowDockHub
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
+            bool maxedOrFull = NativeMethods.IsZoomed(hwnd) || _manager.IsImmersiveFullscreen;
             HwndSource src = HwndSource.FromHwnd(hwnd);
+            if (!_manager.Config.EnableBackdropBlur)
+            {
+                // Solid opaque downgrade with matching theme surface and zero white border seams
+                Color solidCol = _palette.IsDark
+                    ? Color.FromRgb(0x14, 0x15, 0x18)
+                    : Color.FromRgb(0xF0, 0xF4, 0xFB);
+                Brush solidBrush = _palette.IsDark ? UiPalette.Brush("#141518") : UiPalette.Brush("#F0F4FB");
+                Background = solidBrush;
+                if (_hostGrid != null) _hostGrid.Background = solidBrush;
+                if (_contentGround != null) _contentGround.Background = solidBrush;
+                if (src != null && src.CompositionTarget != null)
+                {
+                    src.CompositionTarget.BackgroundColor = solidCol;
+                }
+                NativeMethods.DisableBackdrop(hwnd, _palette.IsDark, maxedOrFull);
+                UpdateWindowChromeBorder();
+                if (_outerGlassBorder != null)
+                {
+                    _outerGlassBorder.Background = _palette.IsDark ? UiPalette.Brush("#18191D") : UiPalette.Brush("#ECEFF4");
+                    _outerGlassBorder.InvalidateVisual();
+                }
+                return;
+            }
+            Background = Brushes.Transparent;
+            if (_hostGrid != null) _hostGrid.Background = null;
+            if (_contentGround != null)
+                _contentGround.Background = _palette.IsDark ? UiPalette.Brush("#141518") : UiPalette.Brush("#F0F4FB");
             if (src != null && src.CompositionTarget != null)
             {
                 src.CompositionTarget.BackgroundColor = Colors.Transparent;
             }
             NativeMethods.ExtendGlassFrame(hwnd);
             NativeMethods.EnableAcrylicBackdrop(hwnd, _manager.IsDarkTheme, true);
+            NativeMethods.ApplyDarkFrameAttributes(hwnd, _palette.IsDark, maxedOrFull);
             UpdateWindowChromeBorder();
             if (_outerGlassBorder != null)
             {
+                _outerGlassBorder.Background = _palette.OuterGlassTint;
                 _outerGlassBorder.InvalidateVisual();
             }
         }
@@ -1444,6 +2077,16 @@ namespace WindowDockHub
                         _palette,
                         _palette.SidebarBadgeStroke,
                         true);
+                    if (_manager.BrowserMonitor != null)
+                    {
+                        BrowserAppMetrics bm = _manager.BrowserMonitor.GetMetrics(st.Config.Id);
+                        refs.Badge.UpdateBrowserBadges(
+                            bm.HasActiveDownload,
+                            bm.DownloadProgress,
+                            bm.UnreadCount,
+                            _manager.Config.DoNotDisturb,
+                            _palette.SidebarBadgeStroke);
+                    }
                     refs.Row.ToolTip = FormatAppTooltip(st, i);
                     if (refs.StatusTb != null)
                         refs.StatusTb.Text = FormatExpandedSubtitle(st);
@@ -1473,27 +2116,71 @@ namespace WindowDockHub
             NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 NativeMethods.SWP_FRAMECHANGED | NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
 
-            NativeMethods.ExtendGlassFrame(hwnd);
-            NativeMethods.EnableAcrylicBackdrop(hwnd, _manager.IsDarkTheme, false);
             RegisterHotKeys(hwnd);
             InitShellTray(hwnd);
             _manager.SetHostHwnd(hwnd);
+            ApplyGlassBackdropNow();
+        }
+
+        public void StartSilentInTray()
+        {
+            _silentStartupDone = true;
+            WindowInteropHelper helper = new WindowInteropHelper(this);
+            helper.EnsureHandle();
+            Hide();
+            ShowInTaskbar = false;
+            _manager.InitializeAndLaunchAsync();
+            ScheduleAutoUpdateCheck();
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             RebuildVisuals();
-            _manager.InitializeAndLaunchAsync();
+            if (!_silentStartupDone)
+            {
+                _manager.InitializeAndLaunchAsync();
+                if (_startMinimized || _manager.Config.StartMinimizedToTray)
+                {
+                    _silentStartupDone = true;
+                    Hide();
+                    ShowInTaskbar = false;
+                }
+                ScheduleAutoUpdateCheck();
+            }
+        }
+
+        private void ScheduleAutoUpdateCheck()
+        {
+            if (!_manager.Config.AutoCheckUpdates) return;
+            DispatcherTimer t = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+            t.Interval = TimeSpan.FromSeconds(5);
+            t.Tick += delegate(object s, EventArgs e)
+            {
+                t.Stop();
+                UpdateService.CheckLatestAsync(_manager.Config.UpdateRepo).ContinueWith(delegate(System.Threading.Tasks.Task<UpdateCheckResult> task)
+                {
+                    if (task.IsFaulted || task.Result == null || !task.Result.Success || !task.Result.HasUpdate) return;
+                    if (string.Equals(task.Result.LatestVersion, _manager.Config.IgnoredUpdateVersion, StringComparison.OrdinalIgnoreCase)) return;
+                    Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        OpenUpdateDialog(task.Result);
+                    }));
+                });
+            };
+            t.Start();
         }
 
         private void RegisterHotKeys(IntPtr hwnd)
         {
             try
             {
-                for (int i = 0; i < 9; i++)
-                    NativeMethods.RegisterHotKey(hwnd, HOTKEY_BASE_ID + i, NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT, (uint)(0x31 + i));
-                NativeMethods.RegisterHotKey(hwnd, HOTKEY_QUICK_TOGGLE, NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT, 0x51);
-                NativeMethods.RegisterHotKey(hwnd, HOTKEY_SPLIT_SCREEN, NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT, 0x53);
+                _hotkeys.RegisterAll(hwnd, _manager.Config.Hotkeys);
+                _hotkeys.InstallHooks(
+                    delegate() { return _manager.Config; },
+                    delegate() { return new WindowInteropHelper(this).Handle; },
+                    delegate() { return IsActive; },
+                    OnRadialTriggerFromHook,
+                    OnAltReleasedFromHook);
             }
             catch (Exception ex)
             {
@@ -1505,12 +2192,344 @@ namespace WindowDockHub
         {
             try
             {
-                for (int i = 0; i < 9; i++)
-                    NativeMethods.UnregisterHotKey(hwnd, HOTKEY_BASE_ID + i);
-                NativeMethods.UnregisterHotKey(hwnd, HOTKEY_QUICK_TOGGLE);
-                NativeMethods.UnregisterHotKey(hwnd, HOTKEY_SPLIT_SCREEN);
+                _hotkeys.Dispose();
             }
             catch { }
+        }
+
+        private void OnRadialTriggerFromHook(int screenPxX, int screenPxY, bool isRelease)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (isRelease)
+                {
+                    if (_radialMenu != null)
+                    {
+                        double dpi = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
+                        _radialMenu.UpdateHoverFromScreenPx(screenPxX, screenPxY, dpi);
+                        _radialMenu.CommitHoverAndClose();
+                    }
+                    return;
+                }
+
+                if (_radialMenu != null)
+                {
+                    _radialMenu.SafeClose();
+                }
+
+                double scale = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
+                if (scale <= 0.01) scale = 1.0;
+                _radialMenu = new RadialMenuWindow(
+                    _manager.Apps,
+                    _palette,
+                    screenPxX / scale,
+                    screenPxY / scale,
+                    delegate(string appId)
+                    {
+                        _manager.RestoreHostToFront();
+                        SwitchWithSlide(appId, false);
+                    },
+                    delegate()
+                    {
+                        _radialMenu = null;
+                        _hotkeys.NotifyRadialClosed();
+                    });
+                _radialMenu.Show();
+            }));
+        }
+
+        private void OnAltReleasedFromHook()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (_altCycleActive)
+                {
+                    _altCycleActive = false;
+                    if (_slideOverlay != null)
+                    {
+                        SlideTransitionOverlay ov = _slideOverlay;
+                        _slideOverlay = null;
+                        bool lowOverhead = TransitionPerfGuard.ShouldUseLowOverhead(_manager.IsLowOverheadMode);
+                        ov.SettleAndClose(lowOverhead, delegate()
+                        {
+                            _manager.FocusActiveChild();
+                            _manager.SchedulePostFocusVerify(_manager.ActiveAppId);
+                        });
+                    }
+                }
+            }));
+        }
+
+        private System.Drawing.Bitmap CaptureAppSnapshot(ManagedAppState st)
+        {
+            if (st == null) return null;
+            if (st.Pane != null && st.Pane.IsValid) return st.Pane.CaptureSnapshot();
+            if (st.WebPane != null && st.WebPane.IsValid) return st.WebPane.CaptureSnapshot();
+            return null;
+        }
+
+        private void SwitchWithSlide(string targetAppId, bool isAltCycle)
+        {
+            if (string.IsNullOrEmpty(targetAppId)) return;
+            List<ManagedAppState> apps = _manager.Apps;
+            int fromIdx = -1;
+            int toIdx = -1;
+            for (int i = 0; i < apps.Count; i++)
+            {
+                if (apps[i].Config.Id == _manager.ActiveAppId) fromIdx = i;
+                if (apps[i].Config.Id == targetAppId) toIdx = i;
+            }
+
+            if (fromIdx == toIdx || toIdx < 0)
+            {
+                _manager.SwitchToApp(targetAppId);
+                return;
+            }
+
+            if (_activeSingleOverlay != null)
+            {
+                SlideTransitionOverlay prevOv = _activeSingleOverlay;
+                _activeSingleOverlay = null;
+                prevOv.SafeClose();
+            }
+
+            RectPx contentScreen = _manager.GetContentAreaScreenRectPx();
+            double dpi = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
+            bool isDark = _manager.IsDarkTheme;
+            bool lowOverhead = TransitionPerfGuard.ShouldUseLowOverhead(_manager.IsLowOverheadMode);
+
+            if (isAltCycle)
+            {
+                _altCycleActive = true;
+                ManagedAppState curSt = fromIdx >= 0 ? apps[fromIdx] : null;
+                using (var bmp = CaptureAppSnapshot(curSt))
+                {
+                    if (bmp != null)
+                        _cycleFrameCache[curSt.Config.Id] = SlideTransitionOverlay.ToBitmapSource(bmp);
+                }
+                _manager.SwitchToApp(targetAppId);
+                ManagedAppState nextSt = apps[toIdx];
+                using (var nb = CaptureAppSnapshot(nextSt))
+                {
+                    if (nb != null)
+                        _cycleFrameCache[nextSt.Config.Id] = SlideTransitionOverlay.ToBitmapSource(nb);
+                }
+                List<System.Windows.Media.Imaging.BitmapSource> frames = new List<System.Windows.Media.Imaging.BitmapSource>();
+                for (int i = 0; i < apps.Count; i++)
+                {
+                    System.Windows.Media.Imaging.BitmapSource bs;
+                    _cycleFrameCache.TryGetValue(apps[i].Config.Id, out bs);
+                    frames.Add(bs);
+                }
+                if (_slideOverlay == null) _slideOverlay = new SlideTransitionOverlay(contentScreen, dpi, isDark);
+                _slideOverlay.SetCarouselFrames(frames, toIdx, lowOverhead);
+                return;
+            }
+
+            // Short-stroke damped slide transition (no bounce) for both native SetParent and WebView2 panes
+            bool moveDown = toIdx > fromIdx;
+            Stopwatch sw = Stopwatch.StartNew();
+            System.Windows.Media.Imaging.BitmapSource fromBmp = null;
+            using (var b = NativeMethods.CaptureScreenRectBitmap(contentScreen))
+            {
+                if (b != null) fromBmp = SlideTransitionOverlay.ToBitmapSource(b);
+            }
+            sw.Stop();
+            TransitionPerfGuard.RecordCaptureElapsedMs(sw.ElapsedMilliseconds);
+            if (TransitionPerfGuard.ShouldUseLowOverhead(_manager.IsLowOverheadMode))
+                lowOverhead = true;
+
+            SlideTransitionOverlay ov = null;
+            if (fromBmp != null)
+            {
+                ov = new SlideTransitionOverlay(contentScreen, dpi, isDark);
+                _activeSingleOverlay = ov;
+                ov.BeginWithSnapshot(fromBmp);
+            }
+
+            _manager.SwitchToApp(targetAppId);
+
+            System.Windows.Media.Imaging.BitmapSource toBmp = null;
+            ManagedAppState toState = apps[toIdx];
+            sw.Restart();
+            using (var b = CaptureAppSnapshot(toState))
+            {
+                if (b != null) toBmp = SlideTransitionOverlay.ToBitmapSource(b);
+            }
+            sw.Stop();
+            TransitionPerfGuard.RecordCaptureElapsedMs(sw.ElapsedMilliseconds);
+            if (TransitionPerfGuard.ShouldUseLowOverhead(_manager.IsLowOverheadMode))
+                lowOverhead = true;
+
+            if (fromBmp != null || toBmp != null)
+            {
+                if (ov == null)
+                {
+                    ov = new SlideTransitionOverlay(contentScreen, dpi, isDark);
+                    _activeSingleOverlay = ov;
+                }
+                SlideTransitionOverlay capOv = ov;
+                ov.PlayShortStrokeTransition(fromBmp, toBmp, moveDown, lowOverhead, delegate()
+                {
+                    if (_activeSingleOverlay == capOv) _activeSingleOverlay = null;
+                    _manager.FocusActiveChild();
+                    _manager.SchedulePostFocusVerify(targetAppId);
+                });
+            }
+            else
+            {
+                _manager.SchedulePostFocusVerify(targetAppId);
+            }
+        }
+
+        private void CycleApp(int delta)
+        {
+            List<ManagedAppState> apps = _manager.Apps;
+            if (apps == null || apps.Count == 0) return;
+            int idx = 0;
+            for (int i = 0; i < apps.Count; i++)
+            {
+                if (apps[i].Config.Id == _manager.ActiveAppId) { idx = i; break; }
+            }
+            int next = (idx + delta + apps.Count) % apps.Count;
+            SwitchWithSlide(apps[next].Config.Id, true);
+        }
+
+        private void ApplyDockSideLayout()
+        {
+            if (_hostGrid == null || _outerGlassBorder == null || _contentGround == null) return;
+            bool onRight = _manager.IsSidebarOnRight;
+            _hostGrid.ColumnDefinitions.Clear();
+            if (onRight)
+            {
+                _hostGrid.ColumnDefinitions.Add(_contentCol);
+                _hostGrid.ColumnDefinitions.Add(_sidebarCol);
+                Grid.SetColumn(_contentGround, 0);
+                Grid.SetColumn(_outerGlassBorder, 1);
+            }
+            else
+            {
+                _hostGrid.ColumnDefinitions.Add(_sidebarCol);
+                _hostGrid.ColumnDefinitions.Add(_contentCol);
+                Grid.SetColumn(_outerGlassBorder, 0);
+                Grid.SetColumn(_contentGround, 1);
+            }
+        }
+
+        private void ShowSnapPreview(double contentStart, double contentW, bool leftHalf)
+        {
+            if (_snapPreviewOverlay == null) return;
+            double halfW = Math.Max(40, contentW / 2.0 - 8.0);
+            Canvas.SetLeft(_snapPreviewOverlay, contentStart + (leftHalf ? 6.0 : contentW / 2.0 + 2.0));
+            Canvas.SetTop(_snapPreviewOverlay, 6.0);
+            _snapPreviewOverlay.Width = halfW;
+            _snapPreviewOverlay.Height = Math.Max(40, _hostGrid.ActualHeight - 12.0);
+            TextBlock tb = _snapPreviewOverlay.Child as TextBlock;
+            if (tb != null) tb.Text = leftHalf ? L.T("sidebar.drop_left") : L.T("sidebar.drop_right");
+            _snapPreviewOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void HideSnapPreview()
+        {
+            if (_snapPreviewOverlay != null) _snapPreviewOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private void SyncSplitChromeOverlays()
+        {
+            if (_splitDivider == null || _emptyLeftHolder == null || _emptyRightHolder == null) return;
+            if (!_manager.IsSplitScreen)
+            {
+                _splitDivider.Visibility = Visibility.Collapsed;
+                _emptyLeftHolder.Visibility = Visibility.Collapsed;
+                _emptyRightHolder.Visibility = Visibility.Collapsed;
+                return;
+            }
+            double dpi = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
+            if (dpi <= 0.01) dpi = 1.0;
+            RectPx cr = _manager.GetContentAreaClientRectPx();
+            double leftDip = cr.Left / dpi;
+            double hDip = Math.Max(20, cr.Height / dpi);
+            double availDip = Math.Max(20, cr.Width / dpi);
+            double divDip = 6.0;
+            double lw = Math.Max(40, (availDip - divDip) * _manager.SplitRatio);
+            double rx = leftDip + lw + divDip;
+            double rw = Math.Max(40, availDip - lw - divDip);
+
+            Canvas.SetLeft(_splitDivider, leftDip + lw);
+            Canvas.SetTop(_splitDivider, 0);
+            _splitDivider.Width = divDip;
+            _splitDivider.Height = hDip;
+            _splitDivider.Visibility = Visibility.Visible;
+
+            bool leftEmpty = string.IsNullOrEmpty(_manager.SplitLeftAppId) || _manager.GetAppState(_manager.SplitLeftAppId) == null;
+            bool rightEmpty = string.IsNullOrEmpty(_manager.SplitRightAppId) || _manager.GetAppState(_manager.SplitRightAppId) == null;
+
+            if (leftEmpty)
+            {
+                Canvas.SetLeft(_emptyLeftHolder, leftDip);
+                Canvas.SetTop(_emptyLeftHolder, 0);
+                _emptyLeftHolder.Width = lw;
+                _emptyLeftHolder.Height = hDip;
+                _emptyLeftHolder.Visibility = Visibility.Visible;
+            }
+            else _emptyLeftHolder.Visibility = Visibility.Collapsed;
+
+            if (rightEmpty)
+            {
+                Canvas.SetLeft(_emptyRightHolder, rx);
+                Canvas.SetTop(_emptyRightHolder, 0);
+                _emptyRightHolder.Width = rw;
+                _emptyRightHolder.Height = hDip;
+                _emptyRightHolder.Visibility = Visibility.Visible;
+            }
+            else _emptyRightHolder.Visibility = Visibility.Collapsed;
+        }
+
+        private void OnBrowserNotification(BrowserNotificationInfo info)
+        {
+            if (_manager.Config.DoNotDisturb || info == null) return;
+            try
+            {
+                TrayToastWindow toast = new TrayToastWindow(info, delegate(string appId)
+                {
+                    _manager.RestoreHostToFront();
+                    SwitchWithSlide(appId, false);
+                });
+                toast.Show();
+            }
+            catch { }
+        }
+
+        private void OnLayoutConfigChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate() { RebuildVisuals(); }));
+        }
+
+        private void OnBackdropSettingChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate() { ApplyGlassBackdropNow(); }));
+        }
+
+        private void OnHostRestoreRequested()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (!IsVisible)
+                {
+                    Show();
+                    ShowInTaskbar = true;
+                }
+                if (WindowState == WindowState.Minimized)
+                {
+                    WindowState = WindowState.Normal;
+                }
+                Activate();
+            }));
+        }
+
+        private void OnLanguageChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate() { RebuildVisuals(); }));
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -1557,18 +2576,41 @@ namespace WindowDockHub
                 return IntPtr.Zero;
             }
 
+            if (umsg == NativeMethods.WM_ERASEBKGND)
+            {
+                if (!_manager.Config.EnableBackdropBlur)
+                {
+                    IntPtr hdc = wParam;
+                    NativeMethods.RECT cr;
+                    if (hdc != IntPtr.Zero && NativeMethods.GetClientRect(hwnd, out cr))
+                    {
+                        uint col = _palette.IsDark ? 0x00181514u : 0x00FBF4F0u;
+                        IntPtr brush = NativeMethods.CreateSolidBrush(col);
+                        NativeMethods.FillRect(hdc, ref cr, brush);
+                        NativeMethods.DeleteObject(brush);
+                    }
+                }
+                handled = true;
+                return new IntPtr(1);
+            }
+
             if (umsg == NativeMethods.WM_NCCALCSIZE && wParam != IntPtr.Zero)
             {
                 if (NativeMethods.IsZoomed(hwnd))
                 {
-                    int fx = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSIZEFRAME) + NativeMethods.GetSystemMetrics(NativeMethods.SM_CXPADDEDBORDER);
-                    int fy = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSIZEFRAME) + NativeMethods.GetSystemMetrics(NativeMethods.SM_CXPADDEDBORDER);
-                    NCCALCSIZE_PARAMS p = (NCCALCSIZE_PARAMS)Marshal.PtrToStructure(lParam, typeof(NCCALCSIZE_PARAMS));
-                    p.rgrc0.Left += fx;
-                    p.rgrc0.Top += fy;
-                    p.rgrc0.Right -= fx;
-                    p.rgrc0.Bottom -= fy;
-                    Marshal.StructureToPtr(p, lParam, false);
+                    IntPtr mon = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+                    NativeMethods.MONITORINFO mi = new NativeMethods.MONITORINFO();
+                    mi.cbSize = Marshal.SizeOf(typeof(NativeMethods.MONITORINFO));
+                    if (NativeMethods.GetMonitorInfo(mon, ref mi))
+                    {
+                        NCCALCSIZE_PARAMS p = (NCCALCSIZE_PARAMS)Marshal.PtrToStructure(lParam, typeof(NCCALCSIZE_PARAMS));
+                        // Clamp only if overflowing rcWork; never shrink inward (prevents white/DWM top & bottom seams)
+                        if (p.rgrc0.Left < mi.rcWork.Left) p.rgrc0.Left = mi.rcWork.Left;
+                        if (p.rgrc0.Top < mi.rcWork.Top) p.rgrc0.Top = mi.rcWork.Top;
+                        if (p.rgrc0.Right > mi.rcWork.Right) p.rgrc0.Right = mi.rcWork.Right;
+                        if (p.rgrc0.Bottom > mi.rcWork.Bottom) p.rgrc0.Bottom = mi.rcWork.Bottom;
+                        Marshal.StructureToPtr(p, lParam, false);
+                    }
                 }
                 handled = true;
                 return IntPtr.Zero;
@@ -1640,11 +2682,23 @@ namespace WindowDockHub
             }
             else if (umsg == NativeMethods.WM_SIZE)
             {
-                if (wParam.ToInt32() != 1) // SIZE_MINIMIZED
+                int sizeType = wParam.ToInt32();
+                if (sizeType != 1) // SIZE_MINIMIZED
                 {
+                    bool isDraggingResize = _manager.IsHostResizing;
                     UpdateWindowChromeBorder();
                     ScheduleGlassRefresh();
-                    _manager.LayoutEmbeddedPanes(true);
+                    _manager.LayoutEmbeddedPanes(isDraggingResize);
+                    if (sizeType == 2 || !isDraggingResize) // SIZE_MAXIMIZED or settled resize
+                    {
+                        SyncSplitChromeOverlays();
+                        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate()
+                        {
+                            UpdateWindowChromeBorder();
+                            _manager.ForceMaximizeRefit();
+                            SyncSplitChromeOverlays();
+                        }));
+                    }
                     if (!NativeMethods.IsZoomed(hwnd) && _manager.IsImmersiveFullscreen)
                     {
                         // User restored window externally
@@ -1673,23 +2727,52 @@ namespace WindowDockHub
             {
                 ScheduleGlassRefresh();
             }
+            else if (umsg == NativeMethods.WM_DPICHANGED)
+            {
+                _manager.SetHostResizing(false);
+            }
             else if (umsg == NativeMethods.WM_HOTKEY)
             {
                 int id = wParam.ToInt32();
-                if (id >= HOTKEY_BASE_ID && id < HOTKEY_BASE_ID + 9)
+                string act = _hotkeys.ResolveAction(id);
+                if (!string.IsNullOrEmpty(act))
                 {
-                    _manager.SwitchByIndex(id - HOTKEY_BASE_ID + 1);
                     handled = true;
-                }
-                else if (id == HOTKEY_QUICK_TOGGLE)
-                {
-                    _manager.QuickToggleLastTwo();
-                    handled = true;
-                }
-                else if (id == HOTKEY_SPLIT_SCREEN)
-                {
-                    _manager.ToggleSplitScreen();
-                    handled = true;
+                    if (act == HotkeyManager.ActToggleWindow)
+                    {
+                        if (IsVisible && WindowState != WindowState.Minimized && IsActive)
+                        {
+                            Hide();
+                            ShowInTaskbar = false;
+                        }
+                        else
+                        {
+                            Show();
+                            ShowInTaskbar = true;
+                            _manager.RestoreHostToFront();
+                        }
+                    }
+                    else if (act == HotkeyManager.ActPrevApp || act == HotkeyManager.ActPrevAppAlt)
+                    {
+                        CycleApp(-1);
+                    }
+                    else if (act == HotkeyManager.ActNextApp || act == HotkeyManager.ActNextAppAlt)
+                    {
+                        CycleApp(1);
+                    }
+                    else if (act == HotkeyManager.ActToggleSidebar)
+                    {
+                        _manager.ToggleCollapse();
+                    }
+                    else if (act == HotkeyManager.ActOpenSettings)
+                    {
+                        OpenSettingsDialog();
+                    }
+                    else if (act == HotkeyManager.ActJumpUnread)
+                    {
+                        _manager.RestoreHostToFront();
+                        _manager.JumpToNextAlertApp();
+                    }
                 }
             }
 
@@ -1852,26 +2935,42 @@ namespace WindowDockHub
             Point pt = NativeMethods.GetCursorPos(out cp) ? new Point(cp.X, cp.Y) : new Point(0, 0);
 
             List<ContextMenuEntry> items = new List<ContextMenuEntry>();
-            items.Add(ContextMenuEntry.Header("引力核", "已整合 " + _manager.Apps.Count + " 个应用"));
+            items.Add(ContextMenuEntry.Header(L.T("app.name") + " v" + ConfigStore.AppVersion, ConfigStore.DeveloperName));
             items.Add(ContextMenuEntry.Divider());
-            items.Add(ContextMenuEntry.Item("显示并置前聚合窗口", VectorIcons.MenuWindowIcon(_palette.RailIcon), false, delegate() { _manager.RestoreHostToFront(); }));
-            items.Add(ContextMenuEntry.Item("左右并排显示", VectorIcons.SplitIcon(_palette, false), false, delegate() { _manager.RestoreHostToFront(); _manager.EnterSplitScreen(SplitOrientation.Horizontal); }));
-            items.Add(ContextMenuEntry.Item("上下并排显示", VectorIcons.SplitIconVertical(_palette, false), false, delegate() { _manager.RestoreHostToFront(); _manager.EnterSplitScreen(SplitOrientation.Vertical); }));
-            items.Add(ContextMenuEntry.Item(_manager.IsRailExpanded ? "收起应用侧栏" : "展开应用侧栏", VectorIcons.FoldIcon(_manager.IsRailExpanded, _palette.RailIcon), false, delegate() { _manager.ToggleCollapse(); }));
+            items.Add(ContextMenuEntry.Item(L.T("tray.show_main"), VectorIcons.MenuWindowIcon(_palette.RailIcon), false, delegate()
+            {
+                Show();
+                ShowInTaskbar = true;
+                _manager.RestoreHostToFront();
+            }));
+            items.Add(ContextMenuEntry.Item(
+                (_manager.Config.DoNotDisturb ? "✓ " : "") + L.T("tray.dnd"),
+                VectorIcons.MoonIcon(_manager.Config.DoNotDisturb ? _palette.Accent : _palette.RailIcon, 14),
+                false,
+                delegate() { _manager.SetDoNotDisturb(!_manager.Config.DoNotDisturb); }));
+            if (_manager.Config.SplitPresets != null && _manager.Config.SplitPresets.Count > 0)
+            {
+                items.Add(ContextMenuEntry.Divider());
+                for (int i = 0; i < Math.Min(4, _manager.Config.SplitPresets.Count); i++)
+                {
+                    SplitPresetConfig pr = _manager.Config.SplitPresets[i];
+                    SplitPresetConfig cap = pr;
+                    items.Add(ContextMenuEntry.Item(pr.Name, VectorIcons.SplitIcon(_palette, false), false, delegate()
+                    {
+                        Show();
+                        ShowInTaskbar = true;
+                        _manager.RestoreHostToFront();
+                        _manager.ApplySplitPreset(cap);
+                    }));
+                }
+            }
             items.Add(ContextMenuEntry.Divider());
-            items.Add(ContextMenuEntry.Item("设置…", VectorIcons.SettingsGearIcon(_palette.RailIcon), false, delegate() { OpenSettingsDialog(); }));
-            items.Add(ContextMenuEntry.Item("窗口管理…", VectorIcons.MenuDetachIcon(_palette.RailIcon), false, delegate() { OpenManageDialog(); }));
-            items.Add(ContextMenuEntry.Item("弹出全部窗口与托盘", VectorIcons.MenuLaunchIcon(_palette.RailIcon), false, delegate() { _manager.ReleaseAllWindows(); }));
+            items.Add(ContextMenuEntry.Item(L.T("tray.settings"), VectorIcons.SettingsGearIcon(_palette.RailIcon), false, delegate() { OpenSettingsDialog(); }));
+            items.Add(ContextMenuEntry.Item(L.T("tray.check_update"), VectorIcons.UpdateArrowIcon(_palette.RailIcon, 14), false, delegate() { OpenUpdateDialog(null); }));
             items.Add(ContextMenuEntry.Divider());
-            items.Add(ContextMenuEntry.Item("退出（保留软件独立运行）", VectorIcons.CloseIcon(_palette.Minor), false, delegate()
+            items.Add(ContextMenuEntry.Item(L.T("tray.exit_full"), VectorIcons.CloseIcon(_palette.Danger), true, delegate()
             {
                 _closeAllOnExit = false;
-                _exiting = true;
-                Close();
-            }));
-            items.Add(ContextMenuEntry.Item("退出并关闭全部软件", VectorIcons.CloseIcon(_palette.Danger), true, delegate()
-            {
-                _closeAllOnExit = true;
                 _exiting = true;
                 Close();
             }));
@@ -1908,18 +3007,18 @@ namespace WindowDockHub
         {
             if (!_exiting)
             {
-                // Prompt user cleanly on X button click (default releases windows safely!)
-                PromptExitDialog();
-                if (!_exiting)
-                {
-                    e.Cancel = true;
-                    return;
-                }
+                // Item 11: Clicking X minimizes to system tray instead of exiting process
+                e.Cancel = true;
+                SaveHostBounds();
+                Hide();
+                ShowInTaskbar = false;
+                return;
             }
 
             SaveHostBounds();
             _acrylicRestoreTimer.Stop();
             if (_glassRefreshTimer != null) _glassRefreshTimer.Stop();
+            if (_dragHoverSwitchTimer != null) _dragHoverSwitchTimer.Stop();
             _splitPopoverHideTimer.Stop();
             _trayHoverHideTimer.Stop();
             _hoverRailHideTimer.Stop();
@@ -1927,6 +3026,10 @@ namespace WindowDockHub
             CloseTrayHoverCard();
             HideHoverRail();
             HideEdgeTrigger();
+            if (_radialMenu != null) { try { _radialMenu.SafeClose(); } catch { } }
+            if (_slideOverlay != null) { try { _slideOverlay.SafeClose(); } catch { } }
+            if (_activeSingleOverlay != null) { try { _activeSingleOverlay.SafeClose(); } catch { } }
+            L.LanguageChanged -= OnLanguageChanged;
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
 
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
@@ -1982,11 +3085,14 @@ namespace WindowDockHub
         private readonly Action<FrameworkElement> _onSplitEnter;
         private readonly Action _onSplitLeave;
         private readonly Action<bool> _onDragChanged;
+        private readonly Action<string> _onSwitchApp;
         private readonly Border _shell;
         private readonly StackPanel _appsPanel;
         private readonly Dictionary<string, AppAvatarBadge> _hoverBadges = new Dictionary<string, AppAvatarBadge>(StringComparer.OrdinalIgnoreCase);
         private readonly Canvas _dragOverlay;
         private readonly Border _dragLine;
+        private readonly Ellipse _activeRing;
+        private double _lastActiveRingY = -1.0;
         private string _dragAppId;
         private int _dragStartIndex = -1;
         private int _dragTargetIndex = -1;
@@ -2007,7 +3113,8 @@ namespace WindowDockHub
             Action<ManagedAppState, Point> onAppMenu,
             Action<FrameworkElement> onSplitEnter,
             Action onSplitLeave,
-            Action<bool> onDragChanged)
+            Action<bool> onDragChanged,
+            Action<string> onSwitchApp)
         {
             _manager = manager;
             _onSettings = onSettings;
@@ -2016,6 +3123,7 @@ namespace WindowDockHub
             _onSplitEnter = onSplitEnter;
             _onSplitLeave = onSplitLeave;
             _onDragChanged = onDragChanged;
+            _onSwitchApp = onSwitchApp;
 
             Owner = owner;
             WindowStyle = WindowStyle.None;
@@ -2040,11 +3148,15 @@ namespace WindowDockHub
 
             StackPanel mid = new StackPanel { Margin = new Thickness(0, 14, 0, 8) };
             Grid appsHost = new Grid();
+            appsHost.ClipToBounds = false;
             _appsPanel = new StackPanel();
+            _appsPanel.ClipToBounds = false;
             appsHost.Children.Add(_appsPanel);
             _dragOverlay = new Canvas { IsHitTestVisible = false };
             _dragLine = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = initialPalette.Indicator, Visibility = Visibility.Collapsed };
             _dragOverlay.Children.Add(_dragLine);
+            _activeRing = new Ellipse { Width = 42, Height = 42, StrokeThickness = 2.4, Stroke = initialPalette.Indicator, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            _dragOverlay.Children.Add(_activeRing);
             appsHost.Children.Add(_dragOverlay);
             mid.Children.Add(appsHost);
 
@@ -2146,9 +3258,28 @@ namespace WindowDockHub
                     bool isActive = (st.Config.Id == manager.ActiveAppId);
                     AppWorkStatus ws = st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle;
                     badge.UpdateState(st.IsRunning, ws, isActive, p, p.HoverRailBadgeStroke, true);
+                    if (manager.BrowserMonitor != null)
+                    {
+                        BrowserAppMetrics bm = manager.BrowserMonitor.GetMetrics(st.Config.Id);
+                        badge.UpdateBrowserBadges(
+                            bm.HasActiveDownload,
+                            bm.DownloadProgress,
+                            bm.UnreadCount,
+                            manager.Config.DoNotDisturb,
+                            p.HoverRailBadgeStroke);
+                    }
                     string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(ws) : string.Empty;
                     badge.ToolTip = st.Config.Name + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty) + "（拖拽可排序，右键更多）";
                 }
+            }
+        }
+
+        private void UpdateHoverActiveRing(WindowDockManager manager, UiPalette p, bool animate)
+        {
+            if (_activeRing != null)
+            {
+                _activeRing.BeginAnimation(Canvas.TopProperty, null);
+                _activeRing.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -2168,11 +3299,22 @@ namespace WindowDockHub
                 AppWorkStatus ws = st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle;
                 string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(ws) : string.Empty;
                 AppAvatarBadge host = new AppAvatarBadge(46, 42, 24, 10.5, 1.8, p.HoverRailBadgeStroke);
+                host.UseExternalSelectionRing = false;
                 host.Margin = new Thickness(0, 4, 0, 4);
                 host.Cursor = Cursors.Hand;
                 host.ToolTip = st.Config.Name + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty) + "（拖拽可排序，右键更多）";
                 host.SetContent(st.IconSource, st.Config.IsWebView, st.Config.ShouldApplyGeminiWidescreen(), st.Config.Name, p);
                 host.UpdateState(st.IsRunning, ws, isActive, p, p.HoverRailBadgeStroke, false);
+                if (manager.BrowserMonitor != null)
+                {
+                    BrowserAppMetrics bm = manager.BrowserMonitor.GetMetrics(st.Config.Id);
+                    host.UpdateBrowserBadges(
+                        bm.HasActiveDownload,
+                        bm.DownloadProgress,
+                        bm.UnreadCount,
+                        manager.Config.DoNotDisturb,
+                        p.HoverRailBadgeStroke);
+                }
                 _hoverBadges[st.Config.Id] = host;
                 ManagedAppState cap = st;
                 int capIdx = i;
@@ -2226,7 +3368,8 @@ namespace WindowDockHub
                     }
                     else
                     {
-                        manager.SwitchToApp(cap.Config.Id);
+                        if (_onSwitchApp != null) _onSwitchApp(cap.Config.Id);
+                        else manager.SwitchToApp(cap.Config.Id);
                     }
                 };
                 host.LostMouseCapture += delegate(object s, MouseEventArgs e)
@@ -2240,6 +3383,7 @@ namespace WindowDockHub
                 };
                 _appsPanel.Children.Add(host);
             }
+            UpdateHoverActiveRing(manager, p, true);
 
             _addBtn.Template = UiFactory.PillButtonTemplate(21, p.RailHover);
             _addBtn.Content = VectorIcons.PlusIcon(p.RailIcon, 6.5);

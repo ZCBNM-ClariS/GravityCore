@@ -1,4 +1,5 @@
-﻿using System;
+﻿// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+using System;
 using System.Threading;
 using System.Windows;
 
@@ -22,6 +23,21 @@ namespace WindowDockHub
                 NativeMethods.SetThreadDpiHostingBehavior(NativeMethods.DPI_HOSTING_BEHAVIOR_MIXED);
             }
             catch { }
+
+            bool startMinimized = false;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (string.Equals(args[i], "--minimized", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(args[i], "/minimized", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(args[i], "-tray", StringComparison.OrdinalIgnoreCase))
+                    {
+                        startMinimized = true;
+                        break;
+                    }
+                }
+            }
 
             uint wakeMsg = NativeMethods.RegisterWindowMessage("WM_WINDOWDOCKHUB_WAKE_V1");
             uint exitMsg = NativeMethods.RegisterWindowMessage("WM_WINDOWDOCKHUB_GRACEFUL_EXIT_V1");
@@ -63,8 +79,16 @@ namespace WindowDockHub
                     HiddenStateStore.RecoverOrphanedHiddenWindows();
                 };
 
-                _mainWindow = new SidebarWindow(wakeMsg, exitMsg);
-                app.Run(_mainWindow);
+                _mainWindow = new SidebarWindow(wakeMsg, exitMsg, startMinimized);
+                if (startMinimized)
+                {
+                    _mainWindow.StartSilentInTray();
+                    app.Run();
+                }
+                else
+                {
+                    app.Run(_mainWindow);
+                }
             }
             catch (Exception ex)
             {

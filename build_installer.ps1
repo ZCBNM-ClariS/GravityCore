@@ -11,7 +11,7 @@ $iconPath = Join-Path $assetsDir 'app.ico'
 $pngPath = Join-Path $assetsDir 'gravitycore_icon.png'
 $manifestPath = Join-Path $root 'app.manifest'
 $setupSrc = Join-Path $root 'installer\GravityCoreSetup.cs'
-$setupOut = Join-Path $distDir 'GravityCore_Setup_v1.0.2.exe'
+$setupOut = Join-Path $distDir 'GravityCore_Setup_v1.1.5.exe'
 
 foreach ($f in @($exePath, $wv2Core, $wv2Wpf, $wv2Loader, $iconPath, $pngPath, $manifestPath, $setupSrc)) {
     if (-not (Test-Path $f)) { throw "缺少构建输入文件: $f" }
@@ -23,6 +23,7 @@ $fwDir = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 
 $args = @(
     '/nologo',
+    '/codepage:65001',
     '/target:winexe',
     '/optimize+',
     '/platform:x64',

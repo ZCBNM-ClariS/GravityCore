@@ -1,5 +1,7 @@
-﻿using System;
+﻿// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Runtime.InteropServices;
 
 namespace WindowDockHub
@@ -49,6 +51,7 @@ namespace WindowDockHub
             wcPane.hInstance = hInst;
             wcPane.lpszClassName = PaneClassName;
             wcPane.hCursor = NativeMethods.LoadCursorW(IntPtr.Zero, new IntPtr(32512)); // IDC_ARROW
+            wcPane.hbrBackground = NativeMethods.CreateSolidBrush(PaneBgColorRef());
             NativeMethods.RegisterClassW(ref wcPane);
 
             _edgeProcDelegate = new NativeMethods.WndProcDelegate(EdgeWndProc);
@@ -156,13 +159,14 @@ namespace WindowDockHub
                                 NativeMethods.IsWindowVisible(child) &&
                                 !NativeMethods.IsHungAppWindow(child))
                             {
-                                IntPtr cur = NativeMethods.GetFocus();
-                                bool alreadyFocused = (cur == child) || (cur != IntPtr.Zero && NativeMethods.IsChild(child, cur));
-                                if (!alreadyFocused)
+                                if (!ep.HasCorrectKeyboardFocus())
                                 {
-                                    NativeMethods.SetFocus(child);
+                                    ep.FocusChild(true);
                                 }
-                                ep.SyncScreenPos(false);
+                                else
+                                {
+                                    ep.SyncScreenPos(true);
+                                }
                             }
                         }
                     }
@@ -474,6 +478,19 @@ namespace WindowDockHub
             get { return ChildHwnd != IntPtr.Zero && NativeMethods.IsWindow(ChildHwnd) && PaneHwnd != IntPtr.Zero && NativeMethods.IsWindow(PaneHwnd); }
         }
 
+        public Bitmap CaptureSnapshot()
+        {
+            if (!IsValid) return null;
+            try
+            {
+                return TaskbarThumbnailHelper.CaptureVisibleWindowBitmap(ChildHwnd);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         public void RefreshTheme()
         {
             if (PaneHwnd != IntPtr.Zero && NativeMethods.IsWindow(PaneHwnd))
@@ -512,6 +529,10 @@ namespace WindowDockHub
 
             bool aligned = FitChildAsync();
             SyncEdgeOverlay(active && visible && !NativeMethods.IsZoomed(HostHwnd));
+            if (aligned && active && visible && !resizing)
+            {
+                SyncScreenPos(true);
+            }
             return aligned;
         }
 
@@ -526,9 +547,11 @@ namespace WindowDockHub
         {
             if (!IsValid || NativeMethods.IsHungAppWindow(ChildHwnd)) return true;
 
-            RectPx paneRect;
-            if (!NativeMethods.GetRawRect(PaneHwnd, out paneRect)) return true;
-            if (paneRect.Width <= 1 || paneRect.Height <= 1) return true;
+            NativeMethods.RECT cr;
+            if (!NativeMethods.GetClientRect(PaneHwnd, out cr)) return true;
+            int paneW = cr.Right - cr.Left;
+            int paneH = cr.Bottom - cr.Top;
+            if (paneW <= 1 || paneH <= 1) return true;
 
             long cs = NativeMethods.GetWindowLongPtrValue(ChildHwnd, NativeMethods.GWL_STYLE);
             if ((cs & NativeMethods.WS_VISIBLE) == 0)
@@ -537,8 +560,11 @@ namespace WindowDockHub
             if (NativeMethods.IsIconic(ChildHwnd) || NativeMethods.IsZoomed(ChildHwnd))
                 NativeMethods.ShowWindowAsync(ChildHwnd, NativeMethods.SW_RESTORE);
 
+            RectPx paneClientScreen;
             RectPx contentRect;
-            if (GetContentRect(out contentRect) && contentRect.EqualsRect(paneRect))
+            if (NativeMethods.GetClientScreenRect(PaneHwnd, out paneClientScreen) &&
+                GetContentRect(out contentRect) &&
+                contentRect.EqualsRect(paneClientScreen))
             {
                 SyncScreenPos(false);
                 return true;
@@ -547,14 +573,15 @@ namespace WindowDockHub
             FrameDelta ins = NativeMethods.GetNcInsets(ChildHwnd);
             _hasLastScreenPos = false;
 
-            // Pure async SetWindowPos prevents cross-process resize deadlocks
+            // Pure async SetWindowPos prevents cross-process resize deadlocks;
+            // use exact physical ClientRect pixels to eliminate 1-2px DPI rounding seams.
             NativeMethods.SetWindowPos(
                 ChildHwnd,
                 IntPtr.Zero,
                 -ins.Left,
                 -ins.Top,
-                paneRect.Width + ins.Left + ins.Right,
-                paneRect.Height + ins.Top + ins.Bottom,
+                paneW + ins.Left + ins.Right,
+                paneH + ins.Top + ins.Bottom,
                 NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_ASYNCWINDOWPOS);
             return false;
         }
@@ -563,16 +590,20 @@ namespace WindowDockHub
         {
             if (!IsValid || NativeMethods.IsHungAppWindow(ChildHwnd)) return;
             if (NativeMethods.IsIconic(HostHwnd) || !NativeMethods.IsWindowVisible(HostHwnd)) return;
+            if (!NativeMethods.IsWindowVisible(PaneHwnd) || !NativeMethods.IsWindowVisible(ChildHwnd)) return;
 
             NativeMethods.POINT pt = new NativeMethods.POINT();
             pt.X = 0;
             pt.Y = 0;
             if (!NativeMethods.ClientToScreen(ChildHwnd, ref pt)) return;
+            if (pt.X <= -10000 || pt.Y <= -10000) return;
 
             if (!force && _hasLastScreenPos && _lastScreenX == pt.X && _lastScreenY == pt.Y) return;
             _hasLastScreenPos = true;
             _lastScreenX = pt.X;
             _lastScreenY = pt.Y;
+            // Send pure screen-absolute WM_MOVE only; NEVER follow with SetWindowPos(SWP_FRAMECHANGED),
+            // which dispatches parent-relative WM_MOVE(0,0) and resets Chromium/Electron IME anchors to (0,0).
             NativeMethods.PostMessage(ChildHwnd, NativeMethods.WM_MOVE, IntPtr.Zero, NativeMethods.PackLParam(pt.X, pt.Y));
         }
 
@@ -665,26 +696,172 @@ namespace WindowDockHub
             FitChildAsync();
         }
 
+        private static string GetWindowClassNameSafe(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd)) return string.Empty;
+            try
+            {
+                System.Text.StringBuilder sb = new System.Text.StringBuilder(128);
+                int len = NativeMethods.GetClassName(hwnd, sb, sb.Capacity);
+                return len > 0 ? sb.ToString() : string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        private static bool IsChromiumTopWindow(IntPtr hwnd)
+        {
+            string cls = GetWindowClassNameSafe(hwnd);
+            return cls.StartsWith("Chrome_WidgetWin_", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsLegacyOrDummyChild(IntPtr hwnd)
+        {
+            string cls = GetWindowClassNameSafe(hwnd);
+            return string.Equals(cls, "Chrome_RenderWidgetHostHWND", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(cls, "Intermediate D3D Window", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsWindowInSubtree(IntPtr root, IntPtr candidate)
+        {
+            return root != IntPtr.Zero && candidate != IntPtr.Zero &&
+                   (candidate == root || NativeMethods.IsChild(root, candidate));
+        }
+
+        public bool HasCorrectKeyboardFocus()
+        {
+            if (!IsValid) return false;
+            try
+            {
+                uint pid;
+                uint targetTid = NativeMethods.GetWindowThreadProcessId(ChildHwnd, out pid);
+                if (targetTid == 0) return false;
+                NativeMethods.GUITHREADINFO info = new NativeMethods.GUITHREADINFO();
+                info.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.GUITHREADINFO));
+                if (NativeMethods.GetGUIThreadInfo(targetTid, ref info))
+                {
+                    if (IsChromiumTopWindow(ChildHwnd))
+                    {
+                        // Modern Chromium/Electron owns ui::InputMethodWinTSF on Chrome_WidgetWin_1;
+                        // focus landing on Chrome_RenderWidgetHostHWND breaks TSF GetTextExt and sends IME to (0,0).
+                        return info.hwndFocus == ChildHwnd;
+                    }
+                    return IsWindowInSubtree(ChildHwnd, info.hwndFocus) && !IsLegacyOrDummyChild(info.hwndFocus);
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public bool HasKeyboardFocusInSubtree()
+        {
+            return HasCorrectKeyboardFocus();
+        }
+
+        private static IntPtr FindPreferredFocusTarget(IntPtr rootChild, uint targetTid)
+        {
+            if (rootChild == IntPtr.Zero || !NativeMethods.IsWindow(rootChild))
+                return IntPtr.Zero;
+
+            // Always focus the owning Chrome_WidgetWin_* window so TSF/IME TextInputClient stays attached.
+            if (IsChromiumTopWindow(rootChild))
+                return rootChild;
+
+            try
+            {
+                if (targetTid != 0)
+                {
+                    NativeMethods.GUITHREADINFO info = new NativeMethods.GUITHREADINFO();
+                    info.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.GUITHREADINFO));
+                    if (NativeMethods.GetGUIThreadInfo(targetTid, ref info) &&
+                        IsWindowInSubtree(rootChild, info.hwndFocus) &&
+                        NativeMethods.IsWindow(info.hwndFocus) &&
+                        NativeMethods.IsWindowVisible(info.hwndFocus) &&
+                        !IsLegacyOrDummyChild(info.hwndFocus))
+                    {
+                        return info.hwndFocus;
+                    }
+                }
+            }
+            catch { }
+
+            return rootChild;
+        }
+
         public bool FocusChild()
+        {
+            return FocusChild(true);
+        }
+
+        public bool FocusChild(bool forceSyncPos)
         {
             if (!IsValid || NativeMethods.IsHungAppWindow(ChildHwnd)) return false;
             if (!NativeMethods.IsWindowVisible(PaneHwnd) || !NativeMethods.IsWindowVisible(ChildHwnd)) return false;
+            if (ModalOpen || ClientDragActive) return false;
             try
             {
-                IntPtr cur = NativeMethods.GetFocus();
-                bool focused = (cur == ChildHwnd) || (cur != IntPtr.Zero && NativeMethods.IsChild(ChildHwnd, cur));
-                if (!focused)
+                uint pid;
+                uint targetTid = NativeMethods.GetWindowThreadProcessId(ChildHwnd, out pid);
+                uint curTid = NativeMethods.GetCurrentThreadId();
+                IntPtr focusTarget = FindPreferredFocusTarget(ChildHwnd, targetTid);
+
+                // Skip redundant AttachThreadInput/SetFocus when focus is already on the exact target to avoid disrupting TSF.
+                bool alreadyFocused = false;
+                try
                 {
-                    NativeMethods.SetFocus(ChildHwnd);
-                    IntPtr after = NativeMethods.GetFocus();
-                    focused = (after == ChildHwnd) || (after != IntPtr.Zero && NativeMethods.IsChild(ChildHwnd, after));
+                    if (targetTid != 0)
+                    {
+                        NativeMethods.GUITHREADINFO info = new NativeMethods.GUITHREADINFO();
+                        info.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.GUITHREADINFO));
+                        if (NativeMethods.GetGUIThreadInfo(targetTid, ref info) &&
+                            info.hwndFocus == focusTarget &&
+                            focusTarget != IntPtr.Zero)
+                        {
+                            alreadyFocused = true;
+                        }
+                    }
                 }
-                // Only send WM_NCACTIVATE, NEVER WM_ACTIVATE to WS_CHILD Chromium windows (prevents TSFBridge issues)
-                if (focused)
+                catch { }
+
+                bool focused = alreadyFocused;
+                if (!alreadyFocused)
                 {
-                    NativeMethods.PostMessage(ChildHwnd, NativeMethods.WM_NCACTIVATE, new IntPtr(1), IntPtr.Zero);
+                    bool attached = false;
+                    try
+                    {
+                        if (targetTid != 0 && targetTid != curTid)
+                            attached = NativeMethods.AttachThreadInput(curTid, targetTid, true);
+
+                        if (focusTarget != IntPtr.Zero)
+                            NativeMethods.SetFocus(focusTarget);
+
+                        IntPtr after = NativeMethods.GetFocus();
+                        focused = IsChromiumTopWindow(ChildHwnd)
+                            ? (after == ChildHwnd)
+                            : (IsWindowInSubtree(ChildHwnd, after) && !IsLegacyOrDummyChild(after));
+                        if (!focused && focusTarget != ChildHwnd)
+                        {
+                            NativeMethods.SetFocus(ChildHwnd);
+                            after = NativeMethods.GetFocus();
+                            focused = IsWindowInSubtree(ChildHwnd, after);
+                        }
+                    }
+                    finally
+                    {
+                        if (attached)
+                            NativeMethods.AttachThreadInput(curTid, targetTid, false);
+                    }
+
+                    // Only send WM_NCACTIVATE, NEVER WM_ACTIVATE to WS_CHILD Chromium windows (prevents TSFBridge issues)
+                    if (focused)
+                    {
+                        NativeMethods.PostMessage(ChildHwnd, NativeMethods.WM_NCACTIVATE, new IntPtr(1), IntPtr.Zero);
+                    }
                 }
-                SyncScreenPos(false);
+
+                SyncScreenPos(forceSyncPos);
                 return focused;
             }
             catch

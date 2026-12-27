@@ -1,5 +1,7 @@
 # Build outputs
 dist/
+bin/
+obj/
 *.log
 *.tmp
 *.new
@@ -10,5 +12,7 @@ vendor/
 # IDE / OS metadata
 .vs/
 .vscode/
+*.user
+*.suo
 Thumbs.db
 Desktop.ini

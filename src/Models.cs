@@ -1,4 +1,5 @@
-﻿using System;
+﻿// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.Serialization;
@@ -16,6 +17,7 @@ namespace WindowDockHub
         Done,
         Proxy,
         Tun,
+        ProxyOff,
         Error
     }
 
@@ -24,41 +26,143 @@ namespace WindowDockHub
         Generic,
         Antigravity,
         Gemini,
-        FlClash
+        FlClash,
+        AiAssistant
     }
 
     public static class AppStatusHelper
     {
         public static AppStatusKind DetectKind(AppItemConfig cfg)
         {
-            if (cfg == null) return AppStatusKind.Generic;
-            string hay = ((cfg.Id ?? string.Empty) + " " +
-                          (cfg.Name ?? string.Empty) + " " +
-                          (cfg.ProcessName ?? string.Empty) + " " +
-                          (cfg.LaunchPath ?? string.Empty) + " " +
-                          (cfg.WebUrl ?? string.Empty)).ToLowerInvariant();
-
-            if (hay.IndexOf("antigravity") >= 0 || hay.IndexOf("反重力") >= 0)
-                return AppStatusKind.Antigravity;
-            if (hay.IndexOf("gemini") >= 0)
-                return AppStatusKind.Gemini;
-            if (hay.IndexOf("flclash") >= 0 || hay.IndexOf("clash") >= 0)
-                return AppStatusKind.FlClash;
-            return AppStatusKind.Generic;
+            return AppStatusRegistry.DetectKind(cfg);
         }
 
         public static string GetLabel(AppWorkStatus status)
         {
             switch (status)
             {
-                case AppWorkStatus.Working: return "工作中…";
-                case AppWorkStatus.Waiting: return "等待交互";
-                case AppWorkStatus.Done: return "新结果待查看";
-                case AppWorkStatus.Proxy: return "系统代理中";
-                case AppWorkStatus.Tun: return "TUN 模式";
-                case AppWorkStatus.Error: return "代理异常";
+                case AppWorkStatus.Working: return L.T("status.working");
+                case AppWorkStatus.Waiting: return L.T("status.waiting");
+                case AppWorkStatus.Done: return L.T("status.done");
+                case AppWorkStatus.Proxy: return L.T("status.proxy");
+                case AppWorkStatus.Tun: return L.T("status.tun");
+                case AppWorkStatus.ProxyOff: return L.T("status.proxy_off");
+                case AppWorkStatus.Error: return L.T("status.error");
                 default: return string.Empty;
             }
+        }
+    }
+
+    [DataContract]
+    public class AiStatusRuleConfig
+    {
+        [DataMember]
+        public string Id { get; set; }
+
+        [DataMember]
+        public string Name { get; set; }
+
+        [DataMember]
+        public string Keywords { get; set; }
+
+        [DataMember]
+        public string Kind { get; set; }
+
+        [DataMember]
+        public string HostFilters { get; set; }
+
+        [DataMember]
+        public string StatusJsonPath { get; set; }
+
+        [DataMember]
+        public string WorkingSelectors { get; set; }
+
+        [DataMember]
+        public string WaitingSelectors { get; set; }
+
+        [DataMember]
+        public string DoneSelectors { get; set; }
+
+        [DataMember]
+        public bool Enabled { get; set; }
+
+        public AiStatusRuleConfig()
+        {
+            Id = Guid.NewGuid().ToString("N");
+            Name = string.Empty;
+            Keywords = string.Empty;
+            Kind = "ai";
+            HostFilters = string.Empty;
+            StatusJsonPath = string.Empty;
+            WorkingSelectors = string.Empty;
+            WaitingSelectors = string.Empty;
+            DoneSelectors = string.Empty;
+            Enabled = true;
+        }
+    }
+
+    [DataContract]
+    public class HotkeyBindingConfig
+    {
+        [DataMember]
+        public string ActionId { get; set; }
+
+        [DataMember]
+        public string Modifiers { get; set; }
+
+        [DataMember]
+        public string KeyName { get; set; }
+
+        public HotkeyBindingConfig()
+        {
+            ActionId = string.Empty;
+            Modifiers = "Alt";
+            KeyName = string.Empty;
+        }
+
+        public HotkeyBindingConfig(string actionId, string modifiers, string keyName)
+        {
+            ActionId = actionId;
+            Modifiers = modifiers;
+            KeyName = keyName;
+        }
+
+        public string DisplayText
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(KeyName)) return "-";
+                if (string.IsNullOrEmpty(Modifiers)) return KeyName;
+                return Modifiers + " + " + KeyName;
+            }
+        }
+    }
+
+    [DataContract]
+    public class SplitPresetConfig
+    {
+        [DataMember]
+        public string Id { get; set; }
+
+        [DataMember]
+        public string Name { get; set; }
+
+        [DataMember]
+        public string LeftAppId { get; set; }
+
+        [DataMember]
+        public string RightAppId { get; set; }
+
+        [DataMember]
+        public double SplitRatio { get; set; }
+
+        public SplitPresetConfig()
+        {
+            Id = Guid.NewGuid().ToString("N");
+            Name = string.Empty;
+            LeftAppId = string.Empty;
+            RightAppId = string.Empty;
+            SplitRatio = 0.5;
         }
     }
 
@@ -98,6 +202,18 @@ namespace WindowDockHub
         [DataMember]
         public bool EnableWidescreenPatch { get; set; }
 
+        [DataMember]
+        public string StatusRuleId { get; set; }
+
+        [DataMember]
+        public bool IsMuted { get; set; }
+
+        [DataMember]
+        public bool IsDetached { get; set; }
+
+        [DataMember]
+        public bool ExcludeFromHibernation { get; set; }
+
         public bool IsWebView
         {
             get { return string.Equals(Kind, "webview", StringComparison.OrdinalIgnoreCase); }
@@ -105,10 +221,7 @@ namespace WindowDockHub
 
         public bool ShouldApplyGeminiWidescreen()
         {
-            if (!IsWebView) return false;
-            if (EnableWidescreenPatch) return true;
-            if (!string.IsNullOrEmpty(WebUrl) && WebUrl.IndexOf("gemini.google.com", StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
+            // v1.1.0: Gemini widescreen patch disabled by design
             return false;
         }
 
@@ -125,6 +238,10 @@ namespace WindowDockHub
             Kind = "native";
             WebUrl = string.Empty;
             EnableWidescreenPatch = false;
+            StatusRuleId = "auto";
+            IsMuted = false;
+            IsDetached = false;
+            ExcludeFromHibernation = false;
         }
     }
 
@@ -212,6 +329,82 @@ namespace WindowDockHub
         [DataMember]
         public bool GeminiWidescreenInitialized { get; set; }
 
+        // v1.1.0 additions
+        [DataMember]
+        public string Language { get; set; }
+
+        [DataMember]
+        public bool EnableBackdropBlur { get; set; }
+
+        [DataMember]
+        public bool BackdropBlurInitialized { get; set; }
+
+        [DataMember]
+        public bool LowOverheadMode { get; set; }
+
+        [DataMember]
+        public string SidebarDockSide { get; set; }
+
+        [DataMember]
+        public bool StartMinimizedToTray { get; set; }
+
+        [DataMember]
+        public bool DoNotDisturb { get; set; }
+
+        [DataMember]
+        public double SplitRatio { get; set; }
+
+        [DataMember]
+        public bool LastSplitEnabled { get; set; }
+
+        [DataMember]
+        public string LastSplitLeftAppId { get; set; }
+
+        [DataMember]
+        public string LastSplitRightAppId { get; set; }
+
+        [DataMember]
+        public List<SplitPresetConfig> SplitPresets { get; set; }
+
+        [DataMember]
+        public bool AutoCheckUpdates { get; set; }
+
+        [DataMember]
+        public bool AutoCheckUpdatesInitialized { get; set; }
+
+        [DataMember]
+        public bool AutoDownloadUpdates { get; set; }
+
+        [DataMember]
+        public string UpdateRepo { get; set; }
+
+        [DataMember]
+        public string IgnoredUpdateVersion { get; set; }
+
+        [DataMember]
+        public List<HotkeyBindingConfig> Hotkeys { get; set; }
+
+        [DataMember]
+        public bool RadialMenuEnabled { get; set; }
+
+        [DataMember]
+        public bool RadialMenuEnabledInitialized { get; set; }
+
+        [DataMember]
+        public bool RadialMenuGlobalTrigger { get; set; }
+
+        [DataMember]
+        public bool EnableAppHibernation { get; set; }
+
+        [DataMember]
+        public int HibernationTimeoutMinutes { get; set; }
+
+        [DataMember]
+        public List<string> HibernationWhitelistAppIds { get; set; }
+
+        [DataMember]
+        public List<AiStatusRuleConfig> AiStatusRules { get; set; }
+
         public DockConfig()
         {
             Apps = new List<AppItemConfig>();
@@ -231,10 +424,49 @@ namespace WindowDockHub
             HostWidth = 1440;
             HostHeight = 900;
             HostMaximized = false;
-            GeminiWidescreenEnabled = true;
+            GeminiWidescreenEnabled = false;
             GeminiWidescreenWidthPercent = 92;
             GeminiWidescreenMaxWidthPx = 1200;
             GeminiWidescreenInitialized = true;
+            Language = L.LangAuto;
+            EnableBackdropBlur = true;
+            BackdropBlurInitialized = true;
+            LowOverheadMode = false;
+            SidebarDockSide = "left";
+            StartMinimizedToTray = false;
+            DoNotDisturb = false;
+            SplitRatio = 0.5;
+            LastSplitEnabled = false;
+            LastSplitLeftAppId = string.Empty;
+            LastSplitRightAppId = string.Empty;
+            SplitPresets = new List<SplitPresetConfig>();
+            AutoCheckUpdates = true;
+            AutoCheckUpdatesInitialized = true;
+            AutoDownloadUpdates = false;
+            UpdateRepo = "ZCBNM-ClariS/GravityCore";
+            IgnoredUpdateVersion = string.Empty;
+            Hotkeys = CreateDefaultHotkeys();
+            RadialMenuEnabled = true;
+            RadialMenuEnabledInitialized = true;
+            RadialMenuGlobalTrigger = false;
+            EnableAppHibernation = false;
+            HibernationTimeoutMinutes = 30;
+            HibernationWhitelistAppIds = new List<string>();
+            AiStatusRules = AppStatusRegistry.CreateDefaultRules();
+        }
+
+        public static List<HotkeyBindingConfig> CreateDefaultHotkeys()
+        {
+            List<HotkeyBindingConfig> list = new List<HotkeyBindingConfig>();
+            list.Add(new HotkeyBindingConfig("ToggleWindow", "Alt", "Space"));
+            list.Add(new HotkeyBindingConfig("PrevApp", "Alt", "Up"));
+            list.Add(new HotkeyBindingConfig("NextApp", "Alt", "Down"));
+            list.Add(new HotkeyBindingConfig("PrevAppAlt", "Alt", "Q"));
+            list.Add(new HotkeyBindingConfig("NextAppAlt", "Alt", "E"));
+            list.Add(new HotkeyBindingConfig("ToggleSidebar", "Alt", "B"));
+            list.Add(new HotkeyBindingConfig("OpenSettings", "Alt", "OemComma"));
+            list.Add(new HotkeyBindingConfig("JumpUnread", "Alt", "U"));
+            return list;
         }
     }
 
@@ -428,6 +660,26 @@ namespace WindowDockHub
         {
             get { return Path.Combine(StatusDir, "antigravity.json"); }
         }
+
+        public static string FaviconsDir
+        {
+            get
+            {
+                string dir = Path.Combine(DataDir, "favicons");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
+
+        public static string UpdatesDir
+        {
+            get
+            {
+                string dir = Path.Combine(DataDir, "updates");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
     }
 
     public static class Logger
@@ -466,6 +718,9 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
+        public const string AppVersion = "1.1.5";
+        public const string DeveloperName = "ClariS";
+        public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
 
         public static int NormalizeMaxWidthPx(int maxWidthPx)
@@ -498,7 +753,7 @@ namespace WindowDockHub
             cfg.LastActiveAppId = "gemini";
             cfg.QuickToggleKey = "Q";
             cfg.SplitScreenKey = "S";
-            cfg.GeminiWidescreenEnabled = true;
+            cfg.GeminiWidescreenEnabled = false;
             cfg.GeminiWidescreenWidthPercent = 92;
             cfg.GeminiWidescreenMaxWidthPx = 1200;
             cfg.GeminiWidescreenInitialized = true;
@@ -511,7 +766,8 @@ namespace WindowDockHub
             gemini.Name = "Gemini";
             gemini.Kind = "webview";
             gemini.WebUrl = DefaultGeminiUrl;
-            gemini.EnableWidescreenPatch = true;
+            gemini.EnableWidescreenPatch = false;
+            gemini.StatusRuleId = "gemini";
             gemini.ProcessName = string.Empty;
             gemini.LaunchPath = string.Empty;
             gemini.LaunchArgs = string.Empty;
@@ -628,6 +884,79 @@ namespace WindowDockHub
                 }
             }
 
+            // v1.1.0 migration & defaults
+            cfg.GeminiWidescreenEnabled = false;
+            cfg.LastSplitOrientation = "horizontal";
+
+            if (string.IsNullOrEmpty(cfg.Language))
+            {
+                cfg.Language = L.LangAuto;
+                changed = true;
+            }
+            else
+            {
+                cfg.Language = L.NormalizeMode(cfg.Language);
+            }
+            if (!cfg.BackdropBlurInitialized)
+            {
+                cfg.EnableBackdropBlur = true;
+                cfg.BackdropBlurInitialized = true;
+                changed = true;
+            }
+            if (!string.Equals(cfg.SidebarDockSide, "right", StringComparison.OrdinalIgnoreCase))
+            {
+                cfg.SidebarDockSide = "left";
+            }
+            if (cfg.SplitRatio < 0.25 || cfg.SplitRatio > 0.75)
+            {
+                cfg.SplitRatio = 0.5;
+                changed = true;
+            }
+            if (cfg.SplitPresets == null)
+            {
+                cfg.SplitPresets = new List<SplitPresetConfig>();
+                changed = true;
+            }
+            if (!cfg.AutoCheckUpdatesInitialized)
+            {
+                cfg.AutoCheckUpdates = true;
+                cfg.AutoCheckUpdatesInitialized = true;
+                changed = true;
+            }
+            if (string.IsNullOrEmpty(cfg.UpdateRepo))
+            {
+                cfg.UpdateRepo = DefaultUpdateRepo;
+                changed = true;
+            }
+            if (cfg.Hotkeys == null || cfg.Hotkeys.Count == 0)
+            {
+                cfg.Hotkeys = DockConfig.CreateDefaultHotkeys();
+                changed = true;
+            }
+            if (!cfg.RadialMenuEnabledInitialized)
+            {
+                cfg.RadialMenuEnabled = true;
+                cfg.RadialMenuEnabledInitialized = true;
+                changed = true;
+            }
+            if (cfg.HibernationTimeoutMinutes < 5 || cfg.HibernationTimeoutMinutes > 240)
+            {
+                cfg.HibernationTimeoutMinutes = 30;
+                changed = true;
+            }
+            if (cfg.HibernationWhitelistAppIds == null)
+            {
+                cfg.HibernationWhitelistAppIds = new List<string>();
+                changed = true;
+            }
+            if (cfg.AiStatusRules == null || cfg.AiStatusRules.Count == 0)
+            {
+                cfg.AiStatusRules = AppStatusRegistry.CreateDefaultRules();
+                changed = true;
+            }
+            AppStatusRegistry.LoadRules(cfg.AiStatusRules);
+            L.ApplyLanguage(cfg.Language, false);
+
             // Smooth migration: built-in Gemini entry upgrades to built-in WebView2 container
             for (int i = 0; i < cfg.Apps.Count; i++)
             {
@@ -637,12 +966,16 @@ namespace WindowDockHub
                 {
                     item.Kind = "webview";
                     if (string.IsNullOrEmpty(item.WebUrl)) item.WebUrl = DefaultGeminiUrl;
-                    item.EnableWidescreenPatch = true;
+                    item.EnableWidescreenPatch = false;
                     changed = true;
                 }
                 else if (string.IsNullOrEmpty(item.Kind))
                 {
                     item.Kind = "native";
+                }
+                if (string.IsNullOrEmpty(item.StatusRuleId))
+                {
+                    item.StatusRuleId = "auto";
                 }
             }
 

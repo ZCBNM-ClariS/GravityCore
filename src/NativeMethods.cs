@@ -1,4 +1,5 @@
-﻿using System;
+﻿// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -157,6 +158,7 @@ namespace WindowDockHub
         public const uint EVENT_OBJECT_SHOW = 0x8002;
         public const uint EVENT_OBJECT_HIDE = 0x8003;
         public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+        public const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
         public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
         public const int OBJID_WINDOW = 0;
@@ -165,7 +167,12 @@ namespace WindowDockHub
         public const int DWMNCRP_USEWINDOWSTYLE = 0;
         public const int DWMNCRP_DISABLED = 1;
         public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+        public const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
+        public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        public const int DWMWA_BORDER_COLOR = 34;
+        public const int DWMWA_CAPTION_COLOR = 35;
+        public const uint DWMWA_COLOR_NONE = 0xFFFFFFFEu;
         public const int DWMWCP_ROUND = 2;
 
         public const uint WM_MOVE = 0x0003;
@@ -185,10 +192,29 @@ namespace WindowDockHub
         public const uint WM_SYSCOMMAND = 0x0112;
         public const uint WM_EXITSIZEMOVE = 0x0232;
         public const uint WM_ENTERSIZEMOVE = 0x0231;
+        public const uint WM_DPICHANGED = 0x02E0;
         public const uint WM_ERASEBKGND = 0x0014;
+        public const uint WM_MOUSEMOVE = 0x0200;
         public const uint WM_LBUTTONDOWN = 0x0201;
         public const uint WM_RBUTTONDOWN = 0x0204;
         public const uint WM_MBUTTONDOWN = 0x0207;
+        public const uint WM_MOUSEWHEEL = 0x020A;
+        public const uint WM_KEYDOWN = 0x0100;
+        public const uint WM_KEYUP = 0x0101;
+        public const uint WM_SYSKEYDOWN = 0x0104;
+        public const uint WM_SYSKEYUP = 0x0105;
+        public const int WH_KEYBOARD_LL = 13;
+        public const int WH_MOUSE_LL = 14;
+        public const int VK_LMENU = 0xA4;
+        public const int VK_RMENU = 0xA5;
+        public const int VK_MENU = 0x12;
+        public const uint PROCESS_SET_INFORMATION = 0x0200;
+        public const uint PROCESS_SET_QUOTA = 0x0100;
+        public const uint BELOW_NORMAL_PRIORITY_CLASS = 0x00004000;
+        public const uint NORMAL_PRIORITY_CLASS = 0x00000020;
+        public const uint PROCESS_POWER_THROTTLING_CURRENT_VERSION = 1;
+        public const uint PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 0x1;
+        public const int ProcessPowerThrottling = 4;
         public const uint WM_PARENTNOTIFY = 0x0210;
         public const uint WM_PRINT = 0x0317;
         public const uint WM_PRINTCLIENT = 0x0318;
@@ -254,6 +280,9 @@ namespace WindowDockHub
 
         [DllImport("user32.dll")]
         public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
@@ -487,6 +516,32 @@ namespace WindowDockHub
         [DllImport("user32.dll")]
         public static extern short GetAsyncKeyState(int vKey);
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct LASTINPUTINFO
+        {
+            public uint cbSize;
+            public uint dwTime;
+        }
+
+        [DllImport("user32.dll")]
+        public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+        public static uint GetLastInputAgeMs()
+        {
+            try
+            {
+                LASTINPUTINFO lii = new LASTINPUTINFO();
+                lii.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+                if (!GetLastInputInfo(ref lii)) return uint.MaxValue;
+                uint nowTick = unchecked((uint)Environment.TickCount);
+                return unchecked(nowTick - lii.dwTime);
+            }
+            catch
+            {
+                return uint.MaxValue;
+            }
+        }
+
         [DllImport("user32.dll")]
         public static extern bool IsWindowEnabled(IntPtr hWnd);
 
@@ -584,6 +639,57 @@ namespace WindowDockHub
         [DllImport("user32.dll")]
         public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
 
+        public delegate IntPtr LowLevelHookProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MSLLHOOKSTRUCT
+        {
+            public POINT pt;
+            public uint mouseData;
+            public uint flags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KBDLLHOOKSTRUCT
+        {
+            public uint vkCode;
+            public uint scanCode;
+            public uint flags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct PROCESS_POWER_THROTTLING_STATE
+        {
+            public uint Version;
+            public uint ControlMask;
+            public uint StateMask;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelHookProc lpfn, IntPtr hMod, uint dwThreadId);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool SetProcessInformation(IntPtr hProcess, int ProcessInformationClass, ref PROCESS_POWER_THROTTLING_STATE ProcessInformation, uint ProcessInformationSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool SetPriorityClass(IntPtr hProcess, uint dwPriorityClass);
+
+        [DllImport("psapi.dll", SetLastError = true)]
+        public static extern bool EmptyWorkingSet(IntPtr hProcess);
+
+        [DllImport("user32.dll")]
+        public static extern bool InvalidateRgn(IntPtr hWnd, IntPtr hRgn, bool bErase);
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
 
@@ -613,6 +719,24 @@ namespace WindowDockHub
 
         [DllImport("user32.dll")]
         public static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        public static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
+
+        public static int GetDpiAwareSystemMetrics(int nIndex, IntPtr hwnd)
+        {
+            try
+            {
+                if (hwnd != IntPtr.Zero)
+                {
+                    uint dpi = GetDpiForWindow(hwnd);
+                    if (dpi >= 72 && dpi <= 480)
+                        return GetSystemMetricsForDpi(nIndex, dpi);
+                }
+            }
+            catch { }
+            return GetSystemMetrics(nIndex);
+        }
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
@@ -845,7 +969,38 @@ namespace WindowDockHub
             catch { }
         }
 
+        public static void ApplyDarkFrameAttributes(IntPtr hwnd, bool isDark, bool isMaximizedOrFullscreen)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                int darkVal = isDark ? 1 : 0;
+                try { DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkVal, sizeof(int)); } catch { }
+                try { DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref darkVal, sizeof(int)); } catch { }
+
+                // On Win11+, suppress bright/default 1px border completely when maximized or fullscreen,
+                // and tint it to match the active theme when windowed.
+                int borderColor;
+                if (isMaximizedOrFullscreen)
+                {
+                    borderColor = unchecked((int)DWMWA_COLOR_NONE);
+                }
+                else
+                {
+                    // COLORREF 0x00BBGGRR: #141518 (dark) / #F0F4FB (light)
+                    borderColor = isDark ? 0x00181514 : 0x00FBF4F0;
+                }
+                try { DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int)); } catch { }
+            }
+            catch { }
+        }
+
         public static void DisableBackdrop(IntPtr hwnd)
+        {
+            DisableBackdrop(hwnd, true, hwnd != IntPtr.Zero && IsZoomed(hwnd));
+        }
+
+        public static void DisableBackdrop(IntPtr hwnd, bool isDark, bool isMaximizedOrFullscreen)
         {
             if (hwnd == IntPtr.Zero) return;
             try
@@ -869,8 +1024,83 @@ namespace WindowDockHub
                 {
                     Marshal.FreeHGlobal(ptr);
                 }
+                // Keep full client glass frame margin (-1) so Win10 does not paint a 1px white NC border line;
+                // WPF solid background + WM_ERASEBKGND solid fill handle full opaque coverage cleanly.
+                ExtendGlassFrame(hwnd);
+                int backdropNone = 1; // DWMSBT_NONE on Win11 22H2+
+                try { DwmSetWindowAttribute(hwnd, 38, ref backdropNone, sizeof(int)); } catch { }
+                ApplyDarkFrameAttributes(hwnd, isDark, isMaximizedOrFullscreen);
             }
             catch { }
+        }
+
+        public static System.Drawing.Bitmap CaptureScreenRectBitmap(RectPx screenRect)
+        {
+            if (screenRect.Width < 16 || screenRect.Height < 16) return null;
+            System.Drawing.Bitmap bmp = null;
+            try
+            {
+                bmp = new System.Drawing.Bitmap(screenRect.Width, screenRect.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bmp))
+                {
+                    g.CopyFromScreen(
+                        screenRect.Left,
+                        screenRect.Top,
+                        0,
+                        0,
+                        new System.Drawing.Size(screenRect.Width, screenRect.Height),
+                        System.Drawing.CopyPixelOperation.SourceCopy);
+                }
+                return bmp;
+            }
+            catch
+            {
+                if (bmp != null) bmp.Dispose();
+                return null;
+            }
+        }
+
+        public static bool SetProcessEcoQoS(uint pid, bool enableEco, bool trimWorkingSet)
+        {
+            if (pid == 0) return false;
+            IntPtr hProc = IntPtr.Zero;
+            try
+            {
+                uint access = PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION;
+                if (trimWorkingSet) access |= PROCESS_SET_QUOTA;
+                hProc = OpenProcess(access, false, pid);
+                if (hProc == IntPtr.Zero) return false;
+
+                PROCESS_POWER_THROTTLING_STATE state = new PROCESS_POWER_THROTTLING_STATE();
+                state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+                state.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+                state.StateMask = enableEco ? PROCESS_POWER_THROTTLING_EXECUTION_SPEED : 0;
+                try
+                {
+                    SetProcessInformation(hProc, ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf(typeof(PROCESS_POWER_THROTTLING_STATE)));
+                }
+                catch { }
+
+                try
+                {
+                    SetPriorityClass(hProc, enableEco ? BELOW_NORMAL_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS);
+                }
+                catch { }
+
+                if (enableEco && trimWorkingSet)
+                {
+                    try { EmptyWorkingSet(hProc); } catch { }
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (hProc != IntPtr.Zero) CloseHandle(hProc);
+            }
         }
 
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -1566,17 +1796,42 @@ namespace WindowDockHub
             }
         }
 
+        private static int _win11ToolbarFailCount;
+        private static bool _win11ToolbarDisabled;
+
+        public static void ResetToolbarCircuitBreaker()
+        {
+            _win11ToolbarFailCount = 0;
+            _win11ToolbarDisabled = false;
+        }
+
         private static void ScanAndHideToolbar(IntPtr tb, List<AppItemConfig> apps, uint selfPid, IntPtr selfHwnd)
         {
-            int count = NativeMethods.SendMessage(tb, NativeMethods.TB_BUTTONCOUNT, IntPtr.Zero, IntPtr.Zero).ToInt32();
+            if (_win11ToolbarDisabled) return;
+            if (tb == IntPtr.Zero || !NativeMethods.IsWindow(tb)) return;
+
+            int count = 0;
+            try
+            {
+                count = NativeMethods.SendMessage(tb, NativeMethods.TB_BUTTONCOUNT, IntPtr.Zero, IntPtr.Zero).ToInt32();
+            }
+            catch
+            {
+                RecordToolbarFailure("TB_BUTTONCOUNT exception");
+                return;
+            }
             if (count <= 0) return;
 
-            uint exPid;
+            uint exPid = 0;
             NativeMethods.GetWindowThreadProcessId(tb, out exPid);
             if (exPid == 0) return;
 
             IntPtr hProc = NativeMethods.OpenProcess(0x0010 | 0x0008 | 0x0020, false, exPid);
-            if (hProc == IntPtr.Zero) return;
+            if (hProc == IntPtr.Zero)
+            {
+                RecordToolbarFailure("OpenProcess failed on explorer toolbar");
+                return;
+            }
 
             int szBtn = Marshal.SizeOf(typeof(TBBUTTON64));
             int szTd = Marshal.SizeOf(typeof(TRAYDATA));
@@ -1584,11 +1839,13 @@ namespace WindowDockHub
             if (remoteBuf == IntPtr.Zero)
             {
                 NativeMethods.CloseHandle(hProc);
+                RecordToolbarFailure("VirtualAllocEx failed on explorer toolbar");
                 return;
             }
 
             IntPtr localBtn = Marshal.AllocHGlobal(szBtn);
             IntPtr localTd = Marshal.AllocHGlobal(szTd);
+            int readFailInPass = 0;
             try
             {
                 for (int i = 0; i < count; i++)
@@ -1596,12 +1853,18 @@ namespace WindowDockHub
                     NativeMethods.SendMessage(tb, NativeMethods.TB_GETBUTTON, new IntPtr(i), remoteBuf);
                     IntPtr bytesRead;
                     if (!NativeMethods.ReadProcessMemory(hProc, remoteBuf, localBtn, (uint)szBtn, out bytesRead))
+                    {
+                        readFailInPass++;
                         continue;
+                    }
 
                     TBBUTTON64 btn = (TBBUTTON64)Marshal.PtrToStructure(localBtn, typeof(TBBUTTON64));
                     if (btn.dwData == IntPtr.Zero) continue;
                     if (!NativeMethods.ReadProcessMemory(hProc, btn.dwData, localTd, (uint)szTd, out bytesRead))
+                    {
+                        readFailInPass++;
                         continue;
+                    }
 
                     TRAYDATA td = (TRAYDATA)Marshal.PtrToStructure(localTd, typeof(TRAYDATA));
                     if (td.hwnd == IntPtr.Zero || td.hwnd == selfHwnd) continue;
@@ -1624,10 +1887,18 @@ namespace WindowDockHub
                         }
                     }
                 }
+                if (count > 0 && readFailInPass >= count)
+                {
+                    RecordToolbarFailure("Win11 taskbar toolbar read returned 0 valid items");
+                }
+                else
+                {
+                    _win11ToolbarFailCount = 0;
+                }
             }
             catch (Exception ex)
             {
-                Logger.Error("ScanAndHideToolbar failed", ex);
+                RecordToolbarFailure(ex.Message);
             }
             finally
             {
@@ -1635,6 +1906,20 @@ namespace WindowDockHub
                 Marshal.FreeHGlobal(localBtn);
                 NativeMethods.VirtualFreeEx(hProc, remoteBuf, 0, 0x8000);
                 NativeMethods.CloseHandle(hProc);
+            }
+        }
+
+        private static void RecordToolbarFailure(string reason)
+        {
+            _win11ToolbarFailCount++;
+            if (_win11ToolbarFailCount == 1)
+            {
+                Logger.Info("TrayConsolidator toolbar scan skipped (Win11/policy compatibility): " + reason);
+            }
+            if (_win11ToolbarFailCount >= 3)
+            {
+                _win11ToolbarDisabled = true;
+                Logger.Info("TrayConsolidator circuit breaker tripped after " + _win11ToolbarFailCount + " failures; silencing further ToolbarWindow32 scans.");
             }
         }
 

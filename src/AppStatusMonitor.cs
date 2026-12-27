@@ -1,3 +1,4 @@
+// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -66,11 +67,18 @@ namespace WindowDockHub
         private int _tickBusy;
         private bool _disposed;
 
-        // Antigravity hook snapshot
+        // Antigravity hook snapshot + file change cache
         private string _agyRawState = "idle";
         private long _agyMaxDoneSeq;
         private bool _agyBaselineSet;
         private long _agyAckDoneSeq;
+        private DateTime _agyLastWriteUtc = DateTime.MinValue;
+        private long _agyLastFileLen = -1;
+        private DateTime _agyLastReadUtc = DateTime.MinValue;
+        private bool _agyMissingLogged;
+        private bool _agyLastLoggedActive;
+        private AppWorkStatus _agyLastLoggedStatus = AppWorkStatus.Idle;
+        private bool _agyProbeLoggedOnce;
 
         // Gemini desktop log tailing
         private string _geminiLogPath;
@@ -80,20 +88,39 @@ namespace WindowDockHub
         private long _geminiLogDoneSeq;
         private DateTime _geminiLogWorkingSinceUtc = DateTime.MinValue;
 
-        // FlClash probing cache
+        // FlClash probing cache (4s interval)
         private DateTime _flClashPrefsMtime = DateTime.MinValue;
         private int _flClashPort = 7890;
         private string _flClashTunDevice = "FlClash";
         private int _flClashPortFailCount;
-        private int _flClashTickCounter;
-        private AppWorkStatus _flClashCachedStatus = AppWorkStatus.Idle;
+        private DateTime _lastFlClashProbeUtc = DateTime.MinValue;
+        private AppWorkStatus _flClashCachedStatus = AppWorkStatus.ProxyOff;
+
+        private static readonly string[] ProxyCoreProcessNames = new string[]
+        {
+            "FlClashCore",
+            "verge-mihomo",
+            "verge-mihomo-alpha",
+            "mihomo",
+            "mihomo-alpha",
+            "clash-meta",
+            "clash-verge",
+            "clash-nyanpasu",
+            "clash-core",
+            "clash-win64",
+            "clash-rs",
+            "clash"
+        };
 
         private static readonly Regex IsoTimeRegex = new Regex(@"\[(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\]", RegexOptions.Compiled);
         private static readonly Regex MixedPortRegex = new Regex("\"mixed-port\"\\s*:\\s*(\\d+)", RegexOptions.Compiled);
         private static readonly Regex TunDeviceRegex = new Regex("\"device\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.Compiled);
         private static readonly Regex ProxyPortRegex = new Regex(@":(\d{2,5})(?:\b|$)", RegexOptions.Compiled);
         private static readonly Regex JsonDoneSeqRegex = new Regex("\"doneSeq\"\\s*:\\s*(\\d+)", RegexOptions.Compiled);
-        private static readonly Regex JsonSessionBlockRegex = new Regex("\"state\"\\s*:\\s*\"([^\"]+)\"[^}]*\"updatedAt\"\\s*:\\s*(\\d+)(?:[^}]*\"doneSeq\"\\s*:\\s*(\\d+))?", RegexOptions.Compiled);
+        private static readonly Regex JsonObjectBlockRegex = new Regex(@"\{[^{}]+\}", RegexOptions.Compiled);
+        private static readonly Regex JsonStateFieldRegex = new Regex("\"state\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.Compiled);
+        private static readonly Regex JsonUpdatedAtFieldRegex = new Regex("\"updatedAt\"\\s*:\\s*(\\d+)", RegexOptions.Compiled);
+        private static readonly Regex JsonDoneSeqFieldRegex = new Regex("\"doneSeq\"\\s*:\\s*(\\d+)", RegexOptions.Compiled);
 
         public AppStatusMonitor(
             Func<List<ManagedAppState>> getAppsSnapshot,
@@ -174,11 +201,10 @@ namespace WindowDockHub
                 ReadAntigravityStatusFile(false);
                 TailGeminiLog();
 
-                _flClashTickCounter++;
-                bool checkFlClash = (_flClashTickCounter == 1 || _flClashTickCounter >= 3);
-                if (checkFlClash)
+                DateTime nowUtc = DateTime.UtcNow;
+                if (_lastFlClashProbeUtc == DateTime.MinValue || (nowUtc - _lastFlClashProbeUtc).TotalMilliseconds >= 4000.0)
                 {
-                    _flClashTickCounter = 1;
+                    _lastFlClashProbeUtc = nowUtc;
                     _flClashCachedStatus = ProbeFlClashStatus();
                 }
 
@@ -347,12 +373,72 @@ namespace WindowDockHub
             }
         }
 
+        private string ResolveAntigravityStatusFilePath()
+        {
+            try
+            {
+                List<AiStatusRuleConfig> rules = AppStatusRegistry.GetRulesSnapshot();
+                for (int i = 0; i < rules.Count; i++)
+                {
+                    AiStatusRuleConfig r = rules[i];
+                    if (r != null && r.Enabled &&
+                        string.Equals(r.Kind, "antigravity", StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrEmpty(r.StatusJsonPath))
+                    {
+                        string expanded = Environment.ExpandEnvironmentVariables(r.StatusJsonPath.Trim());
+                        if (!string.IsNullOrEmpty(expanded))
+                            return expanded;
+                    }
+                }
+            }
+            catch { }
+            return AppPaths.AntigravityStatusFile;
+        }
+
         private void ReadAntigravityStatusFile(bool isBaseline)
         {
-            string filePath = AppPaths.AntigravityStatusFile;
-            if (!File.Exists(filePath)) return;
+            string filePath = ResolveAntigravityStatusFilePath();
+            if (!File.Exists(filePath))
+            {
+                if (isBaseline && !_agyBaselineSet)
+                {
+                    _agyBaselineSet = true;
+                }
+                if (!_agyMissingLogged)
+                {
+                    _agyMissingLogged = true;
+                    Logger.Info("AppStatusMonitor: Antigravity status file not found yet: " + filePath);
+                }
+                return;
+            }
+            _agyMissingLogged = false;
+
+            DateTime mtime = DateTime.MinValue;
+            long len = -1;
+            bool hasMeta = false;
+            try
+            {
+                FileInfo fi = new FileInfo(filePath);
+                mtime = fi.LastWriteTimeUtc;
+                len = fi.Length;
+                hasMeta = true;
+
+                bool fileUnchanged = !isBaseline && _agyBaselineSet && mtime == _agyLastWriteUtc && len == _agyLastFileLen;
+                if (fileUnchanged)
+                {
+                    // Allow periodic re-evaluation when working/waiting so 15/30 min stale timeouts still fire
+                    bool needStaleCheck = (_agyRawState != "idle") &&
+                                          ((DateTime.UtcNow - _agyLastReadUtc).TotalSeconds >= 10.0);
+                    if (!needStaleCheck)
+                    {
+                        return;
+                    }
+                }
+            }
+            catch { }
 
             string json = null;
+            Exception lastReadEx = null;
             for (int attempt = 0; attempt < 3; attempt++)
             {
                 try
@@ -362,14 +448,23 @@ namespace WindowDockHub
                     {
                         json = sr.ReadToEnd();
                     }
+                    lastReadEx = null;
                     break;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    lastReadEx = ex;
                     Thread.Sleep(25);
                 }
             }
-            if (string.IsNullOrEmpty(json)) return;
+            if (string.IsNullOrEmpty(json))
+            {
+                if (lastReadEx != null)
+                {
+                    Logger.Error("AppStatusMonitor: Failed reading Antigravity status file: " + filePath, lastReadEx);
+                }
+                return;
+            }
 
             long nowMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
             bool hasWaiting = false;
@@ -378,32 +473,37 @@ namespace WindowDockHub
 
             try
             {
-                // Manual lightweight regex parse avoids DataContract dictionary quirks on .NET 4.x
-                MatchCollection matches = JsonSessionBlockRegex.Matches(json);
-                if (matches.Count > 0)
+                // Parse each innermost {...} object independently so JSON key order never breaks detection
+                MatchCollection blocks = JsonObjectBlockRegex.Matches(json);
+                bool parsedAnySession = false;
+                for (int i = 0; i < blocks.Count; i++)
                 {
-                    for (int i = 0; i < matches.Count; i++)
-                    {
-                        string st = matches[i].Groups[1].Value;
-                        long upd = 0;
-                        long.TryParse(matches[i].Groups[2].Value, out upd);
-                        long dSeq = 0;
-                        if (matches[i].Groups[3].Success)
-                            long.TryParse(matches[i].Groups[3].Value, out dSeq);
+                    string block = blocks[i].Value;
+                    Match sm = JsonStateFieldRegex.Match(block);
+                    if (!sm.Success) continue;
 
-                        long ageMs = nowMs - upd;
-                        if (string.Equals(st, "waiting", StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (ageMs <= 30L * 60L * 1000L) hasWaiting = true;
-                        }
-                        else if (string.Equals(st, "working", StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (ageMs <= 15L * 60L * 1000L) hasWorking = true;
-                        }
-                        if (dSeq > maxDone) maxDone = dSeq;
+                    parsedAnySession = true;
+                    string st = sm.Groups[1].Value;
+                    long upd = 0;
+                    Match um = JsonUpdatedAtFieldRegex.Match(block);
+                    if (um.Success) long.TryParse(um.Groups[1].Value, out upd);
+                    long dSeq = 0;
+                    Match dm = JsonDoneSeqFieldRegex.Match(block);
+                    if (dm.Success) long.TryParse(dm.Groups[1].Value, out dSeq);
+
+                    long ageMs = upd > 0 ? (nowMs - upd) : 0;
+                    if (string.Equals(st, "waiting", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (ageMs <= 30L * 60L * 1000L) hasWaiting = true;
                     }
+                    else if (string.Equals(st, "working", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (ageMs <= 15L * 60L * 1000L) hasWorking = true;
+                    }
+                    if (dSeq > maxDone) maxDone = dSeq;
                 }
-                else
+
+                if (!parsedAnySession)
                 {
                     // Fallback: scan all doneSeq values
                     MatchCollection dMatches = JsonDoneSeqRegex.Matches(json);
@@ -415,25 +515,45 @@ namespace WindowDockHub
                     }
                 }
             }
-            catch { return; }
+            catch (Exception ex)
+            {
+                Logger.Error("AppStatusMonitor: Failed parsing Antigravity status JSON: " + filePath, ex);
+                return;
+            }
 
+            // Only advance file cache AFTER successful read and parse
+            if (hasMeta)
+            {
+                _agyLastWriteUtc = mtime;
+                _agyLastFileLen = len;
+            }
+            _agyLastReadUtc = DateTime.UtcNow;
+
+            string nextRaw = hasWaiting ? "waiting" : (hasWorking ? "working" : "idle");
+            bool rawChanged = false;
+            long prevMaxDone = 0;
             lock (_lock)
             {
+                prevMaxDone = _agyMaxDoneSeq;
                 if (isBaseline || !_agyBaselineSet)
                 {
                     _agyBaselineSet = true;
                     _agyAckDoneSeq = maxDone;
                     _agyMaxDoneSeq = maxDone;
-                    _agyRawState = hasWaiting ? "waiting" : (hasWorking ? "working" : "idle");
+                    _agyRawState = nextRaw;
+                    Logger.Info("AppStatusMonitor: Antigravity baseline loaded from " + filePath + " raw=" + nextRaw + " maxDone=" + maxDone);
                     return;
                 }
 
-                if (hasWaiting) _agyRawState = "waiting";
-                else if (hasWorking) _agyRawState = "working";
-                else _agyRawState = "idle";
-
+                rawChanged = !string.Equals(_agyRawState, nextRaw, StringComparison.Ordinal);
+                _agyRawState = nextRaw;
                 if (maxDone > _agyMaxDoneSeq)
                     _agyMaxDoneSeq = maxDone;
+            }
+
+            if (rawChanged || maxDone > prevMaxDone)
+            {
+                Logger.Info("AppStatusMonitor: Antigravity status updated raw=" + nextRaw + " maxDone=" + maxDone + " path=" + filePath);
             }
         }
 
@@ -667,8 +787,10 @@ namespace WindowDockHub
                             (!string.IsNullOrEmpty(_flClashTunDevice) && name.IndexOf(_flClashTunDevice, StringComparison.OrdinalIgnoreCase) >= 0) ||
                             name.IndexOf("FlClash", StringComparison.OrdinalIgnoreCase) >= 0 ||
                             name.IndexOf("Clash", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            name.IndexOf("Mihomo", StringComparison.OrdinalIgnoreCase) >= 0 ||
                             desc.IndexOf("Meta Tunnel", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            desc.IndexOf("Wintun", StringComparison.OrdinalIgnoreCase) >= 0;
+                            desc.IndexOf("Wintun", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            desc.IndexOf("Mihomo", StringComparison.OrdinalIgnoreCase) >= 0;
 
                         if (isTunLike)
                         {
@@ -697,26 +819,14 @@ namespace WindowDockHub
                 }
                 catch { physicalNetUp = true; }
 
-                bool coreAlive = false;
-                try
-                {
-                    Process[] procs = Process.GetProcessesByName("FlClashCore");
-                    coreAlive = (procs != null && procs.Length > 0);
-                    if (procs != null)
-                    {
-                        for (int i = 0; i < procs.Length; i++)
-                        {
-                            try { procs[i].Dispose(); } catch { }
-                        }
-                    }
-                }
-                catch { coreAlive = true; }
+                bool coreAlive = IsAnyProxyCoreAlive();
 
+                bool portOk = false;
                 bool portFailed = false;
                 if (sysProxyOn || tunUp)
                 {
-                    bool ok = TcpProbeLocalhost(probePort, 400);
-                    if (ok)
+                    portOk = TcpProbeLocalhost(probePort, 400);
+                    if (portOk)
                     {
                         _flClashPortFailCount = 0;
                     }
@@ -731,16 +841,51 @@ namespace WindowDockHub
                     _flClashPortFailCount = 0;
                 }
 
-                // Priority: Error (yellow) > TUN (red) > System Proxy (blue) > Idle
+                // Priority: Error (yellow) > TUN (blue) > System Proxy (blue) > ProxyOff (red)
                 if (!physicalNetUp) return AppWorkStatus.Error;
-                if ((sysProxyOn || tunUp) && (!coreAlive || portFailed)) return AppWorkStatus.Error;
+                if ((sysProxyOn || tunUp) && ((!coreAlive && !portOk) || portFailed)) return AppWorkStatus.Error;
                 if (tunUp) return AppWorkStatus.Tun;
                 if (sysProxyOn) return AppWorkStatus.Proxy;
-                return AppWorkStatus.Idle;
+                return AppWorkStatus.ProxyOff;
             }
             catch
             {
-                return AppWorkStatus.Idle;
+                return AppWorkStatus.ProxyOff;
+            }
+        }
+
+        private static bool IsAnyProxyCoreAlive()
+        {
+            try
+            {
+                for (int i = 0; i < ProxyCoreProcessNames.Length; i++)
+                {
+                    Process[] procs = null;
+                    try
+                    {
+                        procs = Process.GetProcessesByName(ProxyCoreProcessNames[i]);
+                        if (procs != null && procs.Length > 0)
+                        {
+                            return true;
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        if (procs != null)
+                        {
+                            for (int j = 0; j < procs.Length; j++)
+                            {
+                                try { procs[j].Dispose(); } catch { }
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+            catch
+            {
+                return true;
             }
         }
 
@@ -839,6 +984,13 @@ namespace WindowDockHub
                         }
 
                         resolved = ResolveEffectiveAiStatus(appId, ai, nowUtc);
+                        if (!_agyProbeLoggedOnce || _agyLastLoggedActive != st.IsRunning || _agyLastLoggedStatus != resolved)
+                        {
+                            _agyProbeLoggedOnce = true;
+                            _agyLastLoggedActive = st.IsRunning;
+                            _agyLastLoggedStatus = resolved;
+                            Logger.Info("Antigravity status probe: appId=" + appId + " kind=Antigravity isActive=" + st.IsRunning + " raw=" + _agyRawState + " workStatus=" + resolved);
+                        }
                     }
                     else if (kind == AppStatusKind.Gemini)
                     {
@@ -884,6 +1036,19 @@ namespace WindowDockHub
                             }
                         }
 
+                        resolved = ResolveEffectiveAiStatus(appId, ai, nowUtc);
+                    }
+                    else if (kind == AppStatusKind.AiAssistant)
+                    {
+                        AiTrackState ai = GetOrCreateAiState(appId);
+                        ai.BaselineInitialized = true;
+                        if (ai.RawStatus == AppWorkStatus.Working &&
+                            ai.WorkingSinceUtc != DateTime.MinValue &&
+                            (nowUtc - ai.WorkingSinceUtc).TotalMinutes > 10.0)
+                        {
+                            ai.RawStatus = AppWorkStatus.Idle;
+                            ai.WorkingSinceUtc = DateTime.MinValue;
+                        }
                         resolved = ResolveEffectiveAiStatus(appId, ai, nowUtc);
                     }
                     else
