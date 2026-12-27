@@ -6,7 +6,7 @@
 
 简体中文 | [English](README_EN.md)
 
-[![Version](https://img.shields.io/badge/version-v1.1.9-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
+[![Version](https://img.shields.io/badge/version-v1.2.0-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6.svg)](#系统要求)
 [![Framework](https://img.shields.io/badge/.NET-Framework%204.x%20(C%23%205.0)-512BD4.svg)](#从源码构建)
 [![License](https://img.shields.io/badge/license-MIT-22C55E.svg)](LICENSE)
@@ -116,7 +116,7 @@
 
 ### 方式一：下载安装包（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/ZCBNM-ClariS/GravityCore/releases) 下载单文件安装包 **`GravityCore_Setup_v1.1.9.exe`**。
+1. 前往 [GitHub Releases](https://github.com/ZCBNM-ClariS/GravityCore/releases) 下载单文件安装包 **`GravityCore_Setup_v1.2.0.exe`**。
 2. 双击运行安装程序：
    - 首次安装：点击 **「立即安装」** 即可部署到所选目录（支持自由选择安装路径）。
    - 旧版升级：安装程序会自动检测旧版并显示为 **「覆盖升级」**，安全退出旧实例并完整保留原有应用、分屏预设与配置。
@@ -138,7 +138,7 @@ cd GravityCore
 # 2. 编译主程序（首次会自动从 NuGet 拉取官方 Microsoft.Web.WebView2 依赖）
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# 3. 打包单文件安装程序（输出 dist\GravityCore_Setup_v1.1.9.exe）
+# 3. 打包单文件安装程序（输出 dist\GravityCore_Setup_v1.2.0.exe）
 powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 ```
 
@@ -163,7 +163,7 @@ GravityCore/
 │   ├── AiStatusProviders.cs         # 可扩展 AI 与代理状态规则引擎
 │   ├── AppAvatarBadge.cs            # 解耦的双角标/下载环/未读数头像控件
 │   ├── AppStatusMonitor.cs          # Antigravity / Gemini / FlClash(Mihomo) 状态监测
-│   ├── AssemblyInfo.cs              # 程序集信息、版本号（1.1.9.0）与 ClariS 署名
+│   ├── AssemblyInfo.cs              # 程序集信息、版本号（1.2.0.0）与 ClariS 署名
 │   ├── AudioMuteHelper.cs           # 单应用进程静音控制
 │   ├── BrowserMonitorService.cs     # 浏览器下载进度、未读数与 Favicon 监测服务
 │   ├── Dialogs.cs                   # 设置、应用管理与添加应用弹窗
@@ -197,7 +197,7 @@ GravityCore/
 ├── LICENSE                          # MIT 开源协议
 ├── README.md                        # 中文项目说明（本文件）
 ├── README_EN.md                     # 英文项目说明
-└── RELEASE_NOTES_v*.md              # 各版本发布说明（含 v1.1.9）
+└── RELEASE_NOTES_v*.md              # 各版本发布说明（含 v1.2.0）
 ```
 
 ---

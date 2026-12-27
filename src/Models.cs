@@ -57,6 +57,12 @@ namespace WindowDockHub
             "Discord", "Slack", "WhatsApp", "LINE"
         };
 
+        private static readonly string[] MainWorkspaceSuffixes = new string[]
+        {
+            " - Discord", " - Slack", " - 飞书", " - Feishu", " - Lark",
+            " - 钉钉", " - DingTalk", " - 企业微信", " - WeCom", " - Telegram"
+        };
+
         private static readonly string[] KnownMainClasses = new string[]
         {
             "WeChatMainWndForPC", "WeixinMainWndForPC", "mmui::MainWindow",
@@ -107,7 +113,36 @@ namespace WindowDockHub
                 if (string.Equals(t, MainBrandTitles[i], StringComparison.OrdinalIgnoreCase))
                     return true;
             }
+            for (int i = 0; i < MainWorkspaceSuffixes.Length; i++)
+            {
+                if (t.EndsWith(MainWorkspaceSuffixes[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
             return false;
+        }
+
+        public static bool IsGenericAppName(string name, string processName)
+        {
+            if (string.IsNullOrEmpty(name)) return true;
+            string n = name.Trim();
+            if (string.IsNullOrEmpty(n)) return true;
+            if (!string.IsNullOrEmpty(processName))
+            {
+                string pn = processName.Trim();
+                if (pn.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    pn = pn.Substring(0, pn.Length - 4);
+                if (string.Equals(n, pn, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return IsMainBrandTitle(n);
+        }
+
+        public static string TrimDisplayName(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            string s = raw.Trim();
+            if (s.Length > 28) s = s.Substring(0, 28) + "…";
+            return s;
         }
 
         public static bool IsKnownChatWindowClass(string className)
@@ -152,7 +187,7 @@ namespace WindowDockHub
             if (!IsChatProcess(processName)) return WindowRole.App;
             if (IsMainWindow(processName, title, className)) return WindowRole.App;
             if (IsKnownChatWindowClass(className)) return WindowRole.Chat;
-            if (hasSiblingMainWindow && !string.IsNullOrEmpty(title)) return WindowRole.Chat;
+            if (!string.IsNullOrEmpty((title ?? string.Empty).Trim())) return WindowRole.Chat;
             return WindowRole.App;
         }
 
@@ -1112,7 +1147,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.1.9";
+        public const string AppVersion = "1.2.0";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
@@ -1425,14 +1460,20 @@ namespace WindowDockHub
                     if (string.IsNullOrEmpty(item.BoundTitle)) item.BoundTitle = item.Name ?? string.Empty;
                     changed = true;
                 }
-                else if (item.IsManualWindowBind &&
-                         item.WindowRole == "Auto" &&
-                         WindowRoleClassifier.IsChatProcess(item.ProcessName) &&
-                         !WindowRoleClassifier.IsMainBrandTitle(item.Name))
+                else if (item.WindowRole == "Auto" && WindowRoleClassifier.IsChatProcess(item.ProcessName))
                 {
-                    if (string.IsNullOrEmpty(item.BoundTitle))
+                    string candidateTitle = !string.IsNullOrEmpty(item.BoundTitle) ? item.BoundTitle : item.Name;
+                    if (!string.IsNullOrEmpty(candidateTitle) &&
+                        !WindowRoleClassifier.IsMainWindow(item.ProcessName, candidateTitle, item.BoundClassName) &&
+                        !WindowRoleClassifier.IsGenericAppName(candidateTitle, item.ProcessName))
                     {
-                        item.BoundTitle = item.Name ?? string.Empty;
+                        item.WindowRole = "Chat";
+                        if (string.IsNullOrEmpty(item.BoundTitle))
+                            item.BoundTitle = candidateTitle;
+                        if (WindowRoleClassifier.IsGenericAppName(item.Name, item.ProcessName))
+                            item.Name = WindowRoleClassifier.TrimDisplayName(item.BoundTitle);
+                        item.IsManualWindowBind = true;
+                        item.AutoLaunch = false;
                         changed = true;
                     }
                 }

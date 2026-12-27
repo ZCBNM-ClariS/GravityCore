@@ -1033,30 +1033,8 @@ namespace WindowDockHub
             st.Pane = pane;
             st.LooseHwnd = IntPtr.Zero;
 
-            // Persist chat window fingerprint automatically when embedded as Chat
-            if (ResolveEffectiveRole(st.Config, targetHwnd) == WindowRole.Chat)
-            {
-                string liveTitle = NativeMethods.GetWindowTitleText(targetHwnd);
-                string liveCls = NativeMethods.GetWindowClassText(targetHwnd);
-                bool cfgDirty = false;
-                if (!string.IsNullOrEmpty(liveTitle) && !WindowRoleClassifier.IsMainWindow(st.Config.ProcessName, liveTitle, liveCls))
-                {
-                    if (!string.Equals(st.Config.BoundTitle, liveTitle, StringComparison.Ordinal))
-                    {
-                        st.Config.BoundTitle = liveTitle;
-                        cfgDirty = true;
-                    }
-                }
-                if (!string.IsNullOrEmpty(liveCls) && !string.Equals(st.Config.BoundClassName, liveCls, StringComparison.Ordinal))
-                {
-                    st.Config.BoundClassName = liveCls;
-                    cfgDirty = true;
-                }
-                if (cfgDirty)
-                {
-                    ConfigStore.Save(_config);
-                }
-            }
+            // Persist chat window role, fingerprint & display name automatically when embedded as Chat
+            EnsureRoleResolvedAndPersisted(st, targetHwnd);
 
             if (st.IconSource == null)
             {
@@ -2794,6 +2772,68 @@ namespace WindowDockHub
             return WindowRoleClassifier.ClassifyWindow(cfg.ProcessName, title, cls, collectorOn, hasSiblingMain);
         }
 
+        public WindowRole EnsureRoleResolvedAndPersisted(ManagedAppState st, IntPtr liveHwnd)
+        {
+            if (st == null || st.Config == null) return WindowRole.App;
+            WindowRole role = ResolveEffectiveRole(st.Config, liveHwnd);
+            if (role != WindowRole.Chat) return role;
+
+            bool cfgDirty = false;
+            if (!string.Equals(st.Config.WindowRole, "Chat", StringComparison.OrdinalIgnoreCase))
+            {
+                st.Config.WindowRole = "Chat";
+                st.Config.IsManualWindowBind = true;
+                st.Config.AutoLaunch = false;
+                cfgDirty = true;
+            }
+
+            string chatTitle = string.Empty;
+            if (liveHwnd != IntPtr.Zero && NativeMethods.IsWindow(liveHwnd))
+            {
+                string liveTitle = NativeMethods.GetWindowTitleText(liveHwnd);
+                string liveCls = NativeMethods.GetWindowClassText(liveHwnd);
+                if (!string.IsNullOrEmpty(liveTitle) && !WindowRoleClassifier.IsMainWindow(st.Config.ProcessName, liveTitle, liveCls))
+                {
+                    chatTitle = liveTitle.Trim();
+                    if (!string.Equals(st.Config.BoundTitle, chatTitle, StringComparison.Ordinal))
+                    {
+                        st.Config.BoundTitle = chatTitle;
+                        cfgDirty = true;
+                    }
+                }
+                if (!string.IsNullOrEmpty(liveCls) && !string.Equals(st.Config.BoundClassName, liveCls, StringComparison.Ordinal))
+                {
+                    st.Config.BoundClassName = liveCls;
+                    cfgDirty = true;
+                }
+            }
+
+            if (string.IsNullOrEmpty(chatTitle) && !string.IsNullOrEmpty(st.Config.BoundTitle))
+            {
+                chatTitle = st.Config.BoundTitle.Trim();
+            }
+
+            if (!string.IsNullOrEmpty(chatTitle) &&
+                !WindowRoleClassifier.IsMainWindow(st.Config.ProcessName, chatTitle, st.Config.BoundClassName) &&
+                WindowRoleClassifier.IsGenericAppName(st.Config.Name, st.Config.ProcessName))
+            {
+                string newName = WindowRoleClassifier.TrimDisplayName(chatTitle);
+                if (!string.IsNullOrEmpty(newName) && !string.Equals(st.Config.Name, newName, StringComparison.Ordinal))
+                {
+                    st.Config.Name = newName;
+                    cfgDirty = true;
+                }
+            }
+
+            if (cfgDirty)
+            {
+                ConfigStore.Save(_config);
+                if (_chatCollector != null) _chatCollector.SyncWithConfig();
+                NotifyStateChanged();
+            }
+            return WindowRole.Chat;
+        }
+
         public void SetAppWindowRole(string appId, WindowRole newRole)
         {
             ManagedAppState st = GetState(appId);
@@ -2803,16 +2843,7 @@ namespace WindowDockHub
             {
                 st.Config.AutoLaunch = false;
                 st.Config.IsManualWindowBind = true;
-                IntPtr h = st.Hwnd;
-                if (h != IntPtr.Zero && NativeMethods.IsWindow(h))
-                {
-                    string lt = NativeMethods.GetWindowTitleText(h);
-                    string lc = NativeMethods.GetWindowClassText(h);
-                    if (!string.IsNullOrEmpty(lt) && !WindowRoleClassifier.IsMainWindow(st.Config.ProcessName, lt, lc))
-                        st.Config.BoundTitle = lt;
-                    if (!string.IsNullOrEmpty(lc))
-                        st.Config.BoundClassName = lc;
-                }
+                EnsureRoleResolvedAndPersisted(st, st.Hwnd);
                 if (string.IsNullOrEmpty(st.Config.BoundTitle))
                     st.Config.BoundTitle = st.Config.Name ?? string.Empty;
                 EmitStatus(L.F("msg.marked_as_chat", st.Config.Name));
@@ -3026,6 +3057,7 @@ namespace WindowDockHub
 
             List<WindowInfo> all = NativeMethods.EnumerateCandidateWindows(true, _selfPid);
             IntPtr fallbackVisible = IntPtr.Zero;
+            bool isChatProc = WindowRoleClassifier.IsChatProcess(cfg.ProcessName);
             for (int i = 0; i < all.Count; i++)
             {
                 WindowInfo w = all[i];
@@ -3034,6 +3066,8 @@ namespace WindowDockHub
                 if (WindowRoleClassifier.IsMainWindow(w.ProcessName, w.Title, w.ClassName))
                     return w.Hwnd;
                 if (WindowRoleClassifier.IsKnownChatWindowClass(w.ClassName))
+                    continue;
+                if (isChatProc && WindowRoleClassifier.ClassifyWindow(w.ProcessName, w.Title, w.ClassName, false, false) == WindowRole.Chat)
                     continue;
                 if (fallbackVisible == IntPtr.Zero) fallbackVisible = w.Hwnd;
             }
@@ -3054,6 +3088,8 @@ namespace WindowDockHub
             {
                 WindowInfo w = hiddenWins[i];
                 if (WindowRoleClassifier.IsKnownChatWindowClass(w.ClassName)) continue;
+                if (isChatProc && WindowRoleClassifier.ClassifyWindow(w.ProcessName, w.Title, w.ClassName, false, false) == WindowRole.Chat)
+                    continue;
 
                 int score = 10;
                 if (WindowRoleClassifier.IsMainWindow(w.ProcessName, w.Title, w.ClassName)) score += 60;

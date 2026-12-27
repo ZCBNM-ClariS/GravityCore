@@ -141,7 +141,10 @@ namespace WindowDockHub
             _exitMessageId = exitMessageId;
             _startMinimized = startMinimized;
             _manager = new WindowDockManager(Dispatcher);
-            _palette = UiPalette.ForDark(_manager.IsDarkTheme);
+            _palette = UiPalette.ForDark(_manager.IsDarkTheme, !_manager.IsLowOverheadMode);
+            DialogStyles.ApplySidebarToolTipStyle(this, _palette, _manager.IsSidebarOnRight);
+            ToolTipService.SetInitialShowDelay(this, 280);
+            ToolTipService.SetBetweenShowDelay(this, 100);
 
             _manager.StateChanged += OnManagerStateChanged;
             _manager.WorkStatusChanged += OnWorkStatusChanged;
@@ -656,7 +659,8 @@ namespace WindowDockHub
         {
             bool expanded = _manager.IsRailExpanded;
             bool immersive = _manager.IsImmersiveFullscreen;
-            _palette = UiPalette.ForDark(_manager.IsDarkTheme);
+            _palette = UiPalette.ForDark(_manager.IsDarkTheme, !_manager.IsLowOverheadMode);
+            DialogStyles.ApplySidebarToolTipStyle(this, _palette, _manager.IsSidebarOnRight);
 
             _sidebarCol.Width = new GridLength(immersive ? 0 : _manager.EffectiveSidebarWidthDip);
             ApplyDockSideLayout();
@@ -700,7 +704,7 @@ namespace WindowDockHub
             _foldBtn.Template = UiFactory.PillButtonTemplate(20, _palette.RailHover);
             _foldBtn.Width = 40;
             _foldBtn.HorizontalContentAlignment = HorizontalAlignment.Center;
-            _foldBtn.Content = VectorIcons.FoldIcon(expanded, _palette.RailIcon);
+            _foldBtn.Content = VectorIcons.FoldIcon(expanded, _manager.IsSidebarOnRight, _palette.RailIcon);
             if (_railTitleBlock != null) _railTitleBlock.Text = L.T("app.name");
             _foldBtn.ToolTip = expanded ? L.T("sidebar.collapse") : L.T("sidebar.expand");
             if (expanded)
@@ -802,16 +806,27 @@ namespace WindowDockHub
             string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(st.WorkStatus) : string.Empty;
             string tipState;
             if (st.IsRestarting)
-                tipState = " · 正在重启…";
+                tipState = L.T("status.restarting");
             else if (st.Config.IsWebView)
-                tipState = st.IsEmbedded ? " · 内置网页容器" : " · 网页容器未加载";
+                tipState = st.IsEmbedded ? L.T("status.embedded") : L.T("status.unconnected");
+            else if (st.IsEmbedded)
+                tipState = L.T("status.embedded");
+            else if (st.Config.IsDetached)
+                tipState = L.T("status.detached");
+            else if (st.IsLaunching)
+                tipState = "启动中…";
             else
-                tipState = st.IsEmbedded ? " · 已内嵌" : (st.IsLaunching ? " · 启动中…" : " · 点击启动");
+                tipState = L.T("status.unconnected");
 
+            WindowRole role = _manager.ResolveEffectiveRole(st.Config, st.Hwnd);
+            string displayName = (role == WindowRole.Chat && !string.IsNullOrEmpty(st.Config.BoundTitle))
+                ? st.Config.BoundTitle
+                : st.Config.Name;
+
+            string result = displayName + hotkeyHint + " · " + tipState;
             if (!string.IsNullOrEmpty(workLbl))
-                tipState += " · " + workLbl;
-
-            return st.Config.Name + hotkeyHint + tipState + "（拖拽可排序，右键更多）";
+                result += " · " + workLbl;
+            return result;
         }
 
         private string FormatExpandedSubtitle(ManagedAppState st)
@@ -840,16 +855,17 @@ namespace WindowDockHub
 
         private Button CreateCornerSplitButton(bool isLeft, string appId)
         {
-            Brush normalBg = _palette.IsDark ? UiPalette.BrushA("#222733", 0.94) : UiPalette.BrushA("#FFFFFF", 0.96);
-            Brush hoverBg = _palette.IsDark ? UiPalette.BrushA("#333B4E", 0.98) : _palette.ActiveCardTint;
-            Brush normalBorder = _palette.AvatarDiscBorder;
+            Brush normalBg = _palette.IsDark ? UiPalette.BrushA("#1E222D", 0.92) : UiPalette.BrushA("#FFFFFF", 0.96);
+            Brush hoverBg = _palette.IsDark ? UiPalette.BrushA("#2E436E", 0.96) : UiPalette.Brush("#EBF2FF");
+            Brush normalBorder = _palette.IsDark ? UiPalette.BrushA("#FFFFFF", 0.18) : UiPalette.Brush("#CBD5E1");
+            Brush hoverBorder = _palette.IsDark ? UiPalette.Brush("#5B8AF7") : UiPalette.Brush("#3B82F6");
 
             FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
             border.Name = "bd";
             border.SetValue(Border.BackgroundProperty, normalBg);
             border.SetValue(Border.BorderBrushProperty, normalBorder);
             border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(9.5));
+            border.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
 
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
@@ -861,19 +877,19 @@ namespace WindowDockHub
 
             Trigger hoverTrig = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
             hoverTrig.Setters.Add(new Setter(Border.BackgroundProperty, hoverBg, "bd"));
-            hoverTrig.Setters.Add(new Setter(Border.BorderBrushProperty, _palette.Indicator, "bd"));
+            hoverTrig.Setters.Add(new Setter(Border.BorderBrushProperty, hoverBorder, "bd"));
             tpl.Triggers.Add(hoverTrig);
 
             Button btn = new Button();
-            btn.Width = 19;
-            btn.Height = 19;
+            btn.Width = 20;
+            btn.Height = 20;
             btn.Padding = new Thickness(0);
             btn.Background = Brushes.Transparent;
             btn.BorderThickness = new Thickness(0);
             btn.Template = tpl;
             btn.Cursor = Cursors.Hand;
             btn.ToolTip = L.T(isLeft ? "sidebar.split_left" : "sidebar.split_right");
-            btn.Content = isLeft ? VectorIcons.SplitLeftIcon(_palette.Ink, 11) : VectorIcons.SplitRightIcon(_palette.Ink, 11);
+            btn.Content = isLeft ? VectorIcons.SplitLeftIcon(_palette.Ink, 12) : VectorIcons.SplitRightIcon(_palette.Ink, 12);
             btn.Click += delegate(object s, RoutedEventArgs e)
             {
                 e.Handled = true;
@@ -1885,7 +1901,7 @@ namespace WindowDockHub
             }
             else
             {
-                WindowRole role = _manager.ResolveEffectiveRole(st.Config, st.Hwnd);
+                WindowRole role = _manager.EnsureRoleResolvedAndPersisted(st, st.Hwnd);
 
                 // Build secondary submenu: 窗口管理 ▸
                 List<ContextMenuEntry> winSub = new List<ContextMenuEntry>();
@@ -3483,6 +3499,9 @@ namespace WindowDockHub
             _shell.CornerRadius = new CornerRadius(34);
             _shell.BorderThickness = new Thickness(1);
             _shell.Effect = initialPalette.CreateShadow();
+            DialogStyles.ApplySidebarToolTipStyle(this, initialPalette, _manager.IsSidebarOnRight);
+            ToolTipService.SetInitialShowDelay(this, 280);
+            ToolTipService.SetBetweenShowDelay(this, 100);
 
             Grid root = new Grid();
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -3611,7 +3630,9 @@ namespace WindowDockHub
                             p.HoverRailBadgeStroke);
                     }
                     string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(ws) : string.Empty;
-                    badge.ToolTip = st.Config.Name + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty) + "（拖拽可排序，右键更多）";
+                    string tipSt = st.IsRestarting ? L.T("status.restarting") : (st.IsEmbedded ? L.T("status.embedded") : (st.Config.IsDetached ? L.T("status.detached") : L.T("status.unconnected")));
+                    string tipName = (manager.ResolveEffectiveRole(st.Config, st.Hwnd) == WindowRole.Chat && !string.IsNullOrEmpty(st.Config.BoundTitle)) ? st.Config.BoundTitle : st.Config.Name;
+                    badge.ToolTip = tipName + " · " + tipSt + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty);
                 }
             }
         }
@@ -3631,6 +3652,7 @@ namespace WindowDockHub
             _shell.Background = p.IsDark ? UiPalette.BrushA("#24262C", 0.92) : UiPalette.BrushA("#FFFFFF", 0.94);
             _shell.BorderBrush = p.DialogRimBrush;
             _shell.Effect = p.CreateShadow();
+            DialogStyles.ApplySidebarToolTipStyle(this, p, manager.IsSidebarOnRight);
 
             _appsPanel.Children.Clear();
             _hoverBadges.Clear();
@@ -3645,7 +3667,9 @@ namespace WindowDockHub
                 host.UseExternalSelectionRing = false;
                 host.Margin = new Thickness(0, 4, 0, 4);
                 host.Cursor = Cursors.Hand;
-                host.ToolTip = st.Config.Name + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty) + "（拖拽可排序，右键更多）";
+                string tipSt = st.IsRestarting ? L.T("status.restarting") : (st.IsEmbedded ? L.T("status.embedded") : (st.Config.IsDetached ? L.T("status.detached") : L.T("status.unconnected")));
+                string tipName = (manager.ResolveEffectiveRole(st.Config, st.Hwnd) == WindowRole.Chat && !string.IsNullOrEmpty(st.Config.BoundTitle)) ? st.Config.BoundTitle : st.Config.Name;
+                host.ToolTip = tipName + " · " + tipSt + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty);
                 host.SetContent(st.IconSource, st.Config.IsWebView, st.Config.ShouldApplyGeminiWidescreen(), st.Config.Name, p);
                 host.UpdateState(st.IsRunning, ws, isActive, p, p.HoverRailBadgeStroke, false);
                 if (manager.BrowserMonitor != null)

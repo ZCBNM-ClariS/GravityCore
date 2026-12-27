@@ -314,24 +314,76 @@ namespace WindowDockHub
             return rect;
         }
 
+        private static Path MkVectorPath(string data, Brush stroke, Brush fill, double sw)
+        {
+            Path p = new Path();
+            p.Data = Geometry.Parse(data);
+            p.Stroke = stroke;
+            p.Fill = fill;
+            p.StrokeThickness = sw;
+            p.StrokeStartLineCap = PenLineCap.Round;
+            p.StrokeEndLineCap = PenLineCap.Round;
+            p.StrokeLineJoin = PenLineJoin.Round;
+            return p;
+        }
+
+        private static string BuildGearPathData(double cx, double cy, int teeth, double rOuter, double rRoot)
+        {
+            double step = (Math.PI * 2.0) / teeth;
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            double halfTip = step * 0.16;
+            double halfBase = step * 0.27;
+            System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+
+            for (int i = 0; i < teeth; i++)
+            {
+                double ang = -Math.PI / 2.0 + i * step;
+                double a1 = ang - halfBase;
+                double a2 = ang - halfTip;
+                double a3 = ang + halfTip;
+                double a4 = ang + halfBase;
+
+                double x1 = cx + Math.Cos(a1) * rRoot;
+                double y1 = cy + Math.Sin(a1) * rRoot;
+                double x2 = cx + Math.Cos(a2) * rOuter;
+                double y2 = cy + Math.Sin(a2) * rOuter;
+                double x3 = cx + Math.Cos(a3) * rOuter;
+                double y3 = cy + Math.Sin(a3) * rOuter;
+                double x4 = cx + Math.Cos(a4) * rRoot;
+                double y4 = cy + Math.Sin(a4) * rRoot;
+
+                if (i == 0)
+                    sb.AppendFormat(inv, "M {0:0.##},{1:0.##} ", x1, y1);
+                else
+                    sb.AppendFormat(inv, "A {0:0.##},{0:0.##} 0 0 1 {1:0.##},{2:0.##} ", rRoot, x1, y1);
+
+                sb.AppendFormat(inv, "L {0:0.##},{1:0.##} ", x2, y2);
+                sb.AppendFormat(inv, "A {0:0.##},{0:0.##} 0 0 1 {1:0.##},{2:0.##} ", rOuter, x3, y3);
+                sb.AppendFormat(inv, "L {0:0.##},{1:0.##} ", x4, y4);
+            }
+            sb.Append("Z");
+            return sb.ToString();
+        }
+
         public static UIElement FoldIcon(bool expanded, Brush stroke)
         {
-            Canvas c = new Canvas { Width = 20, Height = 20 };
-            c.Children.Add(MkRect(1.5, 2.5, 17.0, 15.0, 2.4, 1.6, stroke));
-            c.Children.Add(MkLine(6.5, 2.5, 6.5, 17.5, 1.5, stroke));
+            return FoldIcon(expanded, false, stroke);
+        }
+
+        public static UIElement FoldIcon(bool expanded, bool dockRight, Brush stroke)
+        {
+            Viewbox vb = new Viewbox { Width = 20, Height = 20, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            c.Children.Add(MkVectorPath("M 5 3 H 19 A 2 2 0 0 1 21 5 V 19 A 2 2 0 0 1 19 21 H 5 A 2 2 0 0 1 3 19 V 5 A 2 2 0 0 1 5 3 Z", stroke, null, 1.65));
+            c.Children.Add(MkVectorPath("M 9 3 V 21", stroke, null, 1.65));
             if (expanded)
-            {
-                // Arrow pointing left (collapse)
-                c.Children.Add(MkLine(13.8, 7.4, 10.8, 10.0, 1.6, stroke));
-                c.Children.Add(MkLine(10.8, 10.0, 13.8, 12.6, 1.6, stroke));
-            }
+                c.Children.Add(MkVectorPath("M 16 9 L 13 12 L 16 15", stroke, null, 1.65));
             else
-            {
-                // Arrow pointing right (expand)
-                c.Children.Add(MkLine(10.8, 7.4, 13.8, 10.0, 1.6, stroke));
-                c.Children.Add(MkLine(13.8, 10.0, 10.8, 12.6, 1.6, stroke));
-            }
-            return c;
+                c.Children.Add(MkVectorPath("M 13.5 9 L 16.5 12 L 13.5 15", stroke, null, 1.65));
+            if (dockRight)
+                c.RenderTransform = new ScaleTransform(-1, 1, 12, 12);
+            vb.Child = c;
+            return vb;
         }
 
         public static UIElement PlusIcon(Brush stroke, double radius)
@@ -403,87 +455,44 @@ namespace WindowDockHub
 
         public static UIElement MaximizeIcon(bool isMax, UiPalette palette)
         {
-            Canvas c = new Canvas { Width = 20, Height = 20 };
             Color fgCol = isMax ? palette.Indicator.Color : palette.RailIcon.Color;
             SolidColorBrush stroke = new SolidColorBrush(fgCol);
             stroke.Freeze();
 
-            SolidColorBrush coreFill = new SolidColorBrush(Color.FromArgb(isMax ? (byte)64 : (byte)42, fgCol.R, fgCol.G, fgCol.B));
-            coreFill.Freeze();
-
-            // Subtle rounded screen core
-            Rectangle core = new Rectangle();
-            core.Width = 7.4;
-            core.Height = 7.4;
-            core.RadiusX = 1.8;
-            core.RadiusY = 1.8;
-            core.Fill = coreFill;
-            if (isMax)
-            {
-                core.Stroke = stroke;
-                core.StrokeThickness = 1.1;
-            }
-            Canvas.SetLeft(core, 6.3);
-            Canvas.SetTop(core, 6.3);
-            c.Children.Add(core);
-
+            Viewbox vb = new Viewbox { Width = 20, Height = 20, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
             double sw = 1.75;
             if (!isMax)
             {
-                // Four outward corner brackets (fullscreen / maximize)
-                c.Children.Add(MkCornerPath("M 2.5 7.2 L 2.5 3.6 Q 2.5 2.5 3.6 2.5 L 7.2 2.5", stroke, sw));
-                c.Children.Add(MkCornerPath("M 12.8 2.5 L 16.4 2.5 Q 17.5 2.5 17.5 3.6 L 17.5 7.2", stroke, sw));
-                c.Children.Add(MkCornerPath("M 2.5 12.8 L 2.5 16.4 Q 2.5 17.5 3.6 17.5 L 7.2 17.5", stroke, sw));
-                c.Children.Add(MkCornerPath("M 12.8 17.5 L 16.4 17.5 Q 17.5 17.5 17.5 16.4 L 17.5 12.8", stroke, sw));
+                c.Children.Add(MkVectorPath("M 8 3 H 5 A 2 2 0 0 0 3 5 V 8", stroke, null, sw));
+                c.Children.Add(MkVectorPath("M 16 3 H 19 A 2 2 0 0 1 21 5 V 8", stroke, null, sw));
+                c.Children.Add(MkVectorPath("M 3 16 V 19 A 2 2 0 0 0 5 21 H 8", stroke, null, sw));
+                c.Children.Add(MkVectorPath("M 21 16 V 19 A 2 2 0 0 1 19 21 H 16", stroke, null, sw));
             }
             else
             {
-                // Four inward corner brackets (restore)
-                c.Children.Add(MkCornerPath("M 6.2 2.5 L 6.2 5.2 Q 6.2 6.2 5.2 6.2 L 2.5 6.2", stroke, sw));
-                c.Children.Add(MkCornerPath("M 13.8 2.5 L 13.8 5.2 Q 13.8 6.2 14.8 6.2 L 17.5 6.2", stroke, sw));
-                c.Children.Add(MkCornerPath("M 6.2 17.5 L 6.2 14.8 Q 6.2 13.8 5.2 13.8 L 2.5 13.8", stroke, sw));
-                c.Children.Add(MkCornerPath("M 13.8 17.5 L 13.8 14.8 Q 13.8 13.8 14.8 13.8 L 17.5 13.8", stroke, sw));
+                c.Children.Add(MkVectorPath("M 8 3 V 6 A 2 2 0 0 1 6 8 H 3", stroke, null, sw));
+                c.Children.Add(MkVectorPath("M 16 3 V 6 A 2 2 0 0 0 18 8 H 21", stroke, null, sw));
+                c.Children.Add(MkVectorPath("M 3 16 H 6 A 2 2 0 0 1 8 18 V 21", stroke, null, sw));
+                c.Children.Add(MkVectorPath("M 21 16 H 18 A 2 2 0 0 0 16 18 V 21", stroke, null, sw));
             }
-            return c;
+            vb.Child = c;
+            return vb;
         }
 
         private static Path MkCornerPath(string data, Brush stroke, double sw)
         {
-            Path p = new Path();
-            p.Data = Geometry.Parse(data);
-            p.Stroke = stroke;
-            p.StrokeThickness = sw;
-            p.StrokeStartLineCap = PenLineCap.Round;
-            p.StrokeEndLineCap = PenLineCap.Round;
-            p.StrokeLineJoin = PenLineJoin.Round;
-            return p;
+            return MkVectorPath(data, stroke, null, sw);
         }
 
         public static UIElement SettingsGearIcon(Brush stroke)
         {
-            Canvas c = new Canvas { Width = 20, Height = 20 };
-            double cx = 10.0;
-            double cy = 10.0;
-
-            Ellipse inner = new Ellipse { Width = 6.2, Height = 6.2, Stroke = stroke, StrokeThickness = 1.6 };
-            Canvas.SetLeft(inner, cx - 3.1);
-            Canvas.SetTop(inner, cy - 3.1);
-            c.Children.Add(inner);
-
-            Ellipse outer = new Ellipse { Width = 13.6, Height = 13.6, Stroke = stroke, StrokeThickness = 1.5 };
-            Canvas.SetLeft(outer, cx - 6.8);
-            Canvas.SetTop(outer, cy - 6.8);
-            c.Children.Add(outer);
-
-            int[] degs = new int[] { 0, 60, 120, 180, 240, 300 };
-            for (int i = 0; i < degs.Length; i++)
-            {
-                double rad = degs[i] * Math.PI / 180.0;
-                double dx = Math.Cos(rad);
-                double dy = Math.Sin(rad);
-                c.Children.Add(MkLine(cx + dx * 6.3, cy + dy * 6.3, cx + dx * 8.9, cy + dy * 8.9, 1.8, stroke));
-            }
-            return c;
+            Viewbox vb = new Viewbox { Width = 20, Height = 20, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            c.Children.Add(MkVectorPath(BuildGearPathData(12.0, 12.0, 6, 9.6, 7.2), stroke, null, 1.65));
+            c.Children.Add(MkVectorPath("M 15 12 A 3 3 0 1 1 9 12 A 3 3 0 1 1 15 12 Z", stroke, null, 1.65));
+            vb.Child = c;
+            return vb;
         }
 
         public static UIElement ThemeSystemIcon(Brush stroke)
@@ -778,59 +787,34 @@ namespace WindowDockHub
 
         public static UIElement SplitLeftIcon(Brush stroke, double size)
         {
-            Canvas c = new Canvas { Width = size, Height = size };
-            Rectangle r = new Rectangle { Width = size - 2, Height = size - 4, RadiusX = 2, RadiusY = 2, Stroke = stroke, StrokeThickness = 1.3 };
-            Canvas.SetLeft(r, 1);
-            Canvas.SetTop(r, 2);
-            c.Children.Add(r);
-            Rectangle fill = new Rectangle { Width = (size - 4) * 0.48, Height = size - 6, RadiusX = 1, RadiusY = 1, Fill = stroke };
-            Canvas.SetLeft(fill, 2);
-            Canvas.SetTop(fill, 3);
-            c.Children.Add(fill);
-            return c;
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            c.Children.Add(MkVectorPath("M 4.5 7.5 A 1 1 0 0 1 5.5 6.5 H 10.5 V 17.5 H 5.5 A 1 1 0 0 1 4.5 16.5 Z", null, stroke, 0));
+            c.Children.Add(MkVectorPath("M 4 5 H 20 A 2 2 0 0 1 22 7 V 17 A 2 2 0 0 1 20 19 H 4 A 2 2 0 0 1 2 17 V 7 A 2 2 0 0 1 4 5 Z", stroke, null, 1.75));
+            c.Children.Add(MkVectorPath("M 12 5 V 19", stroke, null, 1.65));
+            vb.Child = c;
+            return vb;
         }
 
         public static UIElement SplitRightIcon(Brush stroke, double size)
         {
-            Canvas c = new Canvas { Width = size, Height = size };
-            Rectangle r = new Rectangle { Width = size - 2, Height = size - 4, RadiusX = 2, RadiusY = 2, Stroke = stroke, StrokeThickness = 1.3 };
-            Canvas.SetLeft(r, 1);
-            Canvas.SetTop(r, 2);
-            c.Children.Add(r);
-            Rectangle fill = new Rectangle { Width = (size - 4) * 0.48, Height = size - 6, RadiusX = 1, RadiusY = 1, Fill = stroke };
-            Canvas.SetLeft(fill, size - 2 - fill.Width);
-            Canvas.SetTop(fill, 3);
-            c.Children.Add(fill);
-            return c;
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            c.Children.Add(MkVectorPath("M 13.5 6.5 H 18.5 A 1 1 0 0 1 19.5 7.5 V 16.5 A 1 1 0 0 1 18.5 17.5 H 13.5 Z", null, stroke, 0));
+            c.Children.Add(MkVectorPath("M 4 5 H 20 A 2 2 0 0 1 22 7 V 17 A 2 2 0 0 1 20 19 H 4 A 2 2 0 0 1 2 17 V 7 A 2 2 0 0 1 4 5 Z", stroke, null, 1.75));
+            c.Children.Add(MkVectorPath("M 12 5 V 19", stroke, null, 1.65));
+            vb.Child = c;
+            return vb;
         }
 
         public static UIElement DrawerIcon(Brush stroke, double size)
         {
-            Canvas c = new Canvas { Width = size, Height = size };
-            double s = size / 18.0;
-            Path p = new Path
-            {
-                Stroke = stroke,
-                StrokeThickness = 1.5,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round,
-                Data = Geometry.Parse(string.Format(
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    "M {0:0.##},{1:0.##} L {2:0.##},{3:0.##} L {4:0.##},{5:0.##} L {6:0.##},{7:0.##} Z M {8:0.##},{9:0.##} L {10:0.##},{11:0.##} L {12:0.##},{13:0.##} L {14:0.##},{15:0.##} L {16:0.##},{17:0.##}",
-                    3.2 * s, 3.8 * s,
-                    14.8 * s, 3.8 * s,
-                    15.8 * s, 14.2 * s,
-                    2.2 * s, 14.2 * s,
-                    2.6 * s, 10.2 * s,
-                    6.0 * s, 10.2 * s,
-                    7.2 * s, 12.0 * s,
-                    10.8 * s, 12.0 * s,
-                    12.0 * s, 10.2 * s))
-            };
-            c.Children.Add(p);
-            c.Children.Add(MkLine(12.0 * s, 10.2 * s, 15.4 * s, 10.2 * s, 1.5, stroke));
-            return c;
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            c.Children.Add(MkVectorPath("M 5.45 5.11 L 2 12 V 18 A 2 2 0 0 0 4 20 H 20 A 2 2 0 0 0 22 18 V 12 L 18.55 5.11 A 2 2 0 0 0 16.76 4 H 7.24 A 2 2 0 0 0 5.45 5.11 Z", stroke, null, 1.65));
+            c.Children.Add(MkVectorPath("M 2 12 H 7.5 A 1 1 0 0 1 8.4 12.55 L 9.1 13.95 A 2 2 0 0 0 10.89 15 H 13.11 A 2 2 0 0 0 14.9 13.95 L 15.6 12.55 A 1 1 0 0 1 16.5 12 H 22", stroke, null, 1.65));
+            vb.Child = c;
+            return vb;
         }
 
         public static UIElement ArchiveIcon(Brush stroke, double size)
@@ -1809,6 +1793,92 @@ namespace WindowDockHub
 
             return (ResourceDictionary)XamlReader.Parse(xaml);
         }
+
+        private const string ToolTipMarkerKey = "__GravityCoreSidebarToolTipDict__";
+
+        public static void ApplySidebarToolTipStyle(FrameworkElement host, UiPalette p, bool dockRight)
+        {
+            if (host == null || p == null) return;
+            try
+            {
+                bool dark = p.IsDark;
+                bool glow = p.EnableGlow;
+
+                string bg = dark ? "#23252C" : "#FFFFFF";
+                string border = dark ? "#3E424E" : "#CBD5E1";
+                string fg = dark ? "#E5E7EB" : "#1C2B4E";
+                string placement = dockRight ? "Left" : "Right";
+                string hOffset = dockRight ? "-10" : "10";
+                string effectXml = glow
+                    ? (dark
+                        ? "<Border.Effect><DropShadowEffect Color=\"#000000\" Opacity=\"0.45\" BlurRadius=\"10\" ShadowDepth=\"3\" Direction=\"270\"/></Border.Effect>"
+                        : "<Border.Effect><DropShadowEffect Color=\"#1E3A8A\" Opacity=\"0.16\" BlurRadius=\"10\" ShadowDepth=\"3\" Direction=\"270\"/></Border.Effect>")
+                    : string.Empty;
+
+                string xaml = @"<ResourceDictionary xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <Style TargetType=""{x:Type ToolTip}"">
+    <Setter Property=""Background"" Value=""Transparent""/>
+    <Setter Property=""BorderThickness"" Value=""0""/>
+    <Setter Property=""Padding"" Value=""0""/>
+    <Setter Property=""HasDropShadow"" Value=""False""/>
+    <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
+    <Setter Property=""Placement"" Value=""__PLACEMENT__""/>
+    <Setter Property=""HorizontalOffset"" Value=""__HOFFSET__""/>
+    <Setter Property=""VerticalOffset"" Value=""0""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""{x:Type ToolTip}"">
+          <Border Margin=""8"" CornerRadius=""6"" Background=""__BG__"" BorderBrush=""__BORDER__"" BorderThickness=""1"" Padding=""10,6"">
+            __EFFECT__
+            <ContentPresenter>
+              <ContentPresenter.Resources>
+                <Style TargetType=""{x:Type TextBlock}"">
+                  <Setter Property=""Foreground"" Value=""__FG__""/>
+                  <Setter Property=""FontSize"" Value=""12""/>
+                  <Setter Property=""FontWeight"" Value=""Medium""/>
+                  <Setter Property=""FontFamily"" Value=""Microsoft YaHei UI""/>
+                </Style>
+              </ContentPresenter.Resources>
+            </ContentPresenter>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>";
+
+                xaml = xaml
+                    .Replace("__PLACEMENT__", placement)
+                    .Replace("__HOFFSET__", hOffset)
+                    .Replace("__BG__", bg)
+                    .Replace("__BORDER__", border)
+                    .Replace("__FG__", fg)
+                    .Replace("__EFFECT__", effectXml);
+
+                ResourceDictionary dict = (ResourceDictionary)XamlReader.Parse(xaml);
+                dict[ToolTipMarkerKey] = true;
+
+                ResourceDictionary target = host.Resources;
+                if (target == null)
+                {
+                    target = new ResourceDictionary();
+                    host.Resources = target;
+                }
+                for (int i = target.MergedDictionaries.Count - 1; i >= 0; i--)
+                {
+                    ResourceDictionary md = target.MergedDictionaries[i];
+                    if (md != null && md.Contains(ToolTipMarkerKey))
+                    {
+                        target.MergedDictionaries.RemoveAt(i);
+                    }
+                }
+                target.MergedDictionaries.Add(dict);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("DialogStyles.ApplySidebarToolTipStyle failed", ex);
+            }
+        }
     }
 
     public class ContextMenuEntry
@@ -2453,60 +2523,42 @@ namespace WindowDockHub
         }
     }
 
-    public class AnimatedFullscreenIcon : Canvas
+    public class AnimatedFullscreenIcon : Viewbox
     {
         private readonly bool _isMax;
         private readonly TranslateTransform _tl = new TranslateTransform(0, 0);
         private readonly TranslateTransform _tr = new TranslateTransform(0, 0);
         private readonly TranslateTransform _bl = new TranslateTransform(0, 0);
         private readonly TranslateTransform _br = new TranslateTransform(0, 0);
-        private readonly ScaleTransform _coreScale = new ScaleTransform(1.0, 1.0);
 
         public AnimatedFullscreenIcon(bool isMax, UiPalette palette)
         {
             _isMax = isMax;
             Width = 20;
             Height = 20;
-            ClipToBounds = false;
+            Stretch = Stretch.Uniform;
 
+            Canvas c = new Canvas { Width = 24, Height = 24, ClipToBounds = false };
             Color fgCol = isMax ? palette.Indicator.Color : palette.RailIcon.Color;
             SolidColorBrush stroke = new SolidColorBrush(fgCol);
             stroke.Freeze();
-            SolidColorBrush coreFill = new SolidColorBrush(Color.FromArgb(isMax ? (byte)64 : (byte)42, fgCol.R, fgCol.G, fgCol.B));
-            coreFill.Freeze();
-
-            Rectangle core = new Rectangle();
-            core.Width = 7.4;
-            core.Height = 7.4;
-            core.RadiusX = 1.8;
-            core.RadiusY = 1.8;
-            core.Fill = coreFill;
-            core.RenderTransform = _coreScale;
-            core.RenderTransformOrigin = new Point(0.5, 0.5);
-            if (isMax)
-            {
-                core.Stroke = stroke;
-                core.StrokeThickness = 1.1;
-            }
-            Canvas.SetLeft(core, 6.3);
-            Canvas.SetTop(core, 6.3);
-            Children.Add(core);
 
             double sw = 1.75;
             if (!isMax)
             {
-                Children.Add(MkCorner("M 2.5 7.2 L 2.5 3.6 Q 2.5 2.5 3.6 2.5 L 7.2 2.5", stroke, sw, _tl));
-                Children.Add(MkCorner("M 12.8 2.5 L 16.4 2.5 Q 17.5 2.5 17.5 3.6 L 17.5 7.2", stroke, sw, _tr));
-                Children.Add(MkCorner("M 2.5 12.8 L 2.5 16.4 Q 2.5 17.5 3.6 17.5 L 7.2 17.5", stroke, sw, _bl));
-                Children.Add(MkCorner("M 12.8 17.5 L 16.4 17.5 Q 17.5 17.5 17.5 16.4 L 17.5 12.8", stroke, sw, _br));
+                c.Children.Add(MkCorner("M 8 3 H 5 A 2 2 0 0 0 3 5 V 8", stroke, sw, _tl));
+                c.Children.Add(MkCorner("M 16 3 H 19 A 2 2 0 0 1 21 5 V 8", stroke, sw, _tr));
+                c.Children.Add(MkCorner("M 3 16 V 19 A 2 2 0 0 0 5 21 H 8", stroke, sw, _bl));
+                c.Children.Add(MkCorner("M 21 16 V 19 A 2 2 0 0 1 19 21 H 16", stroke, sw, _br));
             }
             else
             {
-                Children.Add(MkCorner("M 6.2 2.5 L 6.2 5.2 Q 6.2 6.2 5.2 6.2 L 2.5 6.2", stroke, sw, _tl));
-                Children.Add(MkCorner("M 13.8 2.5 L 13.8 5.2 Q 13.8 6.2 14.8 6.2 L 17.5 6.2", stroke, sw, _tr));
-                Children.Add(MkCorner("M 6.2 17.5 L 6.2 14.8 Q 6.2 13.8 5.2 13.8 L 2.5 13.8", stroke, sw, _bl));
-                Children.Add(MkCorner("M 13.8 17.5 L 13.8 14.8 Q 13.8 13.8 14.8 13.8 L 17.5 13.8", stroke, sw, _br));
+                c.Children.Add(MkCorner("M 8 3 V 6 A 2 2 0 0 1 6 8 H 3", stroke, sw, _tl));
+                c.Children.Add(MkCorner("M 16 3 V 6 A 2 2 0 0 0 18 8 H 21", stroke, sw, _tr));
+                c.Children.Add(MkCorner("M 3 16 H 6 A 2 2 0 0 1 8 18 V 21", stroke, sw, _bl));
+                c.Children.Add(MkCorner("M 21 16 H 18 A 2 2 0 0 0 16 18 V 21", stroke, sw, _br));
             }
+            Child = c;
         }
 
         private Path MkCorner(string data, Brush stroke, double sw, Transform tf)
@@ -2526,8 +2578,7 @@ namespace WindowDockHub
         {
             CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             TimeSpan dur = TimeSpan.FromMilliseconds(180);
-            double d = hovered ? (_isMax ? -1.4 : 1.7) : 0.0;
-            double cs = hovered ? (_isMax ? 0.88 : 1.18) : 1.0;
+            double d = hovered ? (_isMax ? -1.2 : 1.4) : 0.0;
 
             _tl.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-d, dur) { EasingFunction = ease });
             _tl.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-d, dur) { EasingFunction = ease });
@@ -2537,61 +2588,83 @@ namespace WindowDockHub
             _bl.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(d, dur) { EasingFunction = ease });
             _br.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(d, dur) { EasingFunction = ease });
             _br.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(d, dur) { EasingFunction = ease });
-
-            _coreScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(cs, dur) { EasingFunction = ease });
-            _coreScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(cs, dur) { EasingFunction = ease });
         }
     }
 
-    public class AnimatedGearIcon : Canvas
+    public class AnimatedGearIcon : Viewbox
     {
-        private readonly RotateTransform _rot = new RotateTransform(0, 10, 10);
+        private readonly RotateTransform _rot = new RotateTransform(0, 12, 12);
 
         public AnimatedGearIcon(Brush stroke)
         {
             Width = 20;
             Height = 20;
-            ClipToBounds = false;
+            Stretch = Stretch.Uniform;
 
-            Canvas gear = new Canvas { Width = 20, Height = 20, RenderTransform = _rot };
-            double cx = 10.0;
-            double cy = 10.0;
+            Canvas c = new Canvas { Width = 24, Height = 24, ClipToBounds = false };
+            Canvas gear = new Canvas { Width = 24, Height = 24, RenderTransform = _rot };
 
-            Ellipse inner = new Ellipse { Width = 6.2, Height = 6.2, Stroke = stroke, StrokeThickness = 1.6 };
-            Canvas.SetLeft(inner, cx - 3.1);
-            Canvas.SetTop(inner, cy - 3.1);
-            gear.Children.Add(inner);
-
-            Ellipse outer = new Ellipse { Width = 13.6, Height = 13.6, Stroke = stroke, StrokeThickness = 1.5 };
-            Canvas.SetLeft(outer, cx - 6.8);
-            Canvas.SetTop(outer, cy - 6.8);
+            Path outer = new Path();
+            outer.Data = Geometry.Parse(BuildGearPathDataStatic(12.0, 12.0, 6, 9.6, 7.2));
+            outer.Stroke = stroke;
+            outer.StrokeThickness = 1.65;
+            outer.StrokeStartLineCap = PenLineCap.Round;
+            outer.StrokeEndLineCap = PenLineCap.Round;
+            outer.StrokeLineJoin = PenLineJoin.Round;
             gear.Children.Add(outer);
 
-            int[] degs = new int[] { 0, 60, 120, 180, 240, 300 };
-            for (int i = 0; i < degs.Length; i++)
-            {
-                double rad = degs[i] * Math.PI / 180.0;
-                double dx = Math.Cos(rad);
-                double dy = Math.Sin(rad);
-                Line tooth = new Line();
-                tooth.X1 = cx + dx * 6.3;
-                tooth.Y1 = cy + dy * 6.3;
-                tooth.X2 = cx + dx * 8.9;
-                tooth.Y2 = cy + dy * 8.9;
-                tooth.Stroke = stroke;
-                tooth.StrokeThickness = 1.8;
-                tooth.StrokeStartLineCap = PenLineCap.Round;
-                tooth.StrokeEndLineCap = PenLineCap.Round;
-                gear.Children.Add(tooth);
-            }
+            Path inner = new Path();
+            inner.Data = Geometry.Parse("M 15 12 A 3 3 0 1 1 9 12 A 3 3 0 1 1 15 12 Z");
+            inner.Stroke = stroke;
+            inner.StrokeThickness = 1.65;
+            gear.Children.Add(inner);
 
-            Children.Add(gear);
+            c.Children.Add(gear);
+            Child = c;
+        }
+
+        private static string BuildGearPathDataStatic(double cx, double cy, int teeth, double rOuter, double rRoot)
+        {
+            double step = (Math.PI * 2.0) / teeth;
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            double halfTip = step * 0.16;
+            double halfBase = step * 0.27;
+            System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+
+            for (int i = 0; i < teeth; i++)
+            {
+                double ang = -Math.PI / 2.0 + i * step;
+                double a1 = ang - halfBase;
+                double a2 = ang - halfTip;
+                double a3 = ang + halfTip;
+                double a4 = ang + halfBase;
+
+                double x1 = cx + Math.Cos(a1) * rRoot;
+                double y1 = cy + Math.Sin(a1) * rRoot;
+                double x2 = cx + Math.Cos(a2) * rOuter;
+                double y2 = cy + Math.Sin(a2) * rOuter;
+                double x3 = cx + Math.Cos(a3) * rOuter;
+                double y3 = cy + Math.Sin(a3) * rOuter;
+                double x4 = cx + Math.Cos(a4) * rRoot;
+                double y4 = cy + Math.Sin(a4) * rRoot;
+
+                if (i == 0)
+                    sb.AppendFormat(inv, "M {0:0.##},{1:0.##} ", x1, y1);
+                else
+                    sb.AppendFormat(inv, "A {0:0.##},{0:0.##} 0 0 1 {1:0.##},{2:0.##} ", rRoot, x1, y1);
+
+                sb.AppendFormat(inv, "L {0:0.##},{1:0.##} ", x2, y2);
+                sb.AppendFormat(inv, "A {0:0.##},{0:0.##} 0 0 1 {1:0.##},{2:0.##} ", rOuter, x3, y3);
+                sb.AppendFormat(inv, "L {0:0.##},{1:0.##} ", x4, y4);
+            }
+            sb.Append("Z");
+            return sb.ToString();
         }
 
         public void SetHovered(bool hovered)
         {
             CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            DoubleAnimation anim = new DoubleAnimation(hovered ? 90.0 : 0.0, TimeSpan.FromMilliseconds(260));
+            DoubleAnimation anim = new DoubleAnimation(hovered ? 60.0 : 0.0, TimeSpan.FromMilliseconds(260));
             anim.EasingFunction = ease;
             _rot.BeginAnimation(RotateTransform.AngleProperty, anim);
         }

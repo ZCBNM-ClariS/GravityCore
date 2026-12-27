@@ -1441,8 +1441,7 @@ namespace WindowDockHub
                     string winName = captured.ProcessName;
                     if ((capSameProc || detectedRole == WindowRole.Chat) && !string.IsNullOrEmpty(captured.Title))
                     {
-                        winName = captured.Title.Trim();
-                        if (winName.Length > 28) winName = winName.Substring(0, 28) + "…";
+                        winName = WindowRoleClassifier.TrimDisplayName(captured.Title);
                     }
                     item.Name = winName;
                     item.ProcessName = captured.ProcessName;
