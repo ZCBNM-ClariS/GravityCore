@@ -18,7 +18,7 @@ namespace WindowDockHub
         private string _capturingActionId;
 
         public HotkeySettingsDialog(WindowDockManager manager, Action onRebind)
-            : base(L.T("hk.title"), 480, 490, manager.IsDarkTheme)
+            : base(L.T("hk.title"), 480, 490, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _onRebind = onRebind;

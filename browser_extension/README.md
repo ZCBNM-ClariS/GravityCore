@@ -1,6 +1,6 @@
 # GravityCore Browser Bridge (可选扩展)
 
-GravityCore (引力核) v1.1.7 默认采用**零配置原生监测**（下载目录 `.crdownload`、窗口标题 `(N)` 未读数、Windows 通知库与 Favicon 缓存），无需安装此扩展即可使用下载进度环和通知角标。
+GravityCore (引力核) v1.1.8 默认采用**零配置原生监测**（下载目录 `.crdownload`、窗口标题 `(N)` 未读数、Windows 通知库与 Favicon 缓存），无需安装此扩展即可使用下载进度环和通知角标。
 
 如需获得 **100% 精确的下载进度百分比与实时网页通知/Favicon**，可在 Chrome / Edge / Brave 中加载此可选扩展：
 

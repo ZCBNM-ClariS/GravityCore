@@ -15,7 +15,7 @@ namespace WindowDockHub
         private readonly StackPanel _appsPanel;
 
         public SplitPickerDialog(WindowDockManager manager, bool assignLeft)
-            : base(L.T("split.picker_title"), 460, 500, manager.IsDarkTheme)
+            : base(L.T("split.picker_title"), 460, 500, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _assignLeft = assignLeft;

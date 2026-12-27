@@ -78,9 +78,23 @@ namespace WindowDockHub
                 for (int i = 0; i < presetBtns.Count; i++)
                 {
                     bool act = string.Equals((string)presetBtns[i].Tag, selectedPreset, StringComparison.OrdinalIgnoreCase);
-                    presetBtns[i].Background = act ? palette.Indicator : palette.Paper;
-                    presetBtns[i].Foreground = act ? Brushes.White : palette.Ink;
-                    presetBtns[i].BorderBrush = act ? palette.Indicator : palette.Divider;
+                    Button pb = presetBtns[i];
+                    if (act)
+                    {
+                        pb.Background = palette.PrimaryBtnBg;
+                        pb.Foreground = palette.PrimaryBtnFg;
+                        pb.BorderBrush = palette.PrimaryBtnBorder;
+                        pb.Template = UiFactory.PillButtonTemplate(12, palette.PrimaryBtnHoverBg, palette.PrimaryBtnPressedBg, null, true);
+                        pb.Effect = palette.EnableGlow ? palette.CreateBlueGlow(palette.IsDark ? 0.32 : 0.22, 8) : null;
+                    }
+                    else
+                    {
+                        pb.Background = palette.SecondaryBtnBg;
+                        pb.Foreground = palette.Ink;
+                        pb.BorderBrush = palette.SecondaryBtnBorder;
+                        pb.Template = UiFactory.PillButtonTemplate(12, palette.SecondaryBtnHoverBg, palette.SecondaryBtnPressedBg, palette.InputHoverBorder, true);
+                        pb.Effect = null;
+                    }
                 }
             };
 
@@ -91,8 +105,9 @@ namespace WindowDockHub
                 b.Content = pNames[i];
                 b.Tag = val;
                 b.FontSize = 11.2;
-                b.Padding = new Thickness(9, 3, 9, 3);
-                b.Margin = new Thickness(0, 0, 5, 4);
+                b.FontWeight = FontWeights.SemiBold;
+                b.Padding = new Thickness(10, 4, 10, 4);
+                b.Margin = new Thickness(0, 0, 6, 5);
                 b.BorderThickness = new Thickness(1);
                 b.Cursor = Cursors.Hand;
                 b.Click += delegate(object s, RoutedEventArgs e)
@@ -318,11 +333,6 @@ namespace WindowDockHub
             tb.Height = 28;
             tb.FontSize = 12;
             tb.Padding = new Thickness(7, 3, 7, 3);
-            tb.Background = p.Paper;
-            tb.Foreground = p.Ink;
-            tb.CaretBrush = p.Ink;
-            tb.BorderBrush = p.Divider;
-            tb.BorderThickness = new Thickness(1);
             tb.VerticalContentAlignment = VerticalAlignment.Center;
             return tb;
         }
@@ -333,11 +343,6 @@ namespace WindowDockHub
             pb.Height = 28;
             pb.FontSize = 12;
             pb.Padding = new Thickness(7, 3, 7, 3);
-            pb.Background = p.Paper;
-            pb.Foreground = p.Ink;
-            pb.CaretBrush = p.Ink;
-            pb.BorderBrush = p.Divider;
-            pb.BorderThickness = new Thickness(1);
             pb.VerticalContentAlignment = VerticalAlignment.Center;
             return pb;
         }
@@ -367,7 +372,7 @@ namespace WindowDockHub
         private TextBox _retentionTb;
 
         public ChatCollectorSettingsDialog(WindowDockManager manager, AppItemConfig appCfg)
-            : base(L.F("collector.title", appCfg.Name), 540, 680, manager.IsDarkTheme)
+            : base(L.F("collector.title", appCfg.Name), 540, 680, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _appCfg = appCfg;
@@ -494,9 +499,11 @@ namespace WindowDockHub
             _silentCb = new CheckBox();
             _silentCb.Content = L.T("collector.silent");
             _silentCb.Foreground = Palette.Ink;
-            _silentCb.FontSize = 11;
+            _silentCb.FontSize = 11.5;
             _silentCb.VerticalAlignment = VerticalAlignment.Bottom;
-            _silentCb.Margin = new Thickness(0, 0, 6, 6);
+            _silentCb.VerticalContentAlignment = VerticalAlignment.Center;
+            _silentCb.Height = 28;
+            _silentCb.Margin = new Thickness(0, 0, 6, 0);
             Grid.SetColumn(_silentCb, 4);
             editorGrid.Children.Add(_silentCb);
 
@@ -529,10 +536,8 @@ namespace WindowDockHub
             outSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.recipient"), Palette));
             _recipientCb = new ComboBox();
             _recipientCb.IsEditable = true;
-            _recipientCb.Height = 28;
+            _recipientCb.Height = 30;
             _recipientCb.FontSize = 12;
-            _recipientCb.Background = Palette.Paper;
-            _recipientCb.Foreground = Palette.Ink;
             if (_manager.Config.ChatMailAuth != null && _manager.Config.ChatMailAuth.AddressBook != null)
             {
                 for (int i = 0; i < _manager.Config.ChatMailAuth.AddressBook.Count; i++)
@@ -887,6 +892,7 @@ namespace WindowDockHub
             Action<string> onRestore)
         {
             _palette = palette;
+            DialogStyles.ApplyTo(this, palette);
             _onTempView = onTempView;
             _onRestore = onRestore;
 

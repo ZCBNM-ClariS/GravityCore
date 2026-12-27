@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
@@ -14,10 +15,12 @@ namespace WindowDockHub
     public class UiPalette
     {
         public bool IsDark;
+        public bool EnableGlow;
         public Color ShadowColor;
         public double ShadowOpacity;
         public double ShadowBlur;
         public double ShadowDepth;
+        public Color GlowBlueColor;
 
         public SolidColorBrush Rail;
         public SolidColorBrush OuterGlassTint;
@@ -58,6 +61,25 @@ namespace WindowDockHub
         public SolidColorBrush BadgeSpinnerArc;
         public SolidColorBrush BadgeSpinnerTrack;
 
+        public LinearGradientBrush PrimaryBtnBg;
+        public LinearGradientBrush PrimaryBtnHoverBg;
+        public LinearGradientBrush PrimaryBtnPressedBg;
+        public SolidColorBrush PrimaryBtnBorder;
+        public SolidColorBrush PrimaryBtnFg;
+        public SolidColorBrush SecondaryBtnBg;
+        public SolidColorBrush SecondaryBtnHoverBg;
+        public SolidColorBrush SecondaryBtnPressedBg;
+        public SolidColorBrush SecondaryBtnBorder;
+        public LinearGradientBrush ThemeCardActiveBg;
+        public SolidColorBrush ThemeCardActiveBorder;
+        public SolidColorBrush ThemeCardActiveFg;
+        public SolidColorBrush ThemeCardIdleBg;
+        public SolidColorBrush ThemeCardIdleBorder;
+        public SolidColorBrush InputBg;
+        public SolidColorBrush InputBorder;
+        public SolidColorBrush InputHoverBorder;
+        public SolidColorBrush InputFocusBorder;
+
         public static SolidColorBrush Brush(string hex)
         {
             Color c = (Color)ColorConverter.ConvertFromString(hex);
@@ -77,6 +99,11 @@ namespace WindowDockHub
 
         private static LinearGradientBrush GradBrush(string startHex, double startA, string endHex, double endA)
         {
+            return GradBrush(startHex, startA, endHex, endA, new Point(0, 0), new Point(1, 1));
+        }
+
+        private static LinearGradientBrush GradBrush(string startHex, double startA, string endHex, double endA, Point pStart, Point pEnd)
+        {
             Color c1 = (Color)ColorConverter.ConvertFromString(startHex);
             Color c2 = (Color)ColorConverter.ConvertFromString(endHex);
             byte a1 = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(startA * 255.0)));
@@ -84,16 +111,23 @@ namespace WindowDockHub
             LinearGradientBrush lgb = new LinearGradientBrush(
                 Color.FromArgb(a1, c1.R, c1.G, c1.B),
                 Color.FromArgb(a2, c2.R, c2.G, c2.B),
-                new Point(0, 0),
-                new Point(1, 1));
+                pStart,
+                pEnd);
             lgb.Freeze();
             return lgb;
         }
 
         public static UiPalette ForDark(bool dark)
         {
+            return ForDark(dark, true);
+        }
+
+        public static UiPalette ForDark(bool dark, bool enableGlow)
+        {
             UiPalette p = new UiPalette();
             p.IsDark = dark;
+            p.EnableGlow = enableGlow;
+            p.GlowBlueColor = Color.FromRgb(0x3B, 0x82, 0xF6);
             if (dark)
             {
                 p.ShadowColor = Color.FromRgb(0, 0, 0);
@@ -139,6 +173,25 @@ namespace WindowDockHub
                 p.BadgeProxyOff = Brush("#EF4444");
                 p.BadgeSpinnerArc = Brush("#60A5FA");
                 p.BadgeSpinnerTrack = BrushA("#3B82F6", 0.26);
+
+                p.PrimaryBtnBg = GradBrush("#4F7EF7", 1.0, "#6B96FF", 1.0);
+                p.PrimaryBtnHoverBg = GradBrush("#5F8CFF", 1.0, "#7DA3FF", 1.0);
+                p.PrimaryBtnPressedBg = GradBrush("#3B6CE0", 1.0, "#5682EE", 1.0);
+                p.PrimaryBtnBorder = BrushA("#FFFFFF", 0.22);
+                p.PrimaryBtnFg = Brush("#FFFFFF");
+                p.SecondaryBtnBg = Brush("#252832");
+                p.SecondaryBtnHoverBg = Brush("#303442");
+                p.SecondaryBtnPressedBg = Brush("#1F222B");
+                p.SecondaryBtnBorder = Brush("#3E424E");
+                p.ThemeCardActiveBg = GradBrush("#1E2B48", 1.0, "#273960", 1.0, new Point(0, 0), new Point(0, 1));
+                p.ThemeCardActiveBorder = Brush("#5B8AF7");
+                p.ThemeCardActiveFg = Brush("#88B4FF");
+                p.ThemeCardIdleBg = Brush("#23252C");
+                p.ThemeCardIdleBorder = Brush("#343846");
+                p.InputBg = Brush("#1E2028");
+                p.InputBorder = Brush("#3E424E");
+                p.InputHoverBorder = Brush("#555B6E");
+                p.InputFocusBorder = Brush("#5B8AF7");
             }
             else
             {
@@ -185,6 +238,25 @@ namespace WindowDockHub
                 p.BadgeProxyOff = Brush("#EF4444");
                 p.BadgeSpinnerArc = Brush("#2563EB");
                 p.BadgeSpinnerTrack = BrushA("#2563EB", 0.22);
+
+                p.PrimaryBtnBg = GradBrush("#315ECA", 1.0, "#4F7EF7", 1.0);
+                p.PrimaryBtnHoverBg = GradBrush("#3C6CE0", 1.0, "#608EFF", 1.0);
+                p.PrimaryBtnPressedBg = GradBrush("#254EB3", 1.0, "#3D6CE0", 1.0);
+                p.PrimaryBtnBorder = BrushA("#FFFFFF", 0.35);
+                p.PrimaryBtnFg = Brush("#FFFFFF");
+                p.SecondaryBtnBg = Brush("#EEF3FA");
+                p.SecondaryBtnHoverBg = Brush("#E1EAFB");
+                p.SecondaryBtnPressedBg = Brush("#D3E0F6");
+                p.SecondaryBtnBorder = Brush("#CFD9EA");
+                p.ThemeCardActiveBg = GradBrush("#EEF4FF", 1.0, "#DCE8FF", 1.0, new Point(0, 0), new Point(0, 1));
+                p.ThemeCardActiveBorder = Brush("#3B82F6");
+                p.ThemeCardActiveFg = Brush("#2563EB");
+                p.ThemeCardIdleBg = Brush("#F3F6FB");
+                p.ThemeCardIdleBorder = Brush("#DCE3F0");
+                p.InputBg = Brush("#FFFFFF");
+                p.InputBorder = Brush("#CBD5E1");
+                p.InputHoverBorder = Brush("#94A3B8");
+                p.InputFocusBorder = Brush("#3B82F6");
             }
             return p;
         }
@@ -197,6 +269,17 @@ namespace WindowDockHub
             fx.BlurRadius = ShadowBlur;
             fx.ShadowDepth = ShadowDepth;
             fx.Direction = 270;
+            return fx;
+        }
+
+        public DropShadowEffect CreateBlueGlow(double opacity, double blurRadius)
+        {
+            if (!EnableGlow) return null;
+            DropShadowEffect fx = new DropShadowEffect();
+            fx.Color = GlowBlueColor;
+            fx.Opacity = opacity;
+            fx.BlurRadius = blurRadius;
+            fx.ShadowDepth = 0;
             return fx;
         }
     }
@@ -831,8 +914,17 @@ namespace WindowDockHub
         private readonly Border _track;
         private readonly Ellipse _knob;
         private readonly TranslateTransform _knobShift;
+        private readonly GradientStop _trackStop0;
+        private readonly GradientStop _trackStop1;
+        private readonly SolidColorBrush _trackBorderBrush;
+        private readonly RadialGradientBrush _darkOffKnob;
+        private readonly RadialGradientBrush _lightOffKnob;
+        private readonly RadialGradientBrush _onKnob;
+        private readonly SolidColorBrush _fallbackKnobStroke;
+        private readonly DropShadowEffect _knobShadow;
         private UiPalette _palette;
         private bool _isOn;
+        private bool _isHovered;
 
         public event Action<bool> Toggled;
 
@@ -851,28 +943,88 @@ namespace WindowDockHub
         {
             _isOn = initial;
             _palette = palette;
-            Width = 38;
-            Height = 23;
+            Width = 42;
+            Height = 24;
             Cursor = Cursors.Hand;
             Background = Brushes.Transparent;
 
+            _trackStop0 = new GradientStop(Color.FromRgb(0x23, 0x25, 0x2C), 0.0);
+            _trackStop1 = new GradientStop(Color.FromRgb(0x2A, 0x2D, 0x36), 1.0);
+            LinearGradientBrush trackBg = new LinearGradientBrush();
+            trackBg.StartPoint = new Point(0, 0);
+            trackBg.EndPoint = new Point(1, 0.5);
+            trackBg.GradientStops.Add(_trackStop0);
+            trackBg.GradientStops.Add(_trackStop1);
+
+            _trackBorderBrush = new SolidColorBrush(Color.FromRgb(0x3E, 0x42, 0x4E));
+
+            _darkOffKnob = new RadialGradientBrush();
+            _darkOffKnob.GradientOrigin = new Point(0.35, 0.28);
+            _darkOffKnob.Center = new Point(0.45, 0.45);
+            _darkOffKnob.RadiusX = 0.65;
+            _darkOffKnob.RadiusY = 0.65;
+            _darkOffKnob.GradientStops.Add(new GradientStop(Color.FromRgb(0xE5, 0xE7, 0xEB), 0.0));
+            _darkOffKnob.GradientStops.Add(new GradientStop(Color.FromRgb(0x8E, 0x95, 0xA5), 1.0));
+            _darkOffKnob.Freeze();
+
+            _lightOffKnob = new RadialGradientBrush();
+            _lightOffKnob.GradientOrigin = new Point(0.35, 0.28);
+            _lightOffKnob.Center = new Point(0.45, 0.45);
+            _lightOffKnob.RadiusX = 0.65;
+            _lightOffKnob.RadiusY = 0.65;
+            _lightOffKnob.GradientStops.Add(new GradientStop(Color.FromRgb(0xFF, 0xFF, 0xFF), 0.0));
+            _lightOffKnob.GradientStops.Add(new GradientStop(Color.FromRgb(0xE2, 0xE8, 0xF0), 1.0));
+            _lightOffKnob.Freeze();
+
+            _onKnob = new RadialGradientBrush();
+            _onKnob.GradientOrigin = new Point(0.35, 0.28);
+            _onKnob.Center = new Point(0.45, 0.45);
+            _onKnob.RadiusX = 0.65;
+            _onKnob.RadiusY = 0.65;
+            _onKnob.GradientStops.Add(new GradientStop(Color.FromRgb(0xFF, 0xFF, 0xFF), 0.0));
+            _onKnob.GradientStops.Add(new GradientStop(Color.FromRgb(0xE8, 0xEF, 0xFA), 1.0));
+            _onKnob.Freeze();
+
+            _fallbackKnobStroke = new SolidColorBrush(Color.FromArgb(0x33, 0x00, 0x00, 0x00));
+            _fallbackKnobStroke.Freeze();
+
+            _knobShadow = new DropShadowEffect();
+            _knobShadow.Color = Color.FromRgb(0, 0, 0);
+            _knobShadow.Opacity = 0.35;
+            _knobShadow.BlurRadius = 3;
+            _knobShadow.ShadowDepth = 1.5;
+            _knobShadow.Direction = 270;
+
             _track = new Border();
-            _track.Width = 38;
-            _track.Height = 23;
-            _track.CornerRadius = new CornerRadius(11.5);
+            _track.Width = 42;
+            _track.Height = 24;
+            _track.CornerRadius = new CornerRadius(12);
+            _track.BorderThickness = new Thickness(1);
+            _track.Background = trackBg;
+            _track.BorderBrush = _trackBorderBrush;
 
             _knob = new Ellipse();
-            _knob.Width = 17;
-            _knob.Height = 17;
+            _knob.Width = 18;
+            _knob.Height = 18;
             _knob.HorizontalAlignment = HorizontalAlignment.Left;
             _knob.VerticalAlignment = VerticalAlignment.Center;
-            _knob.Margin = new Thickness(3, 0, 0, 0);
-            _knobShift = new TranslateTransform(_isOn ? 15 : 0, 0);
+            _knob.Margin = new Thickness(2, 0, 0, 0);
+            _knobShift = new TranslateTransform(_isOn ? 18 : 0, 0);
             _knob.RenderTransform = _knobShift;
 
             _track.Child = _knob;
             Child = _track;
 
+            MouseEnter += delegate(object s, MouseEventArgs e)
+            {
+                _isHovered = true;
+                UpdateVisual(true);
+            };
+            MouseLeave += delegate(object s, MouseEventArgs e)
+            {
+                _isHovered = false;
+                UpdateVisual(true);
+            };
             MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
                 _isOn = !_isOn;
@@ -893,20 +1045,109 @@ namespace WindowDockHub
 
         private void UpdateVisual(bool animate)
         {
-            _track.Background = _isOn ? _palette.Accent : _palette.SwitchOffTrack;
-            _knob.Fill = _isOn ? _palette.OnAccent : _palette.SwitchOffKnob;
+            bool dark = _palette == null || _palette.IsDark;
+            bool glow = _palette == null || _palette.EnableGlow;
 
-            double targetX = _isOn ? 15.0 : 0.0;
+            Color c0;
+            Color c1;
+            Color cb;
+            if (_isOn)
+            {
+                if (dark)
+                {
+                    c0 = Color.FromRgb(0x3B, 0x82, 0xF6);
+                    c1 = Color.FromRgb(0x6B, 0x9B, 0xF8);
+                    cb = glow
+                        ? Color.FromArgb(0x7A, 0x93, 0xC5, 0xFD)
+                        : Color.FromRgb(0x60, 0xA5, 0xFA);
+                }
+                else
+                {
+                    c0 = Color.FromRgb(0x25, 0x63, 0xEB);
+                    c1 = Color.FromRgb(0x55, 0x88, 0xFA);
+                    cb = Color.FromRgb(0x7A, 0xA8, 0xFF);
+                }
+            }
+            else
+            {
+                if (dark)
+                {
+                    c0 = Color.FromRgb(0x23, 0x25, 0x2C);
+                    c1 = Color.FromRgb(0x2A, 0x2D, 0x36);
+                    cb = _isHovered
+                        ? Color.FromRgb(0x58, 0x60, 0x74)
+                        : Color.FromRgb(0x3E, 0x42, 0x4E);
+                }
+                else
+                {
+                    c0 = Color.FromRgb(0xCB, 0xD5, 0xE1);
+                    c1 = Color.FromRgb(0xDC, 0xE3, 0xF0);
+                    cb = _isHovered
+                        ? Color.FromRgb(0x88, 0x9A, 0xB5)
+                        : Color.FromRgb(0xB0, 0xBD, 0xD0);
+                }
+            }
+
+            _knob.Fill = _isOn ? _onKnob : (dark ? _darkOffKnob : _lightOffKnob);
+            if (glow)
+            {
+                _knob.Stroke = Brushes.Transparent;
+                _knob.StrokeThickness = 0;
+                _knob.Effect = _knobShadow;
+            }
+            else
+            {
+                _knob.Stroke = _fallbackKnobStroke;
+                _knob.StrokeThickness = 0.6;
+                _knob.Effect = null;
+            }
+
+            if (_isOn && glow)
+            {
+                DropShadowEffect fx = new DropShadowEffect();
+                fx.Color = Color.FromRgb(0x3B, 0x82, 0xF6);
+                fx.Opacity = dark ? 0.40 : 0.28;
+                fx.BlurRadius = dark ? 9 : 8;
+                fx.ShadowDepth = 0;
+                _track.Effect = fx;
+            }
+            else
+            {
+                _track.Effect = null;
+            }
+
+            double targetX = _isOn ? 18.0 : 0.0;
             if (animate)
             {
-                DoubleAnimation anim = new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(140));
-                anim.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
-                _knobShift.BeginAnimation(TranslateTransform.XProperty, anim);
+                Duration dur = TimeSpan.FromMilliseconds(165);
+                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+                DoubleAnimation xAnim = new DoubleAnimation(targetX, dur);
+                xAnim.EasingFunction = ease;
+                _knobShift.BeginAnimation(TranslateTransform.XProperty, xAnim);
+
+                ColorAnimation a0 = new ColorAnimation(c0, dur);
+                a0.EasingFunction = ease;
+                _trackStop0.BeginAnimation(GradientStop.ColorProperty, a0);
+
+                ColorAnimation a1 = new ColorAnimation(c1, dur);
+                a1.EasingFunction = ease;
+                _trackStop1.BeginAnimation(GradientStop.ColorProperty, a1);
+
+                ColorAnimation ab = new ColorAnimation(cb, dur);
+                ab.EasingFunction = ease;
+                _trackBorderBrush.BeginAnimation(SolidColorBrush.ColorProperty, ab);
             }
             else
             {
                 _knobShift.BeginAnimation(TranslateTransform.XProperty, null);
                 _knobShift.X = targetX;
+                _trackStop0.BeginAnimation(GradientStop.ColorProperty, null);
+                _trackStop0.Color = c0;
+                _trackStop1.BeginAnimation(GradientStop.ColorProperty, null);
+                _trackStop1.Color = c1;
+                _trackBorderBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
+                _trackBorderBrush.Color = cb;
             }
         }
     }
@@ -915,10 +1156,17 @@ namespace WindowDockHub
     {
         public static ControlTemplate PillButtonTemplate(double radius, Brush hoverBg)
         {
+            return PillButtonTemplate(radius, hoverBg, null, null, false);
+        }
+
+        public static ControlTemplate PillButtonTemplate(double radius, Brush hoverBg, Brush pressedBg, Brush hoverBorder, bool pressScale)
+        {
             ControlTemplate tpl = new ControlTemplate(typeof(Button));
             FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
             bd.Name = "bd";
             bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
+            bd.SetValue(UIElement.RenderTransformOriginProperty, new Point(0.5, 0.5));
+            bd.SetValue(UIElement.RenderTransformProperty, new ScaleTransform(1.0, 1.0));
             bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             bd.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
@@ -931,11 +1179,28 @@ namespace WindowDockHub
 
             tpl.VisualTree = bd;
 
-            if (hoverBg != null)
+            if (hoverBg != null || hoverBorder != null)
             {
                 Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-                hover.Setters.Add(new Setter(Border.BackgroundProperty, hoverBg, "bd"));
+                if (hoverBg != null)
+                    hover.Setters.Add(new Setter(Border.BackgroundProperty, hoverBg, "bd"));
+                if (hoverBorder != null)
+                    hover.Setters.Add(new Setter(Border.BorderBrushProperty, hoverBorder, "bd"));
                 tpl.Triggers.Add(hover);
+            }
+
+            if (pressedBg != null || pressScale)
+            {
+                Trigger pressed = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
+                if (pressedBg != null)
+                    pressed.Setters.Add(new Setter(Border.BackgroundProperty, pressedBg, "bd"));
+                if (pressScale)
+                {
+                    ScaleTransform st = new ScaleTransform(0.97, 0.97);
+                    st.Freeze();
+                    pressed.Setters.Add(new Setter(UIElement.RenderTransformProperty, st, "bd"));
+                }
+                tpl.Triggers.Add(pressed);
             }
 
             Trigger disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
@@ -954,25 +1219,33 @@ namespace WindowDockHub
             btn.Padding = new Thickness(16, 8, 16, 8);
             btn.Height = 38;
             btn.Cursor = Cursors.Hand;
-            btn.BorderThickness = new Thickness(0);
 
             if (primary)
             {
-                btn.Background = p.Accent;
-                btn.Foreground = p.OnAccent;
-                btn.Template = PillButtonTemplate(19, p.Indicator);
+                btn.Background = p.PrimaryBtnBg;
+                btn.Foreground = p.PrimaryBtnFg;
+                btn.BorderBrush = p.PrimaryBtnBorder;
+                btn.BorderThickness = new Thickness(1);
+                btn.Template = PillButtonTemplate(19, p.PrimaryBtnHoverBg, p.PrimaryBtnPressedBg, null, true);
+                if (p.EnableGlow)
+                {
+                    btn.Effect = p.CreateBlueGlow(p.IsDark ? 0.38 : 0.25, 10);
+                }
             }
             else if (dangerText)
             {
                 btn.Background = Brushes.Transparent;
                 btn.Foreground = p.Danger;
-                btn.Template = PillButtonTemplate(19, p.Hover);
+                btn.BorderThickness = new Thickness(0);
+                btn.Template = PillButtonTemplate(19, p.Hover, null, null, true);
             }
             else
             {
-                btn.Background = p.Muted;
+                btn.Background = p.SecondaryBtnBg;
                 btn.Foreground = p.Ink;
-                btn.Template = PillButtonTemplate(19, p.Hover);
+                btn.BorderBrush = p.SecondaryBtnBorder;
+                btn.BorderThickness = new Thickness(1);
+                btn.Template = PillButtonTemplate(19, p.SecondaryBtnHoverBg, p.SecondaryBtnPressedBg, p.InputHoverBorder, true);
             }
             return btn;
         }
@@ -989,7 +1262,7 @@ namespace WindowDockHub
             btn.BorderThickness = new Thickness(0);
             btn.Background = Brushes.Transparent;
             btn.Foreground = p.Accent;
-            btn.Template = PillButtonTemplate(16, p.Hover);
+            btn.Template = PillButtonTemplate(16, p.Hover, null, null, true);
             return btn;
         }
 
@@ -1002,12 +1275,539 @@ namespace WindowDockHub
             btn.BorderThickness = new Thickness(0);
             btn.Cursor = Cursors.Hand;
             btn.Content = VectorIcons.CloseIcon(p.Minor);
-            btn.Template = PillButtonTemplate(16, p.Hover);
+            btn.Template = PillButtonTemplate(16, p.Hover, null, null, true);
             btn.Click += delegate(object s, RoutedEventArgs e)
             {
                 if (onClick != null) onClick();
             };
             return btn;
+        }
+    }
+
+    public static class DialogStyles
+    {
+        private const string MarkerKey = "__GravityCoreDialogStylesDict__";
+
+        public static void ApplyTo(FrameworkElement host, UiPalette p)
+        {
+            if (host == null || p == null) return;
+            try
+            {
+                ResourceDictionary dict = BuildDictionary(p);
+                dict[MarkerKey] = true;
+
+                ResourceDictionary target = host.Resources;
+                if (target == null)
+                {
+                    target = new ResourceDictionary();
+                    host.Resources = target;
+                }
+                for (int i = target.MergedDictionaries.Count - 1; i >= 0; i--)
+                {
+                    ResourceDictionary md = target.MergedDictionaries[i];
+                    if (md != null && md.Contains(MarkerKey))
+                    {
+                        target.MergedDictionaries.RemoveAt(i);
+                    }
+                }
+                target.MergedDictionaries.Add(dict);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("DialogStyles.ApplyTo failed", ex);
+            }
+        }
+
+        private static ResourceDictionary BuildDictionary(UiPalette p)
+        {
+            bool dark = p.IsDark;
+            bool glow = p.EnableGlow;
+
+            string sbTrackHover = dark ? "#14FFFFFF" : "#121C2B4E";
+            string sbThumb = dark ? "#4A5060" : "#B8C4D8";
+            string sbThumbHover = dark ? "#646D82" : "#8EA0BD";
+            string sbThumbDrag = dark ? "#7F8AA3" : "#697FA3";
+
+            string inputBg = dark ? "#1E2028" : "#FFFFFF";
+            string inputBorder = dark ? "#3E424E" : "#CBD5E1";
+            string inputHoverBorder = dark ? "#555B6E" : "#94A3B8";
+            string inputFocusBorder = dark ? "#5B8AF7" : "#3B82F6";
+            string inputFg = dark ? "#E5E7EB" : "#1C2B4E";
+            string caretColor = dark ? "#60A5FA" : "#315ECA";
+            string selColor = dark ? "#4F7EF7" : "#3B82F6";
+
+            string arrowIdle = dark ? "#9CA3AF" : "#64748B";
+            string arrowHover = dark ? "#E5E7EB" : "#1E293B";
+            string arrowOpen = dark ? "#60A5FA" : "#2563EB";
+
+            string popupBg = dark ? "#23252C" : "#FFFFFF";
+            string popupBorder = dark ? "#3E424E" : "#CBD5E1";
+            string popupEffectXml = glow
+                ? (dark
+                    ? "<Border.Effect><DropShadowEffect Color=\"#000000\" Opacity=\"0.48\" BlurRadius=\"14\" ShadowDepth=\"4\" Direction=\"270\"/></Border.Effect>"
+                    : "<Border.Effect><DropShadowEffect Color=\"#1E3A8A\" Opacity=\"0.16\" BlurRadius=\"14\" ShadowDepth=\"4\" Direction=\"270\"/></Border.Effect>")
+                : string.Empty;
+
+            string itemHover = dark ? "#2E3B5E" : "#EBF2FF";
+            string itemSelected = dark ? "#3B82F6" : "#3B82F6";
+            string itemSelectedFg = "#FFFFFF";
+
+            string cbIdleBg = dark ? "#23252C" : "#F4F7FC";
+            string cbIdleBorder = dark ? "#4A5060" : "#94A3B8";
+            string cbHoverBorder = dark ? "#6B7590" : "#3B82F6";
+            string cbCheckStart = dark ? "#4F7EF7" : "#315ECA";
+            string cbCheckEnd = dark ? "#60A5FA" : "#4F7EF7";
+            string cbCheckBorder = dark ? "#60A5FA" : "#3B82F6";
+
+            string slTrackBg = dark ? "#2A2D36" : "#DCE3F0";
+            string slFillStart = dark ? "#3B82F6" : "#315ECA";
+            string slFillEnd = dark ? "#60A5FA" : "#4F7EF7";
+            string slThumbBg = dark ? "#F3F6FB" : "#FFFFFF";
+            string slThumbBorder = dark ? "#60A5FA" : "#3B82F6";
+            string slThumbHoverBorder = dark ? "#93C5FD" : "#2563EB";
+
+            string xaml = @"<ResourceDictionary xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"" xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+
+  <Style TargetType=""{x:Type ScrollBar}"">
+    <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
+    <Setter Property=""OverridesDefaultStyle"" Value=""True""/>
+    <Setter Property=""Background"" Value=""Transparent""/>
+    <Style.Triggers>
+      <Trigger Property=""Orientation"" Value=""Vertical"">
+        <Setter Property=""Width"" Value=""10""/>
+        <Setter Property=""Height"" Value=""Auto""/>
+        <Setter Property=""Template"">
+          <Setter.Value>
+            <ControlTemplate TargetType=""{x:Type ScrollBar}"">
+              <Grid Background=""Transparent"" Width=""10"">
+                <Border x:Name=""trackBg"" Background=""Transparent"" CornerRadius=""4"" Margin=""1,2""/>
+                <Track x:Name=""PART_Track"" IsDirectionReversed=""True"">
+                  <Track.DecreaseRepeatButton>
+                    <RepeatButton Command=""ScrollBar.PageUpCommand"" Focusable=""False"" IsTabStop=""False"">
+                      <RepeatButton.Template>
+                        <ControlTemplate TargetType=""{x:Type RepeatButton}"">
+                          <Border Background=""Transparent""/>
+                        </ControlTemplate>
+                      </RepeatButton.Template>
+                    </RepeatButton>
+                  </Track.DecreaseRepeatButton>
+                  <Track.Thumb>
+                    <Thumb>
+                      <Thumb.Template>
+                        <ControlTemplate TargetType=""{x:Type Thumb}"">
+                          <Border x:Name=""thumbBd"" Width=""6"" HorizontalAlignment=""Center"" CornerRadius=""3"" Background=""__SB_THUMB__"" Margin=""0,2""/>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property=""IsMouseOver"" Value=""True"">
+                              <Setter TargetName=""thumbBd"" Property=""Width"" Value=""8""/>
+                              <Setter TargetName=""thumbBd"" Property=""CornerRadius"" Value=""4""/>
+                              <Setter TargetName=""thumbBd"" Property=""Background"" Value=""__SB_THUMB_HOVER__""/>
+                            </Trigger>
+                            <Trigger Property=""IsDragging"" Value=""True"">
+                              <Setter TargetName=""thumbBd"" Property=""Width"" Value=""8""/>
+                              <Setter TargetName=""thumbBd"" Property=""CornerRadius"" Value=""4""/>
+                              <Setter TargetName=""thumbBd"" Property=""Background"" Value=""__SB_THUMB_DRAG__""/>
+                            </Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Thumb.Template>
+                    </Thumb>
+                  </Track.Thumb>
+                  <Track.IncreaseRepeatButton>
+                    <RepeatButton Command=""ScrollBar.PageDownCommand"" Focusable=""False"" IsTabStop=""False"">
+                      <RepeatButton.Template>
+                        <ControlTemplate TargetType=""{x:Type RepeatButton}"">
+                          <Border Background=""Transparent""/>
+                        </ControlTemplate>
+                      </RepeatButton.Template>
+                    </RepeatButton>
+                  </Track.IncreaseRepeatButton>
+                </Track>
+              </Grid>
+              <ControlTemplate.Triggers>
+                <Trigger Property=""IsMouseOver"" Value=""True"">
+                  <Setter TargetName=""trackBg"" Property=""Background"" Value=""__SB_TRACK_HOVER__""/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Trigger>
+      <Trigger Property=""Orientation"" Value=""Horizontal"">
+        <Setter Property=""Height"" Value=""10""/>
+        <Setter Property=""Width"" Value=""Auto""/>
+        <Setter Property=""Template"">
+          <Setter.Value>
+            <ControlTemplate TargetType=""{x:Type ScrollBar}"">
+              <Grid Background=""Transparent"" Height=""10"">
+                <Border x:Name=""trackBgH"" Background=""Transparent"" CornerRadius=""4"" Margin=""2,1""/>
+                <Track x:Name=""PART_Track"" IsDirectionReversed=""False"">
+                  <Track.DecreaseRepeatButton>
+                    <RepeatButton Command=""ScrollBar.PageLeftCommand"" Focusable=""False"" IsTabStop=""False"">
+                      <RepeatButton.Template>
+                        <ControlTemplate TargetType=""{x:Type RepeatButton}"">
+                          <Border Background=""Transparent""/>
+                        </ControlTemplate>
+                      </RepeatButton.Template>
+                    </RepeatButton>
+                  </Track.DecreaseRepeatButton>
+                  <Track.Thumb>
+                    <Thumb>
+                      <Thumb.Template>
+                        <ControlTemplate TargetType=""{x:Type Thumb}"">
+                          <Border x:Name=""thumbBdH"" Height=""6"" VerticalAlignment=""Center"" CornerRadius=""3"" Background=""__SB_THUMB__"" Margin=""2,0""/>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property=""IsMouseOver"" Value=""True"">
+                              <Setter TargetName=""thumbBdH"" Property=""Height"" Value=""8""/>
+                              <Setter TargetName=""thumbBdH"" Property=""CornerRadius"" Value=""4""/>
+                              <Setter TargetName=""thumbBdH"" Property=""Background"" Value=""__SB_THUMB_HOVER__""/>
+                            </Trigger>
+                            <Trigger Property=""IsDragging"" Value=""True"">
+                              <Setter TargetName=""thumbBdH"" Property=""Height"" Value=""8""/>
+                              <Setter TargetName=""thumbBdH"" Property=""CornerRadius"" Value=""4""/>
+                              <Setter TargetName=""thumbBdH"" Property=""Background"" Value=""__SB_THUMB_DRAG__""/>
+                            </Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Thumb.Template>
+                    </Thumb>
+                  </Track.Thumb>
+                  <Track.IncreaseRepeatButton>
+                    <RepeatButton Command=""ScrollBar.PageRightCommand"" Focusable=""False"" IsTabStop=""False"">
+                      <RepeatButton.Template>
+                        <ControlTemplate TargetType=""{x:Type RepeatButton}"">
+                          <Border Background=""Transparent""/>
+                        </ControlTemplate>
+                      </RepeatButton.Template>
+                    </RepeatButton>
+                  </Track.IncreaseRepeatButton>
+                </Track>
+              </Grid>
+              <ControlTemplate.Triggers>
+                <Trigger Property=""IsMouseOver"" Value=""True"">
+                  <Setter TargetName=""trackBgH"" Property=""Background"" Value=""__SB_TRACK_HOVER__""/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <Style TargetType=""{x:Type TextBox}"">
+    <Setter Property=""Background"" Value=""__INPUT_BG__""/>
+    <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
+    <Setter Property=""BorderBrush"" Value=""__INPUT_BORDER__""/>
+    <Setter Property=""BorderThickness"" Value=""1""/>
+    <Setter Property=""CaretBrush"" Value=""__CARET__""/>
+    <Setter Property=""SelectionBrush"" Value=""__SEL__""/>
+    <Setter Property=""Padding"" Value=""8,4""/>
+    <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""{x:Type TextBox}"">
+          <Border x:Name=""bd"" CornerRadius=""6"" Background=""{TemplateBinding Background}"" BorderBrush=""{TemplateBinding BorderBrush}"" BorderThickness=""{TemplateBinding BorderThickness}"" SnapsToDevicePixels=""True"">
+            <ScrollViewer x:Name=""PART_ContentHost"" Margin=""{TemplateBinding Padding}"" VerticalAlignment=""{TemplateBinding VerticalContentAlignment}"" Focusable=""False"" HorizontalScrollBarVisibility=""Hidden"" VerticalScrollBarVisibility=""Hidden""/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property=""IsMouseOver"" Value=""True"">
+              <Setter TargetName=""bd"" Property=""BorderBrush"" Value=""__INPUT_HOVER_BORDER__""/>
+            </Trigger>
+            <Trigger Property=""IsKeyboardFocused"" Value=""True"">
+              <Setter TargetName=""bd"" Property=""BorderBrush"" Value=""__INPUT_FOCUS_BORDER__""/>
+            </Trigger>
+            <Trigger Property=""IsEnabled"" Value=""False"">
+              <Setter TargetName=""bd"" Property=""Opacity"" Value=""0.5""/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType=""{x:Type PasswordBox}"">
+    <Setter Property=""Background"" Value=""__INPUT_BG__""/>
+    <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
+    <Setter Property=""BorderBrush"" Value=""__INPUT_BORDER__""/>
+    <Setter Property=""BorderThickness"" Value=""1""/>
+    <Setter Property=""CaretBrush"" Value=""__CARET__""/>
+    <Setter Property=""SelectionBrush"" Value=""__SEL__""/>
+    <Setter Property=""Padding"" Value=""8,4""/>
+    <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""{x:Type PasswordBox}"">
+          <Border x:Name=""bd"" CornerRadius=""6"" Background=""{TemplateBinding Background}"" BorderBrush=""{TemplateBinding BorderBrush}"" BorderThickness=""{TemplateBinding BorderThickness}"" SnapsToDevicePixels=""True"">
+            <ScrollViewer x:Name=""PART_ContentHost"" Margin=""{TemplateBinding Padding}"" VerticalAlignment=""{TemplateBinding VerticalContentAlignment}"" Focusable=""False"" HorizontalScrollBarVisibility=""Hidden"" VerticalScrollBarVisibility=""Hidden""/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property=""IsMouseOver"" Value=""True"">
+              <Setter TargetName=""bd"" Property=""BorderBrush"" Value=""__INPUT_HOVER_BORDER__""/>
+            </Trigger>
+            <Trigger Property=""IsKeyboardFocused"" Value=""True"">
+              <Setter TargetName=""bd"" Property=""BorderBrush"" Value=""__INPUT_FOCUS_BORDER__""/>
+            </Trigger>
+            <Trigger Property=""IsEnabled"" Value=""False"">
+              <Setter TargetName=""bd"" Property=""Opacity"" Value=""0.5""/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType=""{x:Type CheckBox}"">
+    <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
+    <Setter Property=""VerticalContentAlignment"" Value=""Center""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""{x:Type CheckBox}"">
+          <StackPanel Orientation=""Horizontal"" VerticalAlignment=""{TemplateBinding VerticalContentAlignment}"" Background=""Transparent"">
+            <Border x:Name=""box"" Width=""16"" Height=""16"" CornerRadius=""4"" Background=""__CB_IDLE_BG__"" BorderBrush=""__CB_IDLE_BORDER__"" BorderThickness=""1"" Margin=""0,0,7,0"" VerticalAlignment=""Center"">
+              <Path x:Name=""checkMark"" Data=""M 3 8.2 L 6.3 11.4 L 12.8 4.6"" Stroke=""#FFFFFF"" StrokeThickness=""2"" StrokeStartLineCap=""Round"" StrokeEndLineCap=""Round"" StrokeLineJoin=""Round"" Visibility=""Collapsed""/>
+            </Border>
+            <ContentPresenter VerticalAlignment=""Center"" HorizontalAlignment=""Left"" RecognizesAccessKey=""True""/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property=""IsMouseOver"" Value=""True"">
+              <Setter TargetName=""box"" Property=""BorderBrush"" Value=""__CB_HOVER_BORDER__""/>
+            </Trigger>
+            <Trigger Property=""IsChecked"" Value=""True"">
+              <Setter TargetName=""box"" Property=""BorderBrush"" Value=""__CB_CHECK_BORDER__""/>
+              <Setter TargetName=""box"" Property=""Background"">
+                <Setter.Value>
+                  <LinearGradientBrush StartPoint=""0,0"" EndPoint=""1,1"">
+                    <GradientStop Color=""__CB_CHECK_START__"" Offset=""0""/>
+                    <GradientStop Color=""__CB_CHECK_END__"" Offset=""1""/>
+                  </LinearGradientBrush>
+                </Setter.Value>
+              </Setter>
+              <Setter TargetName=""checkMark"" Property=""Visibility"" Value=""Visible""/>
+            </Trigger>
+            <Trigger Property=""IsEnabled"" Value=""False"">
+              <Setter Property=""Opacity"" Value=""0.5""/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType=""{x:Type ComboBoxItem}"">
+    <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
+    <Setter Property=""Background"" Value=""Transparent""/>
+    <Setter Property=""Padding"" Value=""8,6""/>
+    <Setter Property=""Margin"" Value=""4,1.5""/>
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""{x:Type ComboBoxItem}"">
+          <Border x:Name=""itemBd"" CornerRadius=""5"" Background=""{TemplateBinding Background}"" Padding=""{TemplateBinding Padding}"">
+            <ContentPresenter VerticalAlignment=""Center"" HorizontalAlignment=""Left""/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property=""IsHighlighted"" Value=""True"">
+              <Setter TargetName=""itemBd"" Property=""Background"" Value=""__ITEM_HOVER__""/>
+            </Trigger>
+            <Trigger Property=""IsSelected"" Value=""True"">
+              <Setter TargetName=""itemBd"" Property=""Background"" Value=""__ITEM_SELECTED__""/>
+              <Setter Property=""Foreground"" Value=""__ITEM_SELECTED_FG__""/>
+            </Trigger>
+            <Trigger Property=""IsEnabled"" Value=""False"">
+              <Setter Property=""Opacity"" Value=""0.45""/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType=""{x:Type ComboBox}"">
+    <Setter Property=""Background"" Value=""__INPUT_BG__""/>
+    <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
+    <Setter Property=""BorderBrush"" Value=""__INPUT_BORDER__""/>
+    <Setter Property=""BorderThickness"" Value=""1""/>
+    <Setter Property=""Padding"" Value=""8,0,4,0""/>
+    <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
+    <Setter Property=""ScrollViewer.HorizontalScrollBarVisibility"" Value=""Auto""/>
+    <Setter Property=""ScrollViewer.VerticalScrollBarVisibility"" Value=""Auto""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""{x:Type ComboBox}"">
+          <Grid>
+            <Border x:Name=""bd"" CornerRadius=""6"" Background=""{TemplateBinding Background}"" BorderBrush=""{TemplateBinding BorderBrush}"" BorderThickness=""{TemplateBinding BorderThickness}"" SnapsToDevicePixels=""True"">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width=""*""/>
+                  <ColumnDefinition Width=""28""/>
+                </Grid.ColumnDefinitions>
+                <ToggleButton x:Name=""ToggleButton"" Grid.ColumnSpan=""2"" Focusable=""False"" ClickMode=""Press"" IsChecked=""{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"" Cursor=""Hand"">
+                  <ToggleButton.Template>
+                    <ControlTemplate TargetType=""{x:Type ToggleButton}"">
+                      <Border Background=""Transparent""/>
+                    </ControlTemplate>
+                  </ToggleButton.Template>
+                </ToggleButton>
+                <ContentPresenter x:Name=""ContentSite"" Grid.Column=""0"" IsHitTestVisible=""False"" Content=""{TemplateBinding SelectionBoxItem}"" ContentTemplate=""{TemplateBinding SelectionBoxItemTemplate}"" ContentTemplateSelector=""{TemplateBinding ItemTemplateSelector}"" Margin=""{TemplateBinding Padding}"" VerticalAlignment=""Center"" HorizontalAlignment=""Left""/>
+                <TextBox x:Name=""PART_EditableTextBox"" Grid.Column=""0"" Visibility=""Hidden"" Background=""Transparent"" Foreground=""{TemplateBinding Foreground}"" CaretBrush=""__CARET__"" SelectionBrush=""__SEL__"" BorderThickness=""0"" Padding=""8,0,2,0"" VerticalContentAlignment=""Center"" Focusable=""True"" IsReadOnly=""{TemplateBinding IsReadOnly}"">
+                  <TextBox.Template>
+                    <ControlTemplate TargetType=""{x:Type TextBox}"">
+                      <ScrollViewer x:Name=""PART_ContentHost"" Margin=""{TemplateBinding Padding}"" VerticalAlignment=""Center"" Focusable=""False"" HorizontalScrollBarVisibility=""Hidden"" VerticalScrollBarVisibility=""Hidden""/>
+                    </ControlTemplate>
+                  </TextBox.Template>
+                </TextBox>
+                <Path x:Name=""arrow"" Grid.Column=""1"" Data=""M 0 0 L 4 4 L 8 0"" Stroke=""__ARROW_IDLE__"" StrokeThickness=""1.5"" StrokeStartLineCap=""Round"" StrokeEndLineCap=""Round"" StrokeLineJoin=""Round"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"" IsHitTestVisible=""False"" RenderTransformOrigin=""0.5,0.5"">
+                  <Path.RenderTransform>
+                    <RotateTransform Angle=""0""/>
+                  </Path.RenderTransform>
+                </Path>
+              </Grid>
+            </Border>
+            <Popup x:Name=""PART_Popup"" Placement=""Bottom"" IsOpen=""{TemplateBinding IsDropDownOpen}"" AllowsTransparency=""True"" Focusable=""False"" PopupAnimation=""Fade"">
+              <Grid x:Name=""DropDown"" SnapsToDevicePixels=""True"" MinWidth=""{TemplateBinding ActualWidth}"" MaxHeight=""{TemplateBinding MaxDropDownHeight}"" Margin=""0,4,0,10"">
+                <Border x:Name=""DropDownBorder"" Background=""__POPUP_BG__"" BorderBrush=""__POPUP_BORDER__"" BorderThickness=""1"" CornerRadius=""8"" Padding=""0,4"">
+                  __POPUP_EFFECT__
+                  <ScrollViewer SnapsToDevicePixels=""True"" VerticalScrollBarVisibility=""Auto"" HorizontalScrollBarVisibility=""Disabled"">
+                    <StackPanel IsItemsHost=""True"" KeyboardNavigation.DirectionalNavigation=""Contained""/>
+                  </ScrollViewer>
+                </Border>
+              </Grid>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property=""IsEditable"" Value=""True"">
+              <Setter TargetName=""ContentSite"" Property=""Visibility"" Value=""Hidden""/>
+              <Setter TargetName=""PART_EditableTextBox"" Property=""Visibility"" Value=""Visible""/>
+              <Setter Property=""IsTabStop"" Value=""False""/>
+            </Trigger>
+            <Trigger Property=""IsMouseOver"" Value=""True"">
+              <Setter TargetName=""bd"" Property=""BorderBrush"" Value=""__INPUT_FOCUS_BORDER__""/>
+              <Setter TargetName=""arrow"" Property=""Stroke"" Value=""__ARROW_HOVER__""/>
+            </Trigger>
+            <Trigger Property=""IsKeyboardFocusWithin"" Value=""True"">
+              <Setter TargetName=""bd"" Property=""BorderBrush"" Value=""__INPUT_FOCUS_BORDER__""/>
+            </Trigger>
+            <Trigger Property=""IsDropDownOpen"" Value=""True"">
+              <Setter TargetName=""bd"" Property=""BorderBrush"" Value=""__INPUT_FOCUS_BORDER__""/>
+              <Setter TargetName=""arrow"" Property=""Stroke"" Value=""__ARROW_OPEN__""/>
+              <Setter TargetName=""arrow"" Property=""RenderTransform"">
+                <Setter.Value>
+                  <RotateTransform Angle=""180""/>
+                </Setter.Value>
+              </Setter>
+            </Trigger>
+            <Trigger Property=""IsEnabled"" Value=""False"">
+              <Setter TargetName=""bd"" Property=""Opacity"" Value=""0.5""/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType=""{x:Type Slider}"">
+    <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""Height"" Value=""22""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""{x:Type Slider}"">
+          <Grid VerticalAlignment=""Center"">
+            <Border Height=""4"" CornerRadius=""2"" Background=""__SL_TRACK_BG__"" VerticalAlignment=""Center""/>
+            <Track x:Name=""PART_Track"">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Command=""Slider.DecreaseLarge"" Focusable=""False"" IsTabStop=""False"">
+                  <RepeatButton.Template>
+                    <ControlTemplate TargetType=""{x:Type RepeatButton}"">
+                      <Border Height=""4"" CornerRadius=""2"" VerticalAlignment=""Center"">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint=""0,0"" EndPoint=""1,0"">
+                            <GradientStop Color=""__SL_FILL_START__"" Offset=""0""/>
+                            <GradientStop Color=""__SL_FILL_END__"" Offset=""1""/>
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                    </ControlTemplate>
+                  </RepeatButton.Template>
+                </RepeatButton>
+              </Track.DecreaseRepeatButton>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Command=""Slider.IncreaseLarge"" Focusable=""False"" IsTabStop=""False"">
+                  <RepeatButton.Template>
+                    <ControlTemplate TargetType=""{x:Type RepeatButton}"">
+                      <Border Height=""14"" Background=""Transparent""/>
+                    </ControlTemplate>
+                  </RepeatButton.Template>
+                </RepeatButton>
+              </Track.IncreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType=""{x:Type Thumb}"">
+                      <Ellipse x:Name=""slThumb"" Width=""14"" Height=""14"" Fill=""__SL_THUMB_BG__"" Stroke=""__SL_THUMB_BORDER__"" StrokeThickness=""2""/>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property=""IsMouseOver"" Value=""True"">
+                          <Setter TargetName=""slThumb"" Property=""Stroke"" Value=""__SL_THUMB_HOVER_BORDER__""/>
+                          <Setter TargetName=""slThumb"" Property=""Width"" Value=""16""/>
+                          <Setter TargetName=""slThumb"" Property=""Height"" Value=""16""/>
+                        </Trigger>
+                        <Trigger Property=""IsDragging"" Value=""True"">
+                          <Setter TargetName=""slThumb"" Property=""Stroke"" Value=""__SL_THUMB_HOVER_BORDER__""/>
+                          <Setter TargetName=""slThumb"" Property=""Width"" Value=""16""/>
+                          <Setter TargetName=""slThumb"" Property=""Height"" Value=""16""/>
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+</ResourceDictionary>";
+
+            xaml = xaml
+                .Replace("__SB_TRACK_HOVER__", sbTrackHover)
+                .Replace("__SB_THUMB__", sbThumb)
+                .Replace("__SB_THUMB_HOVER__", sbThumbHover)
+                .Replace("__SB_THUMB_DRAG__", sbThumbDrag)
+                .Replace("__INPUT_BG__", inputBg)
+                .Replace("__INPUT_BORDER__", inputBorder)
+                .Replace("__INPUT_HOVER_BORDER__", inputHoverBorder)
+                .Replace("__INPUT_FOCUS_BORDER__", inputFocusBorder)
+                .Replace("__INPUT_FG__", inputFg)
+                .Replace("__CARET__", caretColor)
+                .Replace("__SEL__", selColor)
+                .Replace("__ARROW_IDLE__", arrowIdle)
+                .Replace("__ARROW_HOVER__", arrowHover)
+                .Replace("__ARROW_OPEN__", arrowOpen)
+                .Replace("__POPUP_BG__", popupBg)
+                .Replace("__POPUP_BORDER__", popupBorder)
+                .Replace("__POPUP_EFFECT__", popupEffectXml)
+                .Replace("__ITEM_HOVER__", itemHover)
+                .Replace("__ITEM_SELECTED__", itemSelected)
+                .Replace("__ITEM_SELECTED_FG__", itemSelectedFg)
+                .Replace("__CB_IDLE_BG__", cbIdleBg)
+                .Replace("__CB_IDLE_BORDER__", cbIdleBorder)
+                .Replace("__CB_HOVER_BORDER__", cbHoverBorder)
+                .Replace("__CB_CHECK_START__", cbCheckStart)
+                .Replace("__CB_CHECK_END__", cbCheckEnd)
+                .Replace("__CB_CHECK_BORDER__", cbCheckBorder)
+                .Replace("__SL_TRACK_BG__", slTrackBg)
+                .Replace("__SL_FILL_START__", slFillStart)
+                .Replace("__SL_FILL_END__", slFillEnd)
+                .Replace("__SL_THUMB_BG__", slThumbBg)
+                .Replace("__SL_THUMB_BORDER__", slThumbBorder)
+                .Replace("__SL_THUMB_HOVER_BORDER__", slThumbHoverBorder);
+
+            return (ResourceDictionary)XamlReader.Parse(xaml);
         }
     }
 

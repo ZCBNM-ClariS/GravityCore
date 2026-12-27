@@ -22,7 +22,7 @@ namespace WindowDockHub
         private bool _busy;
 
         public UpdateDialog(WindowDockManager manager, UpdateCheckResult preloaded, Action requestExit)
-            : base(L.T("upd.title"), 480, 380, manager.IsDarkTheme)
+            : base(L.T("upd.title"), 480, 380, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _requestExit = requestExit;
@@ -51,10 +51,6 @@ namespace WindowDockHub
             _notesBox.TextWrapping = TextWrapping.Wrap;
             _notesBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _notesBox.Height = 145;
-            _notesBox.Background = Palette.Muted;
-            _notesBox.Foreground = Palette.Ink;
-            _notesBox.BorderBrush = Palette.Divider;
-            _notesBox.BorderThickness = new Thickness(1);
             _notesBox.Padding = new Thickness(10);
             _notesBox.FontSize = 12;
             _notesBox.Margin = new Thickness(0, 0, 0, 12);

@@ -21,8 +21,14 @@ namespace WindowDockHub
         protected UiPalette Palette;
 
         protected ChatDialogBase(string title, double width, double height, bool isDark)
+            : this(title, width, height, isDark, true)
         {
-            Palette = UiPalette.ForDark(isDark);
+        }
+
+        protected ChatDialogBase(string title, double width, double height, bool isDark, bool enableGlow)
+        {
+            Palette = UiPalette.ForDark(isDark, enableGlow);
+            DialogStyles.ApplyTo(this, Palette);
             Title = title;
             Width = width + 28;
             Height = height + 28;
@@ -91,7 +97,13 @@ namespace WindowDockHub
 
         protected void RefreshShellPalette(bool isDark)
         {
-            Palette = UiPalette.ForDark(isDark);
+            RefreshShellPalette(isDark, Palette == null || Palette.EnableGlow);
+        }
+
+        protected void RefreshShellPalette(bool isDark, bool enableGlow)
+        {
+            Palette = UiPalette.ForDark(isDark, enableGlow);
+            DialogStyles.ApplyTo(this, Palette);
             ShellBorder.Background = Palette.Paper;
             ShellBorder.BorderBrush = Palette.DialogRimBrush;
             ShellBorder.BorderThickness = new Thickness(1);
@@ -233,6 +245,7 @@ namespace WindowDockHub
         private readonly Action _onOpenManage;
         private readonly Action _onOpenShortcuts;
         private readonly Action _onOpenUpdates;
+        private ScrollViewer _scrollViewer;
 
         public SettingsDialog(WindowDockManager manager, Action onOpenManage, Action onOpenShortcuts, Action onRequestExit)
             : this(manager, onOpenManage, onOpenShortcuts, onRequestExit, null)
@@ -240,7 +253,7 @@ namespace WindowDockHub
         }
 
         public SettingsDialog(WindowDockManager manager, Action onOpenManage, Action onOpenShortcuts, Action onRequestExit, Action onOpenUpdates)
-            : base(L.T("settings.title"), 486, 660, manager.IsDarkTheme)
+            : base(L.T("settings.title"), 486, 660, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _onOpenManage = onOpenManage;
@@ -252,6 +265,8 @@ namespace WindowDockHub
 
         private void BuildContent()
         {
+            double prevOffset = _scrollViewer != null ? _scrollViewer.VerticalOffset : 0.0;
+
             Grid body = new Grid();
             body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -259,6 +274,7 @@ namespace WindowDockHub
             ScrollViewer sv = new ScrollViewer();
             sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             sv.Padding = new Thickness(0, 0, 4, 0);
+            _scrollViewer = sv;
 
             StackPanel stack = new StackPanel();
 
@@ -327,6 +343,8 @@ namespace WindowDockHub
                 delegate(bool val)
                 {
                     _manager.SetBackdropBlurEnabled(val);
+                    RefreshShellPalette(_manager.IsDarkTheme, !_manager.IsLowOverheadMode);
+                    BuildContent();
                 }));
 
             // Low-overhead lightweight transition toggle
@@ -337,6 +355,8 @@ namespace WindowDockHub
                 delegate(bool val)
                 {
                     _manager.SetLowOverheadMode(val);
+                    RefreshShellPalette(_manager.IsDarkTheme, !_manager.IsLowOverheadMode);
+                    BuildContent();
                 }));
 
             // Switch rows
@@ -516,6 +536,14 @@ namespace WindowDockHub
             body.Children.Add(footer);
 
             BodyPresenter.Content = body;
+
+            if (prevOffset > 0.0)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    try { sv.ScrollToVerticalOffset(prevOffset); } catch { }
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
+            }
         }
 
         private Border BuildSegmentRow(string title, string[] values, string[] labels, string current, Action<string> onPick)
@@ -678,9 +706,6 @@ namespace WindowDockHub
             repoBox.Height = 30;
             repoBox.VerticalContentAlignment = VerticalAlignment.Center;
             repoBox.Padding = new Thickness(8, 0, 8, 0);
-            repoBox.Background = Palette.Paper;
-            repoBox.Foreground = Palette.Ink;
-            repoBox.BorderBrush = Palette.Divider;
             repoBox.TextChanged += delegate(object s, TextChangedEventArgs e)
             {
                 _manager.Config.UpdateRepo = (repoBox.Text ?? string.Empty).Trim();
@@ -703,17 +728,21 @@ namespace WindowDockHub
         {
             Border card = new Border();
             card.Height = 66;
-            card.CornerRadius = new CornerRadius(16);
+            card.CornerRadius = new CornerRadius(14);
             card.Cursor = Cursors.Hand;
-            card.Background = active ? Palette.ActiveCardTint : Palette.Muted;
-            card.BorderBrush = active ? Palette.Accent : Brushes.Transparent;
-            card.BorderThickness = new Thickness(active ? 1.5 : 0);
+            card.Background = active ? (Brush)Palette.ThemeCardActiveBg : Palette.ThemeCardIdleBg;
+            card.BorderBrush = active ? Palette.ThemeCardActiveBorder : Palette.ThemeCardIdleBorder;
+            card.BorderThickness = new Thickness(active ? 1.5 : 1);
+            if (active && Palette.EnableGlow)
+            {
+                card.Effect = Palette.CreateBlueGlow(Palette.IsDark ? 0.35 : 0.22, 12);
+            }
 
             StackPanel sp = new StackPanel();
             sp.VerticalAlignment = VerticalAlignment.Center;
             sp.HorizontalAlignment = HorizontalAlignment.Center;
 
-            Brush fg = active ? Palette.Accent : Palette.Ink;
+            Brush fg = active ? Palette.ThemeCardActiveFg : Palette.Ink;
             UIElement icon;
             if (mode == ThemeHelper.ModeSystem) icon = VectorIcons.ThemeSystemIcon(fg);
             else if (mode == ThemeHelper.ModeLight) icon = VectorIcons.ThemeLightIcon(fg);
@@ -736,16 +765,24 @@ namespace WindowDockHub
             card.Child = sp;
             card.MouseEnter += delegate(object s, MouseEventArgs e)
             {
-                if (!active) card.Background = Palette.Hover;
+                if (!active)
+                {
+                    card.Background = Palette.Hover;
+                    card.BorderBrush = Palette.InputHoverBorder;
+                }
             };
             card.MouseLeave += delegate(object s, MouseEventArgs e)
             {
-                if (!active) card.Background = Palette.Muted;
+                if (!active)
+                {
+                    card.Background = Palette.ThemeCardIdleBg;
+                    card.BorderBrush = Palette.ThemeCardIdleBorder;
+                }
             };
             card.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
                 _manager.SetThemeMode(mode);
-                RefreshShellPalette(_manager.IsDarkTheme);
+                RefreshShellPalette(_manager.IsDarkTheme, !_manager.IsLowOverheadMode);
                 BuildContent();
             };
             return card;
@@ -815,7 +852,7 @@ namespace WindowDockHub
         private readonly TextBlock _statusText;
 
         public WindowManageDialog(WindowDockManager manager, Action onBackSettings, Action onOpenAdd)
-            : base("窗口管理", 500, 470, manager.IsDarkTheme)
+            : base("窗口管理", 500, 470, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _onBackSettings = onBackSettings;
@@ -1110,7 +1147,7 @@ namespace WindowDockHub
         private readonly TextBox _webUrlBox;
         private readonly ChatSwitch _webWidescreenSwitch;
 
-        public AddAppDialog(WindowDockManager manager) : base("添加应用", 460, 440, manager.IsDarkTheme)
+        public AddAppDialog(WindowDockManager manager) : base("添加应用", 460, 440, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
 
@@ -1331,14 +1368,10 @@ namespace WindowDockHub
         private TextBox CreateInputBox()
         {
             TextBox tb = new TextBox();
-            tb.Background = Palette.Muted;
-            tb.Foreground = Palette.Ink;
-            tb.BorderBrush = Palette.Divider;
-            tb.BorderThickness = new Thickness(1);
             tb.Padding = new Thickness(10, 6, 10, 6);
             tb.Height = 34;
             tb.FontSize = 13;
-            tb.CaretBrush = Palette.Ink;
+            tb.VerticalContentAlignment = VerticalAlignment.Center;
             return tb;
         }
 
