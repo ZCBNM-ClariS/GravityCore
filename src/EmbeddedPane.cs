@@ -884,7 +884,7 @@ namespace WindowDockHub
 
                     if (PaneHwnd != IntPtr.Zero) NativeMethods.ShowWindow(PaneHwnd, NativeMethods.SW_HIDE);
 
-                    IntPtr targetParent = (OrigParent != IntPtr.Zero && NativeMethods.IsWindow(OrigParent))
+                    IntPtr targetParent = (OrigParent != IntPtr.Zero && NativeMethods.IsWindow(OrigParent) && OrigParent != PaneHwnd)
                         ? OrigParent
                         : IntPtr.Zero;
                     NativeMethods.SetParent(ChildHwnd, targetParent);
@@ -892,7 +892,12 @@ namespace WindowDockHub
                     int pol = NativeMethods.DWMNCRP_USEWINDOWSTYLE;
                     NativeMethods.DwmSetWindowAttribute(ChildHwnd, NativeMethods.DWMWA_NCRENDERING_POLICY, ref pol, sizeof(int));
 
-                    long style = showAsStandalone ? (OrigStyle | NativeMethods.WS_VISIBLE) : (OrigStyle & ~NativeMethods.WS_VISIBLE);
+                    long baseStyle = OrigStyle & ~((long)NativeMethods.WS_CHILD);
+                    if ((baseStyle & (long)NativeMethods.WS_POPUP) == 0 && (baseStyle & (long)NativeMethods.WS_CAPTION) == 0)
+                    {
+                        baseStyle |= (long)NativeMethods.WS_OVERLAPPEDWINDOW;
+                    }
+                    long style = showAsStandalone ? (baseStyle | (long)NativeMethods.WS_VISIBLE) : (baseStyle & ~((long)NativeMethods.WS_VISIBLE));
                     NativeMethods.SetWindowLongPtrValue(ChildHwnd, NativeMethods.GWL_EXSTYLE, OrigExStyle);
                     NativeMethods.SetWindowLongPtrValue(ChildHwnd, NativeMethods.GWL_STYLE, style);
 
@@ -912,7 +917,11 @@ namespace WindowDockHub
                         (showAsStandalone ? NativeMethods.SWP_SHOWWINDOW : NativeMethods.SWP_HIDEWINDOW));
 
                     if (showAsStandalone)
+                    {
+                        if (NativeMethods.IsIconic(ChildHwnd))
+                            NativeMethods.ShowWindow(ChildHwnd, NativeMethods.SW_RESTORE);
                         NativeMethods.ShowWindow(ChildHwnd, NativeMethods.SW_SHOW);
+                    }
 
                     TaskbarHelper.RestoreToTaskbar(ChildHwnd);
                     HiddenStateStore.RemoveEmbedded(ChildHwnd);

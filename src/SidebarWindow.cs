@@ -152,6 +152,7 @@ namespace WindowDockHub
             _manager.LayoutConfigChanged += OnLayoutConfigChanged;
             _manager.BackdropSettingChanged += OnBackdropSettingChanged;
             _manager.HostRestoreRequested += OnHostRestoreRequested;
+            _manager.StatusMessage += ShowStatusBanner;
             L.LanguageChanged += OnLanguageChanged;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
@@ -1776,16 +1777,48 @@ namespace WindowDockHub
             if (_hoverRailWin != null) _hoverRailWin.Hide();
         }
 
+        private StatusToastWindow _statusToast;
+
+        private void ShowStatusBanner(string message)
+        {
+            if (string.IsNullOrEmpty(message) || string.Equals(message, "就绪", StringComparison.Ordinal)) return;
+            Dispatcher.BeginInvoke(new Action(delegate()
+            {
+                try
+                {
+                    if (_statusToast == null || !_statusToast.IsLoaded)
+                    {
+                        UiPalette pal = UiPalette.ForDark(_manager.IsDarkTheme, !_manager.IsLowOverheadMode);
+                        _statusToast = new StatusToastWindow(pal);
+                        StatusToastWindow cap = _statusToast;
+                        cap.Closed += delegate(object s, EventArgs e)
+                        {
+                            if (_statusToast == cap) _statusToast = null;
+                        };
+                    }
+                    _statusToast.ShowMessage(message, this);
+                }
+                catch { }
+            }));
+        }
+
         private void ShowFloatingAppMenu(ManagedAppState st, Point screenPtPx)
         {
             List<ContextMenuEntry> items = new List<ContextMenuEntry>();
-            string sub = st.Config.IsWebView
-                ? (st.IsEmbedded ? (st.Config.WebUrl ?? "内置网页容器") : "内置网页容器 · 未启动")
-                : (st.Config.ProcessName + (st.IsRestarting ? " · 正在重启…" : (st.IsEmbedded ? " · 已内嵌" : (st.IsRunning ? " · 运行中" : " · 未启动"))));
+            bool isWeb = st.Config.IsWebView;
+            string statusText;
+            if (st.IsRestarting) statusText = L.T("status.restarting");
+            else if (st.IsEmbedded) statusText = L.T("status.embedded");
+            else if (st.Config.IsDetached) statusText = L.T("status.detached");
+            else statusText = L.T("status.unconnected");
+
+            string sub = isWeb
+                ? (st.IsEmbedded ? (st.Config.WebUrl ?? "内置网页容器") : L.T("status.unconnected"))
+                : (st.Config.Name + " · " + statusText);
             items.Add(ContextMenuEntry.Header(st.Config.Name, sub));
             items.Add(ContextMenuEntry.Divider());
 
-            if (st.Config.IsWebView)
+            if (isWeb)
             {
                 if (st.IsRunning)
                 {
@@ -1848,126 +1881,216 @@ namespace WindowDockHub
                         false,
                         delegate() { _manager.QuitApp(st.Config.Id); }));
                 }
-                items.Add(ContextMenuEntry.Item("从侧栏移除", VectorIcons.CloseIcon(_palette.Danger), true, delegate() { _manager.RemoveAppConfig(st.Config.Id); }));
+                items.Add(ContextMenuEntry.Item(L.T("menu.remove_sidebar"), VectorIcons.CloseIcon(_palette.Danger), true, delegate() { _manager.RemoveAppConfig(st.Config.Id); }));
             }
             else
             {
-                List<WindowInfo> wins = _manager.EnumerateAppWindows(st.Config.ProcessName);
-                if (wins.Count > 1)
+                WindowRole role = _manager.ResolveEffectiveRole(st.Config, st.Hwnd);
+
+                // Build secondary submenu: 窗口管理 ▸
+                List<ContextMenuEntry> winSub = new List<ContextMenuEntry>();
+                winSub.Add(ContextMenuEntry.Item(
+                    L.T("menu.attach_reconnect"),
+                    VectorIcons.MenuLaunchIcon(_palette.Accent),
+                    false,
+                    delegate() { _manager.AttachOrReconnectApp(st.Config.Id); }));
+                if (role == WindowRole.Chat)
                 {
+                    winSub.Add(ContextMenuEntry.Item(
+                        L.T("menu.unmark_as_chat"),
+                        VectorIcons.MenuWindowIcon(_palette.RailIcon),
+                        false,
+                        delegate() { _manager.SetAppWindowRole(st.Config.Id, WindowRole.App); }));
+                }
+                else
+                {
+                    winSub.Add(ContextMenuEntry.Item(
+                        L.T("menu.mark_as_chat"),
+                        VectorIcons.ArchiveIcon(_palette.RailIcon, 14),
+                        false,
+                        delegate() { _manager.SetAppWindowRole(st.Config.Id, WindowRole.Chat); }));
+                }
+
+                if (role == WindowRole.App)
+                {
+                    List<WindowInfo> wins = _manager.EnumerateAppWindows(st.Config.ProcessName);
+                    List<WindowInfo> appWins = new List<WindowInfo>();
                     for (int i = 0; i < wins.Count; i++)
                     {
-                        WindowInfo w = wins[i];
-                        string t = w.Title.Length > 26 ? w.Title.Substring(0, 26) + "…" : w.Title;
-                        IntPtr capHwnd = w.Hwnd;
-                        items.Add(ContextMenuEntry.SubWindow(t, w.Hwnd == st.Hwnd, delegate()
-                        {
-                            _manager.SwitchAppSubWindow(st.Config.Id, capHwnd);
-                        }));
+                        if (!WindowRoleClassifier.IsKnownChatWindowClass(wins[i].ClassName))
+                            appWins.Add(wins[i]);
                     }
-                    items.Add(ContextMenuEntry.Divider());
+                    if (appWins.Count > 1)
+                    {
+                        winSub.Add(ContextMenuEntry.Divider());
+                        for (int i = 0; i < appWins.Count; i++)
+                        {
+                            WindowInfo w = appWins[i];
+                            string t = w.Title.Length > 26 ? w.Title.Substring(0, 26) + "…" : w.Title;
+                            IntPtr capHwnd = w.Hwnd;
+                            winSub.Add(ContextMenuEntry.SubWindow(t, w.Hwnd == st.Hwnd, delegate()
+                            {
+                                _manager.SwitchAppSubWindow(st.Config.Id, capHwnd);
+                            }));
+                        }
+                    }
                 }
 
-                if (st.IsRunning)
+                winSub.Add(ContextMenuEntry.Divider());
+                winSub.Add(ContextMenuEntry.Item(
+                    L.T("menu.open_win_mgr"),
+                    VectorIcons.SettingsGearIcon(_palette.RailIcon),
+                    false,
+                    delegate() { OpenManageDialog(); }));
+
+                if (role == WindowRole.App)
                 {
+                    // Set 1: Normal App / Chat Client Main Window Menu (NO collector / hide items)
+                    bool hasLaunchPath = !string.IsNullOrEmpty(st.Config.LaunchPath) && System.IO.File.Exists(st.Config.LaunchPath);
+                    bool canRestart = st.IsRunning || hasLaunchPath;
+                    bool hasTray = _manager.HasNativeTrayMenu(st.Config.Id);
+                    Point capPt = screenPtPx;
+
                     items.Add(ContextMenuEntry.Item(
-                        "软件内重启",
+                        L.T("menu.restart_in_app"),
                         VectorIcons.RestartIcon(_palette.Accent, 14),
                         false,
+                        !canRestart,
                         delegate() { _manager.RestartApp(st.Config.Id); }));
-                }
-
-                if (_manager.HasNativeTrayMenu(st.Config.Id))
-                {
-                    Point capPt = screenPtPx;
                     items.Add(ContextMenuEntry.Item(
-                        "打开软件自带托盘菜单",
+                        L.T("menu.native_tray"),
                         VectorIcons.MoreDotsIcon(_palette.Accent, 14),
                         false,
+                        !hasTray,
                         delegate()
                         {
                             _manager.TriggerEmbeddedAppNativeTrayMenu(
                                 st.Config.Id,
                                 new NativeMethods.POINT { X = (int)Math.Round(capPt.X), Y = (int)Math.Round(capPt.Y) });
                         }));
-                }
-
-                if (!string.IsNullOrEmpty(st.Config.LaunchPath))
-                {
                     items.Add(ContextMenuEntry.Item(
-                        st.IsRunning ? "新开一个窗口" : "启动应用",
+                        L.T("menu.new_window_app"),
                         VectorIcons.MenuLaunchIcon(_palette.RailIcon),
                         false,
+                        !hasLaunchPath,
                         delegate() { _manager.LaunchNewInstanceOfApp(st.Config.Id); }));
-                }
-
-                if (st.Config.IsDetached)
-                {
-                    items.Add(ContextMenuEntry.Item(
-                        L.T("menu.redock"),
-                        VectorIcons.MenuWindowIcon(_palette.Accent),
-                        false,
-                        delegate() { _manager.RedockApp(st.Config.Id); }));
-                }
-                else if (st.IsEmbedded)
-                {
                     items.Add(ContextMenuEntry.Item(
                         L.T("menu.detach"),
                         VectorIcons.MenuDetachIcon(_palette.RailIcon),
                         false,
+                        !st.IsEmbedded,
                         delegate() { _manager.DetachApp(st.Config.Id); }));
-                }
-
-                items.Add(ContextMenuEntry.Item(
-                    st.Config.IsMuted ? L.T("menu.unmute") : L.T("menu.mute"),
-                    st.Config.IsMuted ? VectorIcons.VolumeIcon(_palette.RailIcon, 14) : VectorIcons.MuteIcon(_palette.RailIcon, 14),
-                    false,
-                    delegate() { _manager.ToggleMuteApp(st.Config.Id); }));
-
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.split_left"),
-                    VectorIcons.SplitLeftIcon(_palette.RailIcon, 14),
-                    false,
-                    delegate() { _manager.AssignToSplitSide(st.Config.Id, true); }));
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.split_right"),
-                    VectorIcons.SplitRightIcon(_palette.RailIcon, 14),
-                    false,
-                    delegate() { _manager.AssignToSplitSide(st.Config.Id, false); }));
-
-                items.Add(ContextMenuEntry.Item("窗口管理", VectorIcons.MenuWindowIcon(_palette.RailIcon), false, delegate() { OpenManageDialog(); }));
-                items.Add(ContextMenuEntry.Divider());
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.chat_collector"),
-                    VectorIcons.ArchiveIcon(_palette.Accent, 14),
-                    false,
-                    delegate() { OpenChatCollectorDialog(st.Config); }));
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.pack_now"),
-                    VectorIcons.MailSendIcon(_palette.RailIcon, 14),
-                    false,
-                    delegate()
-                    {
-                        if (_manager.ChatCollector != null)
-                        {
-                            System.Threading.Tasks.Task unused = _manager.ChatCollector.TriggerManualPackAsync(st.Config.Id);
-                        }
-                    }));
-                items.Add(ContextMenuEntry.Item(
-                    st.Config.IsHiddenFromSidebar ? L.T("menu.restore_sidebar") : L.T("menu.hide_sidebar"),
-                    st.Config.IsHiddenFromSidebar ? VectorIcons.RestoreSidebarIcon(_palette.Accent, 14) : VectorIcons.EyeOffIcon(_palette.RailIcon, 14),
-                    false,
-                    delegate() { _manager.SetHiddenFromSidebar(st.Config.Id, !st.Config.IsHiddenFromSidebar); }));
-                items.Add(ContextMenuEntry.Divider());
-                if (st.IsRunning)
-                {
                     items.Add(ContextMenuEntry.Item(
-                        "退出软件",
+                        st.Config.IsMuted ? L.T("menu.unmute") : L.T("menu.mute"),
+                        st.Config.IsMuted ? VectorIcons.VolumeIcon(_palette.RailIcon, 14) : VectorIcons.MuteIcon(_palette.RailIcon, 14),
+                        false,
+                        false,
+                        delegate() { _manager.ToggleMuteApp(st.Config.Id); }));
+
+                    items.Add(ContextMenuEntry.Divider());
+
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.split_left"),
+                        VectorIcons.SplitLeftIcon(_palette.RailIcon, 14),
+                        false,
+                        false,
+                        delegate() { _manager.AssignToSplitSide(st.Config.Id, true); }));
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.split_right"),
+                        VectorIcons.SplitRightIcon(_palette.RailIcon, 14),
+                        false,
+                        false,
+                        delegate() { _manager.AssignToSplitSide(st.Config.Id, false); }));
+                    items.Add(ContextMenuEntry.SubMenu(
+                        L.T("menu.win_manage"),
+                        VectorIcons.MenuWindowIcon(_palette.RailIcon),
+                        winSub));
+
+                    items.Add(ContextMenuEntry.Divider());
+
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.quit_software"),
                         VectorIcons.PowerQuitIcon(_palette.Danger, 14),
                         true,
+                        !st.IsRunning,
                         delegate() { _manager.QuitApp(st.Config.Id); }));
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.remove_sidebar"),
+                        VectorIcons.CloseIcon(_palette.Danger),
+                        true,
+                        false,
+                        delegate() { _manager.RemoveAppConfig(st.Config.Id); }));
                 }
-                items.Add(ContextMenuEntry.Item("从侧栏移除", VectorIcons.CloseIcon(_palette.Danger), true, delegate() { _manager.RemoveAppConfig(st.Config.Id); }));
+                else
+                {
+                    // Set 2: Standalone Chat Window Menu (NO restart / tray / new window / quit items)
+                    bool collectorOn = st.Config.ChatCollector != null && st.Config.ChatCollector.Enabled;
+
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.detach"),
+                        VectorIcons.MenuDetachIcon(_palette.RailIcon),
+                        false,
+                        !st.IsEmbedded,
+                        delegate() { _manager.DetachApp(st.Config.Id); }));
+                    items.Add(ContextMenuEntry.Item(
+                        st.Config.IsMuted ? L.T("menu.unmute") : L.T("menu.mute"),
+                        st.Config.IsMuted ? VectorIcons.VolumeIcon(_palette.RailIcon, 14) : VectorIcons.MuteIcon(_palette.RailIcon, 14),
+                        false,
+                        false,
+                        delegate() { _manager.ToggleMuteApp(st.Config.Id); }));
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.split_left"),
+                        VectorIcons.SplitLeftIcon(_palette.RailIcon, 14),
+                        false,
+                        false,
+                        delegate() { _manager.AssignToSplitSide(st.Config.Id, true); }));
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.split_right"),
+                        VectorIcons.SplitRightIcon(_palette.RailIcon, 14),
+                        false,
+                        false,
+                        delegate() { _manager.AssignToSplitSide(st.Config.Id, false); }));
+                    items.Add(ContextMenuEntry.SubMenu(
+                        L.T("menu.win_manage"),
+                        VectorIcons.MenuWindowIcon(_palette.RailIcon),
+                        winSub));
+
+                    items.Add(ContextMenuEntry.Divider());
+
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.chat_collector"),
+                        VectorIcons.ArchiveIcon(_palette.Accent, 14),
+                        false,
+                        false,
+                        delegate() { OpenChatCollectorDialog(st.Config); }));
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.pack_now"),
+                        VectorIcons.MailSendIcon(_palette.RailIcon, 14),
+                        false,
+                        !collectorOn,
+                        delegate()
+                        {
+                            if (_manager.ChatCollector != null)
+                            {
+                                System.Threading.Tasks.Task unused = _manager.ChatCollector.TriggerManualPackAsync(st.Config.Id);
+                            }
+                        }));
+                    items.Add(ContextMenuEntry.Item(
+                        st.Config.IsHiddenFromSidebar ? L.T("menu.restore_sidebar") : L.T("menu.hide_sidebar"),
+                        st.Config.IsHiddenFromSidebar ? VectorIcons.RestoreSidebarIcon(_palette.Accent, 14) : VectorIcons.EyeOffIcon(_palette.RailIcon, 14),
+                        false,
+                        false,
+                        delegate() { _manager.SetHiddenFromSidebar(st.Config.Id, !st.Config.IsHiddenFromSidebar); }));
+
+                    items.Add(ContextMenuEntry.Divider());
+
+                    items.Add(ContextMenuEntry.Item(
+                        L.T("menu.remove_sidebar"),
+                        VectorIcons.CloseIcon(_palette.Danger),
+                        true,
+                        false,
+                        delegate() { _manager.RemoveAppConfig(st.Config.Id); }));
+                }
             }
 
             FloatingContextMenu menu = new FloatingContextMenu(items, _palette, screenPtPx);

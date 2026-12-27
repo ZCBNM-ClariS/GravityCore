@@ -10,6 +10,6 @@ using System.Reflection;
 [assembly: AssemblyTrademark("ClariS")]
 [assembly: AssemblyCulture("")]
 
-[assembly: AssemblyVersion("1.1.8.0")]
-[assembly: AssemblyFileVersion("1.1.8.0")]
-[assembly: AssemblyInformationalVersion("1.1.8")]
+[assembly: AssemblyVersion("1.1.9.0")]
+[assembly: AssemblyFileVersion("1.1.9.0")]
+[assembly: AssemblyInformationalVersion("1.1.9")]

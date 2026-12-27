@@ -875,17 +875,13 @@ namespace WindowDockHub
                 }
                 else if (st.Pane == null && !string.IsNullOrEmpty(st.Config.ProcessName))
                 {
-                    IntPtr found = FindBestWindowForApp(st.Config);
-                    if (found != IntPtr.Zero)
+                    if (_config.AutoAttachOnStartup && ResolveEffectiveRole(st.Config) != WindowRole.Chat)
                     {
-                        if (_config.AutoAttachOnStartup)
+                        bool dummyAlive;
+                        IntPtr found = FindBestWindowForAppRole(st.Config, false, out dummyAlive);
+                        if (found != IntPtr.Zero)
                         {
                             EmbedIntoHost(st, found);
-                            changed = true;
-                        }
-                        else if (st.LooseHwnd != found)
-                        {
-                            st.LooseHwnd = found;
                             changed = true;
                         }
                     }
@@ -920,19 +916,25 @@ namespace WindowDockHub
                 ManagedAppState st = _apps[i];
                 if (st.Config.IsWebView)
                 {
-                    WebViewPane wp = EnsureWebPane(st);
-                    if (wp != null && st.Config.AutoLaunch)
+                    if (_config.AutoAttachOnStartup && st.Config.AutoLaunch)
                     {
-                        wp.EnsureInitializedAsync();
+                        WebViewPane wp = EnsureWebPane(st);
+                        if (wp != null)
+                            wp.EnsureInitializedAsync();
                     }
                     continue;
                 }
-                IntPtr found = FindBestWindowForApp(st.Config);
+                if (!_config.AutoAttachOnStartup) continue;
+                if (st.Config.IsDetached) continue;
+                if (ResolveEffectiveRole(st.Config) == WindowRole.Chat) continue;
+
+                bool dummyAlive;
+                IntPtr found = FindBestWindowForAppRole(st.Config, false, out dummyAlive);
                 if (found != IntPtr.Zero)
                 {
                     EmbedIntoHost(st, found);
                 }
-                else if (_config.AutoAttachOnStartup && st.Config.AutoLaunch &&
+                else if (!dummyAlive && st.Config.AutoLaunch &&
                          !string.IsNullOrEmpty(st.Config.LaunchPath) && File.Exists(st.Config.LaunchPath))
                 {
                     toLaunch.Add(st.Config);
@@ -1030,6 +1032,31 @@ namespace WindowDockHub
             if (st.Pane != null) st.Pane.RestoreAndCleanup(true);
             st.Pane = pane;
             st.LooseHwnd = IntPtr.Zero;
+
+            // Persist chat window fingerprint automatically when embedded as Chat
+            if (ResolveEffectiveRole(st.Config, targetHwnd) == WindowRole.Chat)
+            {
+                string liveTitle = NativeMethods.GetWindowTitleText(targetHwnd);
+                string liveCls = NativeMethods.GetWindowClassText(targetHwnd);
+                bool cfgDirty = false;
+                if (!string.IsNullOrEmpty(liveTitle) && !WindowRoleClassifier.IsMainWindow(st.Config.ProcessName, liveTitle, liveCls))
+                {
+                    if (!string.Equals(st.Config.BoundTitle, liveTitle, StringComparison.Ordinal))
+                    {
+                        st.Config.BoundTitle = liveTitle;
+                        cfgDirty = true;
+                    }
+                }
+                if (!string.IsNullOrEmpty(liveCls) && !string.Equals(st.Config.BoundClassName, liveCls, StringComparison.Ordinal))
+                {
+                    st.Config.BoundClassName = liveCls;
+                    cfgDirty = true;
+                }
+                if (cfgDirty)
+                {
+                    ConfigStore.Save(_config);
+                }
+            }
 
             if (st.IconSource == null)
             {
@@ -1276,18 +1303,17 @@ namespace WindowDockHub
             }
             else if (!target.IsEmbedded)
             {
-                IntPtr found = target.LooseHwnd != IntPtr.Zero && NativeMethods.IsWindow(target.LooseHwnd)
-                    ? target.LooseHwnd
-                    : FindBestWindowForApp(target.Config);
-                if (found != IntPtr.Zero)
-                    EmbedIntoHost(target, found);
+                bool handledAsync;
+                if (!TryAttachExistingForApp(target, out handledAsync))
+                {
+                    if (!handledAsync)
+                        LaunchAndSwitchAsync(target);
+                    return;
+                }
             }
 
             if (!target.IsEmbedded)
-            {
-                LaunchAndSwitchAsync(target);
                 return;
-            }
 
             if (_isSplitScreen)
             {
@@ -1424,9 +1450,12 @@ namespace WindowDockHub
             }
             else if (!st.IsEmbedded)
             {
-                IntPtr found = FindBestWindowForApp(st.Config);
-                if (found != IntPtr.Zero) EmbedIntoHost(st, found);
-                else LaunchProcess(st.Config);
+                bool handledAsync;
+                if (!TryAttachExistingForApp(st, out handledAsync) && !handledAsync)
+                {
+                    if (ResolveEffectiveRole(st.Config) != WindowRole.Chat)
+                        LaunchProcess(st.Config);
+                }
             }
         }
 
@@ -2405,7 +2434,7 @@ namespace WindowDockHub
 
             if (st.Pane != null)
             {
-                st.Pane.RestoreAndCleanup(false);
+                st.Pane.RestoreAndCleanup(true);
                 st.Pane = null;
             }
             st.LooseHwnd = IntPtr.Zero;
@@ -2551,7 +2580,7 @@ namespace WindowDockHub
 
             if (st.Pane != null)
             {
-                st.Pane.RestoreAndCleanup(false);
+                st.Pane.RestoreAndCleanup(true);
                 st.Pane = null;
             }
             st.LooseHwnd = IntPtr.Zero;
@@ -2723,21 +2752,348 @@ namespace WindowDockHub
             return result;
         }
 
-        private IntPtr FindBestWindowForApp(AppItemConfig cfg)
+        public WindowRole ResolveEffectiveRole(AppItemConfig cfg)
         {
-            if (cfg == null || string.IsNullOrEmpty(cfg.ProcessName) || cfg.IsManualWindowBind) return IntPtr.Zero;
+            return ResolveEffectiveRole(cfg, IntPtr.Zero);
+        }
+
+        public WindowRole ResolveEffectiveRole(AppItemConfig cfg, IntPtr liveHwnd)
+        {
+            if (cfg == null) return WindowRole.App;
+            WindowRole explicitRole = WindowRoleHelper.Parse(cfg.WindowRole);
+            if (explicitRole == WindowRole.App) return WindowRole.App;
+            if (explicitRole == WindowRole.Chat) return WindowRole.Chat;
+
+            bool collectorOn = cfg.ChatCollector != null && cfg.ChatCollector.Enabled;
+            string title = cfg.BoundTitle ?? string.Empty;
+            string cls = cfg.BoundClassName ?? string.Empty;
+            if (liveHwnd != IntPtr.Zero && NativeMethods.IsWindow(liveHwnd))
+            {
+                string lt = NativeMethods.GetWindowTitleText(liveHwnd);
+                string lc = NativeMethods.GetWindowClassText(liveHwnd);
+                if (!string.IsNullOrEmpty(lt)) title = lt;
+                if (!string.IsNullOrEmpty(lc)) cls = lc;
+            }
+            if (string.IsNullOrEmpty(title)) title = cfg.Name ?? string.Empty;
+
+            bool hasSiblingMain = false;
+            if (WindowRoleClassifier.IsChatProcess(cfg.ProcessName) &&
+                !WindowRoleClassifier.IsMainWindow(cfg.ProcessName, title, cls))
+            {
+                List<WindowInfo> sibs = EnumerateAppWindows(cfg.ProcessName);
+                for (int i = 0; i < sibs.Count; i++)
+                {
+                    if (liveHwnd != IntPtr.Zero && sibs[i].Hwnd == liveHwnd) continue;
+                    if (WindowRoleClassifier.IsMainWindow(sibs[i].ProcessName, sibs[i].Title, sibs[i].ClassName))
+                    {
+                        hasSiblingMain = true;
+                        break;
+                    }
+                }
+            }
+            return WindowRoleClassifier.ClassifyWindow(cfg.ProcessName, title, cls, collectorOn, hasSiblingMain);
+        }
+
+        public void SetAppWindowRole(string appId, WindowRole newRole)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null || st.Config == null) return;
+            st.Config.WindowRole = WindowRoleHelper.ToValue(newRole);
+            if (newRole == WindowRole.Chat)
+            {
+                st.Config.AutoLaunch = false;
+                st.Config.IsManualWindowBind = true;
+                IntPtr h = st.Hwnd;
+                if (h != IntPtr.Zero && NativeMethods.IsWindow(h))
+                {
+                    string lt = NativeMethods.GetWindowTitleText(h);
+                    string lc = NativeMethods.GetWindowClassText(h);
+                    if (!string.IsNullOrEmpty(lt) && !WindowRoleClassifier.IsMainWindow(st.Config.ProcessName, lt, lc))
+                        st.Config.BoundTitle = lt;
+                    if (!string.IsNullOrEmpty(lc))
+                        st.Config.BoundClassName = lc;
+                }
+                if (string.IsNullOrEmpty(st.Config.BoundTitle))
+                    st.Config.BoundTitle = st.Config.Name ?? string.Empty;
+                EmitStatus(L.F("msg.marked_as_chat", st.Config.Name));
+            }
+            else
+            {
+                EmitStatus(L.F("msg.marked_as_app", st.Config.Name));
+            }
+            ConfigStore.Save(_config);
+            if (_chatCollector != null) _chatCollector.SyncWithConfig();
+            NotifyStateChanged();
+        }
+
+        public void AttachOrReconnectApp(string appId)
+        {
+            ManagedAppState st = GetState(appId);
+            if (st == null) return;
+            if (st.IsEmbedded)
+            {
+                SwitchToApp(appId);
+                ForceMaximizeRefit();
+                return;
+            }
+            SwitchToApp(appId);
+        }
+
+        private bool TryAttachExistingForApp(ManagedAppState target, out bool handledAsyncOrBlocked)
+        {
+            handledAsyncOrBlocked = false;
+            if (target == null || target.Config == null) return false;
+
+            WindowRole role = ResolveEffectiveRole(target.Config);
+            if (role == WindowRole.Chat)
+            {
+                IntPtr chatHwnd = FindMatchingChatWindow(target.Config);
+                if (chatHwnd != IntPtr.Zero)
+                {
+                    WakeHiddenWindow(chatHwnd);
+                    return EmbedIntoHost(target, chatHwnd);
+                }
+                handledAsyncOrBlocked = true;
+                string disp = !string.IsNullOrEmpty(target.Config.BoundTitle)
+                    ? target.Config.BoundTitle
+                    : target.Config.Name;
+                EmitStatus(L.F("msg.chat_window_not_found", disp));
+                return false;
+            }
+
+            if (target.LooseHwnd != IntPtr.Zero && NativeMethods.IsWindow(target.LooseHwnd))
+            {
+                string lTitle = NativeMethods.GetWindowTitleText(target.LooseHwnd);
+                string lCls = NativeMethods.GetWindowClassText(target.LooseHwnd);
+                if (NativeMethods.GetAncestor(target.LooseHwnd, NativeMethods.GA_ROOT) != _hostHwnd &&
+                    !WindowRoleClassifier.IsKnownChatWindowClass(lCls))
+                {
+                    WakeHiddenWindow(target.LooseHwnd);
+                    if (EmbedIntoHost(target, target.LooseHwnd))
+                        return true;
+                }
+            }
+
+            bool hasAliveProcess;
+            IntPtr found = FindBestWindowForAppRole(target.Config, true, out hasAliveProcess);
+            if (found != IntPtr.Zero)
+            {
+                WakeHiddenWindow(found);
+                return EmbedIntoHost(target, found);
+            }
+
+            if (hasAliveProcess)
+            {
+                handledAsyncOrBlocked = true;
+                TryWakeTrayAndAttachAsync(target);
+                return false;
+            }
+
+            return false;
+        }
+
+        private static void WakeHiddenWindow(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd)) return;
+            try
+            {
+                if (!NativeMethods.IsWindowVisible(hwnd))
+                    NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOW);
+                if (NativeMethods.IsIconic(hwnd))
+                    NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
+                else
+                    NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOW);
+            }
+            catch { }
+        }
+
+        private void TryWakeTrayAndAttachAsync(ManagedAppState target)
+        {
+            if (target == null || target.IsLaunching) return;
+            target.IsLaunching = true;
+            NotifyStateChanged();
+
+            bool sentTrayActivate = false;
+            try
+            {
+                sentTrayActivate = TrayConsolidator.TriggerNativeTrayActivate(
+                    target.Config.Id, target.Config, _selfPid, _hostHwnd);
+            }
+            catch { }
+
+            if (!sentTrayActivate)
+            {
+                target.IsLaunching = false;
+                NotifyStateChanged();
+                EmitStatus(L.F("msg.tray_app_running_hidden", target.Config.Name));
+                return;
+            }
+
+            string capId = target.Config.Id;
+            AppItemConfig capCfg = target.Config;
+            string capName = target.Config.Name;
+            Task.Factory.StartNew(delegate()
+            {
+                DateTime deadline = DateTime.UtcNow.AddMilliseconds(2500);
+                IntPtr found = IntPtr.Zero;
+                while (!_disposed && DateTime.UtcNow < deadline)
+                {
+                    bool alive;
+                    found = FindBestWindowForAppRole(capCfg, true, out alive);
+                    if (found != IntPtr.Zero) break;
+                    Thread.Sleep(200);
+                }
+                _dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    ManagedAppState cur = GetState(capId);
+                    if (cur == null) return;
+                    cur.IsLaunching = false;
+                    if (found != IntPtr.Zero)
+                    {
+                        WakeHiddenWindow(found);
+                        if (EmbedIntoHost(cur, found))
+                        {
+                            _activeAppId = cur.Config.Id;
+                            if (cur.Config.IsDetached)
+                            {
+                                cur.Config.IsDetached = false;
+                                ConfigStore.Save(_config);
+                            }
+                            LayoutEmbeddedPanes(false);
+                            FocusActiveChild();
+                            SchedulePostFocusVerify(_activeAppId);
+                            ConsolidateTrayIconsNow();
+                            NotifyStateChanged();
+                            return;
+                        }
+                    }
+                    NotifyStateChanged();
+                    EmitStatus(L.F("msg.tray_app_running_hidden", capName));
+                }));
+            });
+        }
+
+        private IntPtr FindMatchingChatWindow(AppItemConfig cfg)
+        {
+            if (cfg == null || string.IsNullOrEmpty(cfg.ProcessName)) return IntPtr.Zero;
+
+            List<WindowInfo> visible = NativeMethods.EnumerateCandidateWindows(true, _selfPid);
+            IntPtr bestHwnd = IntPtr.Zero;
+            int bestScore = 0;
+
+            for (int i = 0; i < visible.Count; i++)
+            {
+                WindowInfo w = visible[i];
+                if (NativeMethods.GetAncestor(w.Hwnd, NativeMethods.GA_ROOT) == _hostHwnd) continue;
+                int s = WindowRoleClassifier.ScoreChatWindowMatch(cfg, w);
+                if (s > bestScore)
+                {
+                    bestScore = s;
+                    bestHwnd = w.Hwnd;
+                }
+            }
+            if (bestHwnd != IntPtr.Zero) return bestHwnd;
+
+            // Also inspect hidden top-level windows of matching processes (never match main window)
+            List<Process> alive = FindMatchingProcessesForApp(cfg, 0, null);
+            HashSet<uint> pids = new HashSet<uint>();
+            for (int i = 0; i < alive.Count; i++) pids.Add((uint)alive[i].Id);
+            DisposeProcessList(alive);
+            if (pids.Count == 0) return IntPtr.Zero;
+
+            List<WindowInfo> allTop = NativeMethods.EnumerateProcessTopLevelWindows(pids, _hostHwnd);
+            for (int i = 0; i < allTop.Count; i++)
+            {
+                WindowInfo w = allTop[i];
+                int s = WindowRoleClassifier.ScoreChatWindowMatch(cfg, w);
+                if (s > bestScore)
+                {
+                    bestScore = s;
+                    bestHwnd = w.Hwnd;
+                }
+            }
+            return bestHwnd;
+        }
+
+        private IntPtr FindBestWindowForAppRole(AppItemConfig cfg, bool includeHiddenIfAlive, out bool hasAliveProcess)
+        {
+            hasAliveProcess = false;
+            if (cfg == null || string.IsNullOrEmpty(cfg.ProcessName)) return IntPtr.Zero;
+            if (ResolveEffectiveRole(cfg) == WindowRole.Chat)
+            {
+                return FindMatchingChatWindow(cfg);
+            }
+
             List<WindowInfo> all = NativeMethods.EnumerateCandidateWindows(true, _selfPid);
+            IntPtr fallbackVisible = IntPtr.Zero;
             for (int i = 0; i < all.Count; i++)
             {
                 WindowInfo w = all[i];
-                if (string.Equals(w.ProcessName, cfg.ProcessName, StringComparison.OrdinalIgnoreCase))
-                {
-                    // Avoid re-matching already-embedded windows
-                    if (NativeMethods.GetAncestor(w.Hwnd, NativeMethods.GA_ROOT) == _hostHwnd) continue;
+                if (!string.Equals(w.ProcessName, cfg.ProcessName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (NativeMethods.GetAncestor(w.Hwnd, NativeMethods.GA_ROOT) == _hostHwnd) continue;
+                if (WindowRoleClassifier.IsMainWindow(w.ProcessName, w.Title, w.ClassName))
                     return w.Hwnd;
+                if (WindowRoleClassifier.IsKnownChatWindowClass(w.ClassName))
+                    continue;
+                if (fallbackVisible == IntPtr.Zero) fallbackVisible = w.Hwnd;
+            }
+            if (fallbackVisible != IntPtr.Zero) return fallbackVisible;
+
+            List<Process> alive = FindMatchingProcessesForApp(cfg, 0, null);
+            HashSet<uint> pids = new HashSet<uint>();
+            for (int i = 0; i < alive.Count; i++) pids.Add((uint)alive[i].Id);
+            DisposeProcessList(alive);
+            hasAliveProcess = pids.Count > 0;
+
+            if (!hasAliveProcess || !includeHiddenIfAlive) return IntPtr.Zero;
+
+            List<WindowInfo> hiddenWins = NativeMethods.EnumerateProcessTopLevelWindows(pids, _hostHwnd);
+            IntPtr bestHwnd = IntPtr.Zero;
+            int bestScore = -1;
+            for (int i = 0; i < hiddenWins.Count; i++)
+            {
+                WindowInfo w = hiddenWins[i];
+                if (WindowRoleClassifier.IsKnownChatWindowClass(w.ClassName)) continue;
+
+                int score = 10;
+                if (WindowRoleClassifier.IsMainWindow(w.ProcessName, w.Title, w.ClassName)) score += 60;
+                if (!string.IsNullOrEmpty(w.ClassName))
+                {
+                    if (w.ClassName.IndexOf("FLUTTER_RUNNER_WIN32_WINDOW", StringComparison.OrdinalIgnoreCase) >= 0) score += 55;
+                    else if (w.ClassName.IndexOf("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase) >= 0) score += 35;
+                }
+                if (!string.IsNullOrEmpty(w.Title))
+                {
+                    score += 20;
+                    if (!string.IsNullOrEmpty(cfg.Name) && w.Title.IndexOf(cfg.Name, StringComparison.OrdinalIgnoreCase) >= 0)
+                        score += 25;
+                    if (!string.IsNullOrEmpty(cfg.ProcessName) && w.Title.IndexOf(cfg.ProcessName, StringComparison.OrdinalIgnoreCase) >= 0)
+                        score += 20;
+                }
+                RectPx r;
+                if (NativeMethods.GetRawRect(w.Hwnd, out r))
+                {
+                    if (r.Width >= 400 && r.Height >= 300) score += 20;
+                    else if (r.Width >= 200 && r.Height >= 150) score += 10;
+                }
+                if (w.IsVisible) score += 15;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestHwnd = w.Hwnd;
                 }
             }
-            return IntPtr.Zero;
+            return bestHwnd;
+        }
+
+        private IntPtr FindBestWindowForApp(AppItemConfig cfg)
+        {
+            if (cfg == null || string.IsNullOrEmpty(cfg.ProcessName)) return IntPtr.Zero;
+            if (ResolveEffectiveRole(cfg) == WindowRole.Chat)
+                return FindMatchingChatWindow(cfg);
+            if (cfg.IsManualWindowBind) return IntPtr.Zero;
+            bool dummyAlive;
+            return FindBestWindowForAppRole(cfg, true, out dummyAlive);
         }
 
         public void LaunchNewInstanceOfApp(string appId)
@@ -3023,8 +3379,14 @@ namespace WindowDockHub
             _restartOverlays.Clear();
             for (int i = 0; i < _apps.Count; i++)
             {
+                if (_apps[i].Pane != null)
+                {
+                    try { _apps[i].Pane.RestoreAndCleanup(true); } catch { }
+                    _apps[i].Pane = null;
+                }
                 if (_apps[i].WebPane != null) DisposeWebPane(_apps[i]);
             }
+            try { TrayConsolidator.RestoreAll(); } catch { }
         }
     }
 }

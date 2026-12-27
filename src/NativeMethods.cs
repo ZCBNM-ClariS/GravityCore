@@ -105,7 +105,9 @@ namespace WindowDockHub
         public const uint WS_MAXIMIZE = 0x01000000;
         public const uint WS_MINIMIZEBOX = 0x00020000;
         public const uint WS_MAXIMIZEBOX = 0x00010000;
+        public const uint WS_OVERLAPPEDWINDOW = 0x00CF0000;
 
+        public const uint WS_EX_TRANSPARENT = 0x00000020;
         public const uint WS_EX_TOOLWINDOW = 0x00000080;
         public const uint WS_EX_APPWINDOW = 0x00040000;
         public const uint WS_EX_LAYERED = 0x00080000;
@@ -1358,6 +1360,64 @@ namespace WindowDockHub
             return result;
         }
 
+        public static List<WindowInfo> EnumerateProcessTopLevelWindows(HashSet<uint> targetPids, IntPtr excludeHostHwnd)
+        {
+            List<WindowInfo> result = new List<WindowInfo>();
+            if (targetPids == null || targetPids.Count == 0) return result;
+            EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
+            {
+                try
+                {
+                    if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return true;
+                    uint pid;
+                    GetWindowThreadProcessId(hwnd, out pid);
+                    if (!targetPids.Contains(pid)) return true;
+
+                    long style = GetWindowLongPtrValue(hwnd, GWL_STYLE);
+                    if ((style & WS_CHILD) != 0) return true;
+
+                    if (excludeHostHwnd != IntPtr.Zero && GetAncestor(hwnd, GA_ROOT) == excludeHostHwnd)
+                        return true;
+
+                    string cls = GetWindowClassText(hwnd);
+                    if (cls == "IME" || cls == "MSCTFIME UI" || cls == "GDI+ Hook Window Class" ||
+                        cls == "tooltips_class32" || cls == "Auto-Suggest Dropdown" || cls == "Static" ||
+                        cls == "WorkerW" || cls == "Progman" || cls == "Shell_TrayWnd" ||
+                        cls == "Shell_SecondaryTrayWnd" || cls == "DDEMLEvent" ||
+                        cls == "CicMarshalWndClass" || cls == "OleMainThreadWndClass" ||
+                        cls == "Windows.UI.Core.CoreWindow")
+                        return true;
+
+                    string title = GetWindowTitleText(hwnd);
+                    if (!IsIconic(hwnd))
+                    {
+                        RectPx r;
+                        if (!GetRawRect(hwnd, out r)) return true;
+                        if (string.IsNullOrEmpty(title) && (r.Width < 120 || r.Height < 80))
+                            return true;
+                        if (r.Width < 80 || r.Height < 60)
+                            return true;
+                    }
+
+                    WindowInfo info = new WindowInfo();
+                    info.Hwnd = hwnd;
+                    info.Pid = pid;
+                    info.ExecutablePath = GetProcessImagePath(pid);
+                    info.ProcessName = !string.IsNullOrEmpty(info.ExecutablePath)
+                        ? Path.GetFileNameWithoutExtension(info.ExecutablePath)
+                        : GetProcessNameByPid(pid);
+                    info.Title = title ?? string.Empty;
+                    info.ClassName = cls ?? string.Empty;
+                    info.IsMinimized = IsIconic(hwnd);
+                    info.IsVisible = IsWindowVisible(hwnd);
+                    result.Add(info);
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+            return result;
+        }
+
         public static double GetDpiScaleForWindow(IntPtr hwnd)
         {
             try
@@ -2130,6 +2190,33 @@ namespace WindowDockHub
             });
 
             Logger.Info(string.Format("Forwarded native tray menu request: appId={0} hwnd={1} uID={2} cb=0x{3:X}", appId, ownerHwnd, uid, callbackMsg));
+            return true;
+        }
+
+        public static bool TriggerNativeTrayActivate(string appId, AppItemConfig appCfg, uint selfPid, IntPtr selfHwnd)
+        {
+            IntPtr ownerHwnd;
+            uint uid;
+            uint callbackMsg;
+            if (!TryFindTrayTargetForApp(appId, appCfg, selfPid, selfHwnd, out ownerHwnd, out uid, out callbackMsg))
+                return false;
+            if (ownerHwnd == IntPtr.Zero || !NativeMethods.IsWindow(ownerHwnd) || callbackMsg == 0)
+                return false;
+
+            uint ownerPid;
+            NativeMethods.GetWindowThreadProcessId(ownerHwnd, out ownerPid);
+            try
+            {
+                NativeMethods.AllowSetForegroundWindow(ownerPid != 0 ? (int)ownerPid : -1);
+                NativeMethods.SetForegroundWindow(ownerHwnd);
+            }
+            catch { }
+
+            NativeMethods.PostMessage(ownerHwnd, callbackMsg, new IntPtr((int)uid), new IntPtr(NativeMethods.WM_LBUTTONDOWN));
+            NativeMethods.PostMessage(ownerHwnd, callbackMsg, new IntPtr((int)uid), new IntPtr(NativeMethods.WM_LBUTTONUP));
+            NativeMethods.PostMessage(ownerHwnd, callbackMsg, new IntPtr((int)uid), new IntPtr(NativeMethods.WM_LBUTTONDBLCLK));
+            NativeMethods.PostMessage(ownerHwnd, callbackMsg, new IntPtr((int)uid), new IntPtr((int)NativeMethods.NIN_SELECT));
+            Logger.Info(string.Format("Sent native tray activate request: appId={0} hwnd={1} uID={2} cb=0x{3:X}", appId, ownerHwnd, uid, callbackMsg));
             return true;
         }
 

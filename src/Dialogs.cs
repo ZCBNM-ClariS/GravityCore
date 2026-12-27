@@ -1423,8 +1423,23 @@ namespace WindowDockHub
                 {
                     AppItemConfig item = new AppItemConfig();
                     item.Id = Guid.NewGuid().ToString("N");
+                    bool hasSiblingMain = false;
+                    for (int wi = 0; wi < wins.Count; wi++)
+                    {
+                        WindowInfo sib = wins[wi];
+                        if (sib.Hwnd == captured.Hwnd) continue;
+                        if (string.Equals(sib.ProcessName, captured.ProcessName, StringComparison.OrdinalIgnoreCase) &&
+                            WindowRoleClassifier.IsMainWindow(sib.ProcessName, sib.Title, sib.ClassName))
+                        {
+                            hasSiblingMain = true;
+                            break;
+                        }
+                    }
+                    WindowRole detectedRole = WindowRoleClassifier.ClassifyWindow(
+                        captured.ProcessName, captured.Title, captured.ClassName, false, hasSiblingMain);
+
                     string winName = captured.ProcessName;
-                    if (capSameProc && !string.IsNullOrEmpty(captured.Title))
+                    if ((capSameProc || detectedRole == WindowRole.Chat) && !string.IsNullOrEmpty(captured.Title))
                     {
                         winName = captured.Title.Trim();
                         if (winName.Length > 28) winName = winName.Substring(0, 28) + "…";
@@ -1435,7 +1450,10 @@ namespace WindowDockHub
                     item.AutoLaunch = false;
                     item.Enabled = true;
                     item.AccentHex = "#AABFFF";
-                    item.IsManualWindowBind = capSameProc;
+                    item.WindowRole = detectedRole == WindowRole.Chat ? "Chat" : "Auto";
+                    item.BoundTitle = captured.Title ?? string.Empty;
+                    item.BoundClassName = captured.ClassName ?? string.Empty;
+                    item.IsManualWindowBind = capSameProc || detectedRole == WindowRole.Chat;
                     _manager.AddAppConfig(item, captured.Hwnd);
                     Close();
                 };

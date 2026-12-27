@@ -336,6 +336,23 @@ namespace WindowDockHub
             Add("menu.pack_now", "立即打包并发送", "Package & Send Now");
             Add("menu.hide_sidebar", "从侧栏隐藏", "Hide from Sidebar");
             Add("menu.restore_sidebar", "恢复到侧栏", "Restore to Sidebar");
+            Add("menu.restart_in_app", "软件内重启", "Restart in App");
+            Add("menu.native_tray", "打开软件自带托盘菜单", "Open Native Tray Menu");
+            Add("menu.new_window_app", "新开一个窗口", "Open New Window");
+            Add("menu.win_manage", "窗口管理", "Window Management");
+            Add("menu.attach_reconnect", "吸附/重连窗口", "Attach / Reconnect Window");
+            Add("menu.mark_as_chat", "标记为独立聊天框", "Mark as Standalone Chat");
+            Add("menu.unmark_as_chat", "取消独立聊天框标记", "Unmark as Standalone Chat");
+            Add("menu.open_win_mgr", "打开窗口管理面板…", "Open Window Manager…");
+            Add("menu.quit_software", "退出软件", "Quit Software");
+            Add("status.embedded", "已内嵌", "Embedded");
+            Add("status.detached", "已弹出", "Detached");
+            Add("status.restarting", "正在重启…", "Restarting…");
+            Add("status.unconnected", "未连接", "Disconnected");
+            Add("msg.chat_window_not_found", "未检测到「{0}」独立聊天窗口，请先从聊天软件中单独弹出该窗口", "Standalone chat window \"{0}\" not found. Please pop out the chat window first.");
+            Add("msg.tray_app_running_hidden", "「{0}」已在后台托盘运行，请先从系统托盘打开主窗口后再点击吸附", "\"{0}\" is running in the system tray. Please open its window from the tray first.");
+            Add("msg.marked_as_chat", "已将「{0}」标记为独立聊天框", "Marked \"{0}\" as a standalone chat window");
+            Add("msg.marked_as_app", "已将「{0}」设为普通应用窗口", "Set \"{0}\" as a regular app window");
 
             Add("drawer.tooltip", "已隐藏窗口抽屉", "Hidden Windows Drawer");
             Add("drawer.title", "已隐藏窗口 ({0})", "Hidden Windows ({0})");

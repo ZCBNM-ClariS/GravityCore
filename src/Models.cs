@@ -5,10 +5,213 @@ using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace WindowDockHub
 {
+    public enum WindowRole
+    {
+        Auto = 0,
+        App = 1,
+        Chat = 2
+    }
+
+    public static class WindowRoleHelper
+    {
+        public static string Normalize(string raw)
+        {
+            if (string.Equals(raw, "App", StringComparison.OrdinalIgnoreCase)) return "App";
+            if (string.Equals(raw, "Chat", StringComparison.OrdinalIgnoreCase)) return "Chat";
+            return "Auto";
+        }
+
+        public static WindowRole Parse(string raw)
+        {
+            if (string.Equals(raw, "App", StringComparison.OrdinalIgnoreCase)) return WindowRole.App;
+            if (string.Equals(raw, "Chat", StringComparison.OrdinalIgnoreCase)) return WindowRole.Chat;
+            return WindowRole.Auto;
+        }
+
+        public static string ToValue(WindowRole role)
+        {
+            if (role == WindowRole.App) return "App";
+            if (role == WindowRole.Chat) return "Chat";
+            return "Auto";
+        }
+    }
+
+    public static class WindowRoleClassifier
+    {
+        private static readonly string[] ChatProcesses = new string[]
+        {
+            "WeChat", "Weixin", "QQ", "TIM", "Telegram", "DingTalk",
+            "Feishu", "Lark", "Discord", "Slack", "WeCom", "WXWork",
+            "Line", "WhatsApp"
+        };
+
+        private static readonly string[] MainBrandTitles = new string[]
+        {
+            "微信", "WeChat", "Weixin", "QQ", "TIM", "Telegram", "Telegram Desktop",
+            "钉钉", "DingTalk", "飞书", "Feishu", "Lark", "企业微信", "WeCom",
+            "Discord", "Slack", "WhatsApp", "LINE"
+        };
+
+        private static readonly string[] KnownMainClasses = new string[]
+        {
+            "WeChatMainWndForPC", "WeixinMainWndForPC", "mmui::MainWindow",
+            "StandardFrame_DingTalk", "DingTalkMainFrame"
+        };
+
+        private static readonly string[] KnownChatClasses = new string[]
+        {
+            "ChatWnd", "WeChatChatWndForPC", "ChatMsgWnd", "mmui::ChatSingleWindow"
+        };
+
+        private static readonly Regex PrefixBadgeRegex = new Regex(@"^\s*(\[\d+[^\]]*\]|\(\d+\)|（\d+）)\s*", RegexOptions.Compiled);
+        private static readonly Regex SuffixCountRegex = new Regex(@"\s*[\(（]\d+[\)）]\s*$", RegexOptions.Compiled);
+
+        public static bool IsChatProcess(string processName)
+        {
+            if (string.IsNullOrEmpty(processName)) return false;
+            string pn = processName.Trim();
+            if (pn.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                pn = pn.Substring(0, pn.Length - 4);
+            for (int i = 0; i < ChatProcesses.Length; i++)
+            {
+                if (string.Equals(pn, ChatProcesses[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool IsKnownMainWindowClass(string className)
+        {
+            if (string.IsNullOrEmpty(className)) return false;
+            string cls = className.Trim();
+            for (int i = 0; i < KnownMainClasses.Length; i++)
+            {
+                if (string.Equals(cls, KnownMainClasses[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool IsMainBrandTitle(string title)
+        {
+            if (string.IsNullOrEmpty(title)) return false;
+            string t = NormalizeChatTitle(title);
+            if (string.IsNullOrEmpty(t)) return false;
+            for (int i = 0; i < MainBrandTitles.Length; i++)
+            {
+                if (string.Equals(t, MainBrandTitles[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool IsKnownChatWindowClass(string className)
+        {
+            if (string.IsNullOrEmpty(className)) return false;
+            string cls = className.Trim();
+            for (int i = 0; i < KnownChatClasses.Length; i++)
+            {
+                if (string.Equals(cls, KnownChatClasses[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            if (cls.IndexOf("ChatWnd", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                cls.IndexOf("ChatSingle", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return false;
+        }
+
+        public static bool IsMainWindow(string processName, string title, string className)
+        {
+            if (IsKnownMainWindowClass(className)) return true;
+            if (IsMainBrandTitle(title)) return true;
+            return false;
+        }
+
+        public static string NormalizeChatTitle(string title)
+        {
+            if (string.IsNullOrEmpty(title)) return string.Empty;
+            string s = title.Trim();
+            for (int i = 0; i < 3; i++)
+            {
+                string next = PrefixBadgeRegex.Replace(s, string.Empty).Trim();
+                next = SuffixCountRegex.Replace(next, string.Empty).Trim();
+                if (next == s) break;
+                s = next;
+            }
+            return s;
+        }
+
+        public static WindowRole ClassifyWindow(string processName, string title, string className, bool collectorEnabled, bool hasSiblingMainWindow)
+        {
+            if (collectorEnabled) return WindowRole.Chat;
+            if (!IsChatProcess(processName)) return WindowRole.App;
+            if (IsMainWindow(processName, title, className)) return WindowRole.App;
+            if (IsKnownChatWindowClass(className)) return WindowRole.Chat;
+            if (hasSiblingMainWindow && !string.IsNullOrEmpty(title)) return WindowRole.Chat;
+            return WindowRole.App;
+        }
+
+        public static int ScoreChatWindowMatch(AppItemConfig cfg, WindowInfo w)
+        {
+            if (cfg == null || w == null) return 0;
+            if (!string.IsNullOrEmpty(cfg.ProcessName) &&
+                !string.Equals(w.ProcessName, cfg.ProcessName, StringComparison.OrdinalIgnoreCase))
+                return 0;
+
+            if (IsMainWindow(w.ProcessName, w.Title, w.ClassName)) return 0;
+
+            if (!string.IsNullOrEmpty(cfg.BoundClassName) &&
+                IsKnownChatWindowClass(cfg.BoundClassName) &&
+                !string.IsNullOrEmpty(w.ClassName) &&
+                !string.Equals(w.ClassName, cfg.BoundClassName, StringComparison.OrdinalIgnoreCase) &&
+                !IsKnownChatWindowClass(w.ClassName))
+                return 0;
+
+            string targetTitle = !string.IsNullOrEmpty(cfg.BoundTitle) ? cfg.BoundTitle : cfg.Name;
+            string wTitle = (w.Title ?? string.Empty).Trim();
+            string tTitle = (targetTitle ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(tTitle) || string.IsNullOrEmpty(wTitle)) return 0;
+
+            int score = 0;
+            if (string.Equals(wTitle, tTitle, StringComparison.OrdinalIgnoreCase))
+            {
+                score = 100;
+            }
+            else
+            {
+                string normW = NormalizeChatTitle(wTitle);
+                string normT = NormalizeChatTitle(tTitle);
+                if (!string.IsNullOrEmpty(normW) && !string.IsNullOrEmpty(normT))
+                {
+                    if (string.Equals(normW, normT, StringComparison.OrdinalIgnoreCase))
+                    {
+                        score = 85;
+                    }
+                    else if (normT.Length >= 2 &&
+                             (wTitle.IndexOf(normT, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                              normW.IndexOf(normT, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                              (normW.Length >= 2 && normT.IndexOf(normW, StringComparison.OrdinalIgnoreCase) >= 0)))
+                    {
+                        score = 65;
+                    }
+                }
+            }
+
+            if (score == 0) return 0;
+
+            if (!string.IsNullOrEmpty(cfg.BoundClassName) &&
+                string.Equals(w.ClassName, cfg.BoundClassName, StringComparison.OrdinalIgnoreCase))
+                score += 15;
+            if (w.IsVisible) score += 5;
+            return score;
+        }
+    }
+
     public enum AppWorkStatus
     {
         Idle,
@@ -360,6 +563,15 @@ namespace WindowDockHub
         public bool IsManualWindowBind { get; set; }
 
         [DataMember]
+        public string WindowRole { get; set; }
+
+        [DataMember]
+        public string BoundTitle { get; set; }
+
+        [DataMember]
+        public string BoundClassName { get; set; }
+
+        [DataMember]
         public ChatCollectorAppConfig ChatCollector { get; set; }
 
         public bool IsWebView
@@ -392,6 +604,9 @@ namespace WindowDockHub
             ExcludeFromHibernation = false;
             IsHiddenFromSidebar = false;
             IsManualWindowBind = false;
+            WindowRole = "Auto";
+            BoundTitle = string.Empty;
+            BoundClassName = string.Empty;
             ChatCollector = new ChatCollectorAppConfig();
         }
     }
@@ -428,6 +643,9 @@ namespace WindowDockHub
 
         [DataMember]
         public bool AutoAttachOnStartup { get; set; }
+
+        [DataMember]
+        public bool AutoAttachDefaultMigratedV119 { get; set; }
 
         [DataMember]
         public string LastSplitOrientation { get; set; }
@@ -570,7 +788,8 @@ namespace WindowDockHub
             SplitScreenKey = "S";
             ThemeMode = "dark";
             RailExpanded = false;
-            AutoAttachOnStartup = true;
+            AutoAttachOnStartup = false;
+            AutoAttachDefaultMigratedV119 = true;
             LastSplitOrientation = "horizontal";
             ConsolidateTrayIcons = true;
             TrayConsolidateInitialized = true;
@@ -893,7 +1112,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.1.8";
+        public const string AppVersion = "1.1.9";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
@@ -1018,12 +1237,17 @@ namespace WindowDockHub
             if (string.IsNullOrEmpty(cfg.ThemeMode))
             {
                 cfg.ThemeMode = ThemeHelper.ModeDark;
-                cfg.AutoAttachOnStartup = true;
                 changed = true;
             }
             else
             {
                 cfg.ThemeMode = ThemeHelper.NormalizeMode(cfg.ThemeMode);
+            }
+            if (!cfg.AutoAttachDefaultMigratedV119)
+            {
+                cfg.AutoAttachOnStartup = false;
+                cfg.AutoAttachDefaultMigratedV119 = true;
+                changed = true;
             }
             if (string.IsNullOrEmpty(cfg.LastSplitOrientation))
                 cfg.LastSplitOrientation = "horizontal";
@@ -1186,6 +1410,31 @@ namespace WindowDockHub
                 if (string.IsNullOrEmpty(item.StatusRuleId))
                 {
                     item.StatusRuleId = "auto";
+                }
+                string normRole = WindowRoleHelper.Normalize(item.WindowRole);
+                if (item.WindowRole != normRole)
+                {
+                    item.WindowRole = normRole;
+                    changed = true;
+                }
+                if (item.BoundTitle == null) item.BoundTitle = string.Empty;
+                if (item.BoundClassName == null) item.BoundClassName = string.Empty;
+                if (item.ChatCollector != null && item.ChatCollector.Enabled && item.WindowRole == "Auto")
+                {
+                    item.WindowRole = "Chat";
+                    if (string.IsNullOrEmpty(item.BoundTitle)) item.BoundTitle = item.Name ?? string.Empty;
+                    changed = true;
+                }
+                else if (item.IsManualWindowBind &&
+                         item.WindowRole == "Auto" &&
+                         WindowRoleClassifier.IsChatProcess(item.ProcessName) &&
+                         !WindowRoleClassifier.IsMainBrandTitle(item.Name))
+                {
+                    if (string.IsNullOrEmpty(item.BoundTitle))
+                    {
+                        item.BoundTitle = item.Name ?? string.Empty;
+                        changed = true;
+                    }
                 }
             }
 

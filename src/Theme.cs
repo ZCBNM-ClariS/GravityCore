@@ -1816,11 +1816,13 @@ namespace WindowDockHub
         public bool IsHeader;
         public bool IsDivider;
         public bool IsDanger;
+        public bool IsDisabled;
         public bool IsActiveDot;
         public string Label;
         public string Subtitle;
         public UIElement Icon;
         public Action OnClick;
+        public List<ContextMenuEntry> SubItems;
 
         public static ContextMenuEntry Header(string title, string subtitle)
         {
@@ -1840,11 +1842,26 @@ namespace WindowDockHub
 
         public static ContextMenuEntry Item(string label, UIElement icon, bool danger, Action onClick)
         {
+            return Item(label, icon, danger, false, onClick);
+        }
+
+        public static ContextMenuEntry Item(string label, UIElement icon, bool danger, bool disabled, Action onClick)
+        {
             ContextMenuEntry e = new ContextMenuEntry();
             e.Label = label;
             e.Icon = icon;
             e.IsDanger = danger;
+            e.IsDisabled = disabled;
             e.OnClick = onClick;
+            return e;
+        }
+
+        public static ContextMenuEntry SubMenu(string label, UIElement icon, List<ContextMenuEntry> subItems)
+        {
+            ContextMenuEntry e = new ContextMenuEntry();
+            e.Label = label;
+            e.Icon = icon;
+            e.SubItems = subItems;
             return e;
         }
 
@@ -1861,9 +1878,22 @@ namespace WindowDockHub
     public class FloatingContextMenu : Window
     {
         private bool _closing;
+        private FloatingContextMenu _parentMenu;
+        private FloatingContextMenu _activeSubMenu;
+        private Border _activeSubRow;
+        private System.Windows.Threading.DispatcherTimer _closeCheckTimer;
+        private readonly UiPalette _palette;
 
         public FloatingContextMenu(List<ContextMenuEntry> entries, UiPalette p, Point screenPtPx)
+            : this(entries, p, screenPtPx, null, null)
         {
+        }
+
+        private FloatingContextMenu(List<ContextMenuEntry> entries, UiPalette p, Point screenPtPx, FloatingContextMenu parentMenu, Rect? anchorDipRect)
+        {
+            _palette = p;
+            _parentMenu = parentMenu;
+
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
@@ -1873,13 +1903,18 @@ namespace WindowDockHub
             ResizeMode = ResizeMode.NoResize;
             FontFamily = new FontFamily("Microsoft YaHei UI");
 
+            SolidColorBrush sepBrush = p.IsDark ? UiPalette.Brush("#2F333D") : UiPalette.Brush("#E2E8F0");
+            SolidColorBrush dangerBrush = p.IsDark ? UiPalette.Brush("#F87171") : UiPalette.Brush("#DC2626");
+            SolidColorBrush subBg = p.IsDark ? UiPalette.Brush("#1F222A") : p.Paper;
+            SolidColorBrush subBorder = p.IsDark ? UiPalette.Brush("#343946") : p.MenuBorder;
+
             Border outer = new Border();
             outer.Margin = new Thickness(12);
-            outer.MinWidth = 216;
-            outer.MaxWidth = 290;
-            outer.Background = p.Paper;
-            outer.CornerRadius = new CornerRadius(14);
-            outer.BorderBrush = p.DialogRimBrush;
+            outer.MinWidth = 224;
+            outer.MaxWidth = 300;
+            outer.Background = subBg;
+            outer.CornerRadius = new CornerRadius(12);
+            outer.BorderBrush = subBorder;
             outer.BorderThickness = new Thickness(1);
             outer.Padding = new Thickness(6);
             outer.Effect = p.CreateShadow();
@@ -1892,19 +1927,20 @@ namespace WindowDockHub
                 {
                     Border sep = new Border();
                     sep.Height = 1;
-                    sep.Margin = new Thickness(8, 4, 8, 4);
-                    sep.Background = p.Divider;
+                    sep.Margin = new Thickness(8, 5, 8, 5);
+                    sep.Background = sepBrush;
                     stack.Children.Add(sep);
                 }
                 else if (entry.IsHeader)
                 {
                     StackPanel hdr = new StackPanel();
-                    hdr.Margin = new Thickness(10, 6, 10, 4);
+                    hdr.Margin = new Thickness(10, 6, 10, 5);
                     TextBlock t1 = new TextBlock();
                     t1.Text = entry.Label;
                     t1.FontSize = 13.5;
                     t1.FontWeight = FontWeights.SemiBold;
                     t1.Foreground = p.Ink;
+                    t1.TextTrimming = TextTrimming.CharacterEllipsis;
                     hdr.Children.Add(t1);
                     if (!string.IsNullOrEmpty(entry.Subtitle))
                     {
@@ -1912,62 +1948,116 @@ namespace WindowDockHub
                         t2.Text = entry.Subtitle;
                         t2.FontSize = 11.5;
                         t2.Foreground = p.Minor;
-                        t2.Margin = new Thickness(0, 1, 0, 0);
+                        t2.Margin = new Thickness(0, 2, 0, 0);
+                        t2.TextTrimming = TextTrimming.CharacterEllipsis;
                         hdr.Children.Add(t2);
                     }
                     stack.Children.Add(hdr);
                 }
                 else
                 {
+                    bool hasSub = entry.SubItems != null && entry.SubItems.Count > 0;
+                    bool disabled = entry.IsDisabled;
+
                     Border row = new Border();
-                    row.CornerRadius = new CornerRadius(9);
-                    row.Padding = new Thickness(10, 7, 12, 7);
+                    row.CornerRadius = new CornerRadius(8);
+                    row.Padding = new Thickness(10, 7, 10, 7);
                     row.Background = Brushes.Transparent;
-                    row.Cursor = Cursors.Hand;
+                    row.Cursor = disabled ? Cursors.Arrow : Cursors.Hand;
+                    row.Opacity = disabled ? 0.42 : 1.0;
 
                     DockPanel dp = new DockPanel();
+                    dp.LastChildFill = true;
+
+                    // Fixed 18x18 icon slot for strict text baseline alignment across all items
+                    Border iconSlot = new Border();
+                    iconSlot.Width = 18;
+                    iconSlot.Height = 18;
+                    iconSlot.Margin = new Thickness(0, 0, 10, 0);
+                    iconSlot.VerticalAlignment = VerticalAlignment.Center;
                     if (entry.Icon != null)
                     {
-                        ContentControl ic = new ContentControl();
-                        ic.Content = entry.Icon;
-                        ic.Width = 16;
-                        ic.Height = 16;
-                        ic.Margin = new Thickness(0, 0, 10, 0);
-                        ic.VerticalAlignment = VerticalAlignment.Center;
-                        DockPanel.SetDock(ic, Dock.Left);
-                        dp.Children.Add(ic);
+                        Viewbox vb = new Viewbox();
+                        vb.Width = 15;
+                        vb.Height = 15;
+                        vb.Stretch = Stretch.Uniform;
+                        vb.Child = entry.Icon;
+                        vb.HorizontalAlignment = HorizontalAlignment.Center;
+                        vb.VerticalAlignment = VerticalAlignment.Center;
+                        iconSlot.Child = vb;
                     }
                     else
                     {
                         Ellipse dot = new Ellipse();
                         dot.Width = 7;
                         dot.Height = 7;
-                        dot.Margin = new Thickness(4, 0, 11, 0);
+                        dot.HorizontalAlignment = HorizontalAlignment.Center;
                         dot.VerticalAlignment = VerticalAlignment.Center;
                         dot.Fill = entry.IsActiveDot ? p.Accent : Brushes.Transparent;
                         dot.Stroke = entry.IsActiveDot ? Brushes.Transparent : p.Minor;
                         dot.StrokeThickness = entry.IsActiveDot ? 0 : 1;
-                        DockPanel.SetDock(dot, Dock.Left);
-                        dp.Children.Add(dot);
+                        iconSlot.Child = dot;
+                    }
+                    DockPanel.SetDock(iconSlot, Dock.Left);
+                    dp.Children.Add(iconSlot);
+
+                    if (hasSub)
+                    {
+                        Path chev = new Path();
+                        chev.Data = Geometry.Parse("M 0 0 L 4.5 4 L 0 8");
+                        chev.Stroke = p.Minor;
+                        chev.StrokeThickness = 1.4;
+                        chev.StrokeStartLineCap = PenLineCap.Round;
+                        chev.StrokeEndLineCap = PenLineCap.Round;
+                        chev.StrokeLineJoin = PenLineJoin.Round;
+                        chev.Margin = new Thickness(10, 0, 2, 0);
+                        chev.VerticalAlignment = VerticalAlignment.Center;
+                        DockPanel.SetDock(chev, Dock.Right);
+                        dp.Children.Add(chev);
                     }
 
                     TextBlock lbl = new TextBlock();
                     lbl.Text = entry.Label;
                     lbl.FontSize = 13;
-                    lbl.Foreground = entry.IsDanger ? p.Danger : p.Ink;
+                    lbl.Foreground = entry.IsDanger ? dangerBrush : p.Ink;
                     lbl.TextTrimming = TextTrimming.CharacterEllipsis;
                     lbl.VerticalAlignment = VerticalAlignment.Center;
                     dp.Children.Add(lbl);
 
                     row.Child = dp;
                     ContextMenuEntry captured = entry;
-                    row.MouseEnter += delegate(object s, MouseEventArgs e) { row.Background = p.Hover; };
-                    row.MouseLeave += delegate(object s, MouseEventArgs e) { row.Background = Brushes.Transparent; };
-                    row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+
+                    if (!disabled)
                     {
-                        SafeClose();
-                        if (captured.OnClick != null) captured.OnClick();
-                    };
+                        row.MouseEnter += delegate(object s, MouseEventArgs e)
+                        {
+                            row.Background = p.Hover;
+                            if (hasSub)
+                            {
+                                OpenSubMenu(row, captured.SubItems);
+                            }
+                            else
+                            {
+                                CloseSubMenu();
+                            }
+                        };
+                        row.MouseLeave += delegate(object s, MouseEventArgs e)
+                        {
+                            if (_activeSubRow != row)
+                                row.Background = Brushes.Transparent;
+                        };
+                        row.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                        {
+                            if (hasSub)
+                            {
+                                OpenSubMenu(row, captured.SubItems);
+                                e.Handled = true;
+                                return;
+                            }
+                            CloseHierarchy();
+                            if (captured.OnClick != null) captured.OnClick();
+                        };
+                    }
                     stack.Children.Add(row);
                 }
             }
@@ -1975,10 +2065,33 @@ namespace WindowDockHub
             outer.Child = stack;
             Content = outer;
 
-            Deactivated += delegate(object s, EventArgs e) { SafeClose(); };
+            _closeCheckTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Dispatcher);
+            _closeCheckTimer.Interval = TimeSpan.FromMilliseconds(90);
+            _closeCheckTimer.Tick += delegate(object s, EventArgs e)
+            {
+                _closeCheckTimer.Stop();
+                if (!IsAnyMenuInHierarchyActive())
+                {
+                    CloseHierarchy();
+                }
+            };
+
+            Deactivated += delegate(object s, EventArgs e)
+            {
+                if (_closing) return;
+                _closeCheckTimer.Stop();
+                _closeCheckTimer.Start();
+            };
+
             KeyDown += delegate(object s, KeyEventArgs e)
             {
-                if (e.Key == Key.Escape) SafeClose();
+                if (e.Key == Key.Escape)
+                {
+                    if (_parentMenu != null)
+                        SafeCloseSelf();
+                    else
+                        CloseHierarchy();
+                }
             };
 
             Loaded += delegate(object s, RoutedEventArgs e)
@@ -1989,10 +2102,24 @@ namespace WindowDockHub
                 {
                     dpiScale = src.CompositionTarget.TransformToDevice.M11;
                 }
-                double lx = screenPtPx.X / dpiScale - 4;
-                double ly = screenPtPx.Y / dpiScale - 4;
 
                 Rect wa = SystemParameters.WorkArea;
+                double lx;
+                double ly;
+                if (anchorDipRect.HasValue)
+                {
+                    Rect ar = anchorDipRect.Value;
+                    lx = ar.Right - 10;
+                    ly = ar.Top - 16;
+                    if (lx + ActualWidth > wa.Right)
+                        lx = ar.Left - ActualWidth + 10;
+                }
+                else
+                {
+                    lx = screenPtPx.X / dpiScale - 4;
+                    ly = screenPtPx.Y / dpiScale - 4;
+                }
+
                 if (lx + ActualWidth > wa.Right) lx = wa.Right - ActualWidth;
                 if (ly + ActualHeight > wa.Bottom) ly = wa.Bottom - ActualHeight;
                 if (lx < wa.Left) lx = wa.Left;
@@ -2000,15 +2127,227 @@ namespace WindowDockHub
 
                 Left = lx;
                 Top = ly;
-                Activate();
+                if (_parentMenu == null)
+                    Activate();
             };
         }
 
-        private void SafeClose()
+        private void OpenSubMenu(Border anchorRow, List<ContextMenuEntry> subItems)
+        {
+            if (_activeSubRow == anchorRow && _activeSubMenu != null && !_activeSubMenu._closing) return;
+            CloseSubMenu();
+            if (subItems == null || subItems.Count == 0) return;
+
+            try
+            {
+                Point tl = anchorRow.PointToScreen(new Point(0, 0));
+                Point br = anchorRow.PointToScreen(new Point(anchorRow.ActualWidth, anchorRow.ActualHeight));
+                double dpiScale = 1.0;
+                PresentationSource src = PresentationSource.FromVisual(this);
+                if (src != null && src.CompositionTarget != null)
+                    dpiScale = src.CompositionTarget.TransformToDevice.M11;
+
+                Rect anchorDip = new Rect(
+                    tl.X / dpiScale,
+                    tl.Y / dpiScale,
+                    (br.X - tl.X) / dpiScale,
+                    (br.Y - tl.Y) / dpiScale);
+
+                _activeSubRow = anchorRow;
+                _activeSubMenu = new FloatingContextMenu(subItems, _palette, new Point(0, 0), this, anchorDip);
+                _activeSubMenu.Closed += delegate(object s, EventArgs e)
+                {
+                    if (_activeSubRow != null)
+                    {
+                        _activeSubRow.Background = Brushes.Transparent;
+                        _activeSubRow = null;
+                    }
+                    _activeSubMenu = null;
+                };
+                _activeSubMenu.Show();
+            }
+            catch { }
+        }
+
+        private void CloseSubMenu()
+        {
+            if (_activeSubMenu != null)
+            {
+                FloatingContextMenu sub = _activeSubMenu;
+                _activeSubMenu = null;
+                sub.SafeCloseSelf();
+            }
+            if (_activeSubRow != null)
+            {
+                _activeSubRow.Background = Brushes.Transparent;
+                _activeSubRow = null;
+            }
+        }
+
+        private FloatingContextMenu GetRootMenu()
+        {
+            FloatingContextMenu cur = this;
+            while (cur._parentMenu != null) cur = cur._parentMenu;
+            return cur;
+        }
+
+        private bool IsAnyMenuInHierarchyActive()
+        {
+            FloatingContextMenu cur = GetRootMenu();
+            while (cur != null)
+            {
+                if (!cur._closing && cur.IsActive) return true;
+                cur = cur._activeSubMenu;
+            }
+            return false;
+        }
+
+        private void CloseHierarchy()
+        {
+            FloatingContextMenu root = GetRootMenu();
+            root.SafeCloseSelf();
+        }
+
+        private void SafeCloseSelf()
         {
             if (_closing) return;
             _closing = true;
+            if (_closeCheckTimer != null) _closeCheckTimer.Stop();
+            CloseSubMenu();
             try { Close(); } catch { }
+        }
+    }
+
+    public class StatusToastWindow : Window
+    {
+        private readonly TextBlock _text;
+        private readonly Border _pill;
+        private readonly System.Windows.Threading.DispatcherTimer _hideTimer;
+        private bool _closing;
+
+        public StatusToastWindow(UiPalette p)
+        {
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Topmost = true;
+            ResizeMode = ResizeMode.NoResize;
+            SizeToContent = SizeToContent.WidthAndHeight;
+            IsHitTestVisible = false;
+            FontFamily = new FontFamily("Microsoft YaHei UI");
+            Opacity = 0.0;
+
+            _pill = new Border();
+            _pill.Margin = new Thickness(12);
+            _pill.CornerRadius = new CornerRadius(12);
+            _pill.Padding = new Thickness(16, 9, 16, 9);
+            _pill.MaxWidth = 540;
+            _pill.Background = p.IsDark
+                ? new SolidColorBrush(Color.FromArgb(232, 32, 35, 44))
+                : new SolidColorBrush(Color.FromArgb(245, 255, 255, 255));
+            _pill.BorderBrush = p.IsDark
+                ? new SolidColorBrush(Color.FromArgb(110, 91, 138, 247))
+                : new SolidColorBrush(Color.FromArgb(140, 59, 130, 246));
+            _pill.BorderThickness = new Thickness(1);
+            if (p.EnableGlow)
+            {
+                _pill.Effect = new DropShadowEffect
+                {
+                    Color = Color.FromRgb(0, 0, 0),
+                    Opacity = p.IsDark ? 0.42 : 0.16,
+                    BlurRadius = 14,
+                    ShadowDepth = 3,
+                    Direction = 270
+                };
+            }
+
+            _text = new TextBlock();
+            _text.FontSize = 12.5;
+            _text.FontWeight = FontWeights.SemiBold;
+            _text.Foreground = p.IsDark ? UiPalette.Brush("#F3F4F6") : UiPalette.Brush("#1E293B");
+            _text.TextWrapping = TextWrapping.Wrap;
+            _text.TextAlignment = TextAlignment.Center;
+            _pill.Child = _text;
+            Content = _pill;
+
+            SourceInitialized += delegate(object s, EventArgs e)
+            {
+                try
+                {
+                    IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                    long ex = NativeMethods.GetWindowLongPtrValue(h, NativeMethods.GWL_EXSTYLE);
+                    ex |= (long)(NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TRANSPARENT | NativeMethods.WS_EX_TOOLWINDOW);
+                    NativeMethods.SetWindowLongPtrValue(h, NativeMethods.GWL_EXSTYLE, ex);
+                }
+                catch { }
+            };
+
+            _hideTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Dispatcher);
+            _hideTimer.Interval = TimeSpan.FromMilliseconds(3200);
+            _hideTimer.Tick += delegate(object s, EventArgs e)
+            {
+                _hideTimer.Stop();
+                FadeOutAndClose();
+            };
+        }
+
+        public void ShowMessage(string message, Window hostWindow)
+        {
+            if (_closing) return;
+            _text.Text = message ?? string.Empty;
+            UpdateLayout();
+            PositionAboveHostBottom(hostWindow);
+            if (!IsVisible) Show();
+            PositionAboveHostBottom(hostWindow);
+
+            DoubleAnimation fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150));
+            BeginAnimation(OpacityProperty, fadeIn);
+            _hideTimer.Stop();
+            _hideTimer.Start();
+        }
+
+        private void PositionAboveHostBottom(Window hostWindow)
+        {
+            try
+            {
+                double areaLeft;
+                double areaRight;
+                double areaBottom;
+                if (hostWindow != null && hostWindow.IsVisible && hostWindow.WindowState != WindowState.Minimized)
+                {
+                    double w = hostWindow.ActualWidth > 0 ? hostWindow.ActualWidth : hostWindow.Width;
+                    double h = hostWindow.ActualHeight > 0 ? hostWindow.ActualHeight : hostWindow.Height;
+                    areaLeft = hostWindow.Left;
+                    areaRight = hostWindow.Left + w;
+                    areaBottom = hostWindow.Top + h;
+                }
+                else
+                {
+                    Rect wa = SystemParameters.WorkArea;
+                    areaLeft = wa.Left;
+                    areaRight = wa.Right;
+                    areaBottom = wa.Bottom;
+                }
+                double winW = ActualWidth > 0 ? ActualWidth : 280;
+                double winH = ActualHeight > 0 ? ActualHeight : 54;
+                Left = areaLeft + (areaRight - areaLeft - winW) / 2.0;
+                Top = areaBottom - winH - 28;
+            }
+            catch { }
+        }
+
+        private void FadeOutAndClose()
+        {
+            if (_closing) return;
+            _closing = true;
+            DoubleAnimation fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220));
+            fadeOut.Completed += delegate(object s, EventArgs e)
+            {
+                try { Close(); } catch { }
+            };
+            BeginAnimation(OpacityProperty, fadeOut);
         }
     }
 
