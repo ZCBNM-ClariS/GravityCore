@@ -26,21 +26,21 @@
 
 ## Key Features
 
-### 1. Dual-Badge Smart Status System
+### 1. Four-Corner Smart Status Badge System
 
-App avatars are implemented as a decoupled WPF control (`AppAvatarBadge`) shared across the **main sidebar (collapsed & expanded)**, **fullscreen hover rail**, and **tray hover cards**, each framed with an opaque surface-matched cutout for crisp visibility in both dark and light themes:
+App avatars are implemented as a decoupled WPF control (`AppAvatarBadge`) with clear corner roles shared across the **main sidebar (collapsed & expanded)**, **fullscreen hover rail**, **tray hover cards**, and **split picker**, each framed with an opaque surface-matched cutout disc for crisp separation from selection rings:
 
 | Category | Corner | Indicator | Meaning |
 | :--- | :--- | :--- | :--- |
 | **All Apps** | Top-left | Green `#22C55E` / Gray `#6B7280` | Running / Stopped (selection ring marks active app) |
+| **Persistent Mode / Switch**<br/>(FlClash / Clash / Mihomo, etc.) | **Top-right** | Blue `#3B82F6` | Proxy active (System Proxy or TUN mode; differentiated in tooltip) |
+| **Persistent Mode / Switch** | **Top-right** | Red `#EF4444` | Proxy off / standby |
+| **Persistent Mode / Switch** | **Top-right** | Yellow `#EAB308` | Proxy error / offline (stays visible when bottom split buttons hover) |
 | **AI Tools**<br/>(Antigravity, Gemini & extensible rules) | Bottom-right | Blue rotating arc | Working (generating / thinking / calling tools) |
 | **AI Tools** | Bottom-right | Yellow `#EAB308` | Waiting for input / permission / login |
 | **AI Tools** | Bottom-right | Blue `#3B82F6` | Done / new result ready (persists in background until viewed; fades after 3s in foreground) |
-| **Proxy Tools**<br/>(FlClash / Clash / Mihomo) | Bottom-right | Blue `#3B82F6` | Proxy active (System Proxy or TUN mode; differentiated in tooltip) |
-| **Proxy Tools** | Bottom-right | Red `#EF4444` | Proxy off / standby |
-| **Proxy Tools** | Bottom-right | Yellow `#EAB308` | Proxy error / offline |
-| **Embedded Browsers**<br/>(Chrome / Chromium) | Bottom-left | Cyan progress ring + arrow | Active download progress (indeterminate spin when total size is unknown) |
-| **Embedded Browsers** | Bottom-right | Red pill counter | Unread notifications (capped at `99+`, respects Do Not Disturb) |
+| **Embedded Browsers**<br/>(Chrome / Chromium) | Bottom-right | Red pill counter | Unread notifications (capped at `99+`, respects Do Not Disturb) |
+| **Embedded Browsers** | Bottom-left | Cyan progress ring + arrow | Active download progress (indeterminate spin when total size is unknown) |
 
 - **Extensible AI Status Rules (`AiStatusProviders.cs`)**: Built-in rules cover Antigravity (via `scripts/gravitycore_status_hook.js`), Google Gemini (log tailing + WebView2 DOM probe), ChatGPT / OpenAI, Claude, DeepSeek, Kimi / Moonshot, and proxy clients.
 - **Broad Proxy Core Compatibility (`AppStatusMonitor.cs`)**: Zero-traffic local probing supporting `FlClashCore`, `verge-mihomo`, `verge-mihomo-alpha`, `mihomo`, `mihomo-alpha`, `clash-meta`, `clash-verge`, `clash-nyanpasu`, `clash-core`, `clash-win64`, `clash-rs`, and `clash`, plus `Wintun` / `Meta Tunnel` / `Mihomo` interfaces. Avoids false error badges when the configured local proxy port is reachable.

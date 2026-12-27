@@ -30,11 +30,46 @@ namespace WindowDockHub
         AiAssistant
     }
 
+    public enum AppBadgeSlot
+    {
+        None,
+        TopRightPersistent,
+        BottomRightTransient
+    }
+
     public static class AppStatusHelper
     {
         public static AppStatusKind DetectKind(AppItemConfig cfg)
         {
             return AppStatusRegistry.DetectKind(cfg);
+        }
+
+        public static AppBadgeSlot GetBadgeSlot(AppWorkStatus status)
+        {
+            switch (status)
+            {
+                case AppWorkStatus.Proxy:
+                case AppWorkStatus.Tun:
+                case AppWorkStatus.ProxyOff:
+                case AppWorkStatus.Error:
+                    return AppBadgeSlot.TopRightPersistent;
+                case AppWorkStatus.Working:
+                case AppWorkStatus.Waiting:
+                case AppWorkStatus.Done:
+                    return AppBadgeSlot.BottomRightTransient;
+                default:
+                    return AppBadgeSlot.None;
+            }
+        }
+
+        public static bool IsPersistentStatus(AppWorkStatus status)
+        {
+            return GetBadgeSlot(status) == AppBadgeSlot.TopRightPersistent;
+        }
+
+        public static bool IsTransientStatus(AppWorkStatus status)
+        {
+            return GetBadgeSlot(status) == AppBadgeSlot.BottomRightTransient;
         }
 
         public static string GetLabel(AppWorkStatus status)

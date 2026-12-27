@@ -23,6 +23,13 @@ namespace WindowDockHub
         private readonly Ellipse _topLeftDot;
         private readonly SolidColorBrush _topLeftFill;
 
+        // Top-right badge: persistent mode / switch status (e.g., proxy active/off/error) with opaque cutout base
+        private readonly Grid _topRightHost;
+        private readonly ScaleTransform _topRightScale;
+        private readonly Ellipse _topRightCutout;
+        private readonly Ellipse _topRightDot;
+        private readonly SolidColorBrush _topRightFill;
+
         private readonly Grid _bottomRightHost;
         private readonly ScaleTransform _bottomRightScale;
         private readonly Ellipse _bottomRightCutout;
@@ -53,9 +60,12 @@ namespace WindowDockHub
         private bool _isActive;
         private bool _isSelected;
         private AppWorkStatus _workStatus;
+        private AppWorkStatus _persistentStatus;
+        private AppWorkStatus _transientStatus;
         private bool _stateInitialized;
         private bool _spinnerRunning;
         private int _hideAnimToken;
+        private int _trHideAnimToken;
         private bool _bottomBadgesSuppressed;
         private readonly double _dlInnerSize;
         private readonly double _dlOuterSize;
@@ -68,6 +78,16 @@ namespace WindowDockHub
         public AppWorkStatus WorkStatus
         {
             get { return _workStatus; }
+        }
+
+        public AppWorkStatus PersistentStatus
+        {
+            get { return _persistentStatus; }
+        }
+
+        public AppWorkStatus TransientStatus
+        {
+            get { return _transientStatus; }
         }
 
         public bool IsSelected
@@ -91,6 +111,8 @@ namespace WindowDockHub
             _badgeStrokeThickness = badgeStrokeThickness;
             _ringThickness = circleSize >= 36.0 ? 2.4 : 1.6;
             _workStatus = AppWorkStatus.Idle;
+            _persistentStatus = AppWorkStatus.Idle;
+            _transientStatus = AppWorkStatus.Idle;
 
             Width = hostSize;
             Height = hostSize;
@@ -149,7 +171,41 @@ namespace WindowDockHub
             _topLeftHost.Children.Add(_topLeftDot);
             Children.Add(_topLeftHost);
 
-            // Bottom-right badge container: work / mode status with fixed unified cutout base
+            // Top-right badge: persistent mode / switch status (proxy on/off/error, etc.) with opaque cutout base
+            double trOuter = _badgeSize + cutoutPad * 2.0;
+            _topRightHost = new Grid();
+            _topRightHost.Width = trOuter;
+            _topRightHost.Height = trOuter;
+            _topRightHost.HorizontalAlignment = HorizontalAlignment.Right;
+            _topRightHost.VerticalAlignment = VerticalAlignment.Top;
+            _topRightHost.Margin = new Thickness(0, badgeOffset, badgeOffset, 0);
+            _topRightHost.IsHitTestVisible = false;
+            _topRightHost.Visibility = Visibility.Collapsed;
+            _topRightHost.Opacity = 0.0;
+            _topRightHost.RenderTransformOrigin = new Point(0.5, 0.5);
+            _topRightScale = new ScaleTransform(0.5, 0.5);
+            _topRightHost.RenderTransform = _topRightScale;
+            Panel.SetZIndex(_topRightHost, 20);
+
+            _topRightCutout = new Ellipse();
+            _topRightCutout.Width = trOuter;
+            _topRightCutout.Height = trOuter;
+            _topRightCutout.Fill = badgeStrokeBrush;
+            _topRightCutout.HorizontalAlignment = HorizontalAlignment.Center;
+            _topRightCutout.VerticalAlignment = VerticalAlignment.Center;
+            _topRightHost.Children.Add(_topRightCutout);
+
+            _topRightFill = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6));
+            _topRightDot = new Ellipse();
+            _topRightDot.Width = _badgeSize;
+            _topRightDot.Height = _badgeSize;
+            _topRightDot.Fill = _topRightFill;
+            _topRightDot.HorizontalAlignment = HorizontalAlignment.Center;
+            _topRightDot.VerticalAlignment = VerticalAlignment.Center;
+            _topRightHost.Children.Add(_topRightDot);
+            Children.Add(_topRightHost);
+
+            // Bottom-right badge container: transient task / alert status with fixed unified cutout base
             double brInner = _badgeSize + 1.4;
             double brOuter = brInner + cutoutPad * 2.0;
             _bottomRightHost = new Grid();
@@ -329,7 +385,7 @@ namespace WindowDockHub
             Unloaded += delegate(object s, RoutedEventArgs e) { StopSpinner(); StopDlSpin(); };
             Loaded += delegate(object s, RoutedEventArgs e)
             {
-                if (_isActive && _workStatus == AppWorkStatus.Working && !_unreadVisible)
+                if (_isActive && _transientStatus == AppWorkStatus.Working && !_unreadVisible)
                 {
                     _spinnerRunning = false;
                     StartSpinner();
@@ -401,11 +457,27 @@ namespace WindowDockHub
             Brush badgeStrokeBrush,
             bool animate)
         {
+            AppWorkStatus persistentStatus = AppStatusHelper.IsPersistentStatus(workStatus) ? workStatus : AppWorkStatus.Idle;
+            AppWorkStatus transientStatus = AppStatusHelper.IsTransientStatus(workStatus) ? workStatus : AppWorkStatus.Idle;
+            UpdateState(isActive, persistentStatus, transientStatus, isSelected, palette, badgeStrokeBrush, animate);
+        }
+
+        public void UpdateState(
+            bool isActive,
+            AppWorkStatus persistentStatus,
+            AppWorkStatus transientStatus,
+            bool isSelected,
+            UiPalette palette,
+            Brush badgeStrokeBrush,
+            bool animate)
+        {
             bool useAnim = animate && _stateInitialized;
             _stateInitialized = true;
             _isActive = isActive;
             _isSelected = isSelected;
-            _workStatus = workStatus;
+            _persistentStatus = persistentStatus;
+            _transientStatus = transientStatus;
+            _workStatus = (persistentStatus != AppWorkStatus.Idle) ? persistentStatus : transientStatus;
 
             TimeSpan dur = TimeSpan.FromMilliseconds(180);
             CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -444,12 +516,15 @@ namespace WindowDockHub
             _spinnerTrack.Stroke = palette.BadgeSpinnerTrack;
             _spinnerArc.Stroke = palette.BadgeSpinnerArc;
 
-            // Top-left dot color transition
+            // Top-left dot color transition (running / stopped)
             Color topLeftTarget = isActive ? palette.BadgeOnline.Color : palette.BadgeOffline.Color;
             AnimateBrushColor(_topLeftFill, topLeftTarget, useAnim, dur, ease);
 
-            // Bottom-right work/mode badge (hidden when idle/inactive or overridden by unread badge)
-            bool showBottomRight = isActive && workStatus != AppWorkStatus.Idle && !_unreadVisible;
+            // Top-right persistent mode/switch badge (remains visible even when bottom split buttons show on hover)
+            UpdateTopRightPersistentBadge(isActive, persistentStatus, palette, useAnim, dur, ease);
+
+            // Bottom-right transient work/alert badge (hidden when idle/inactive or overridden by unread badge)
+            bool showBottomRight = isActive && transientStatus != AppWorkStatus.Idle && !_unreadVisible;
             if (!showBottomRight)
             {
                 StopSpinner();
@@ -459,7 +534,7 @@ namespace WindowDockHub
                     DoubleAnimation opAnim = new DoubleAnimation(0.0, dur) { EasingFunction = ease };
                     opAnim.Completed += delegate(object s, EventArgs e)
                     {
-                        if (_hideAnimToken == token && (!_isActive || _workStatus == AppWorkStatus.Idle || _unreadVisible))
+                        if (_hideAnimToken == token && (!_isActive || _transientStatus == AppWorkStatus.Idle || _unreadVisible))
                         {
                             _bottomRightHost.Visibility = Visibility.Collapsed;
                             _workDot.Visibility = Visibility.Collapsed;
@@ -490,7 +565,7 @@ namespace WindowDockHub
             bool wasCollapsed = (_bottomRightHost.Visibility != Visibility.Visible);
             _bottomRightHost.Visibility = Visibility.Visible;
 
-            if (workStatus == AppWorkStatus.Working)
+            if (transientStatus == AppWorkStatus.Working)
             {
                 _workDot.Visibility = Visibility.Collapsed;
                 _spinnerHost.Visibility = Visibility.Visible;
@@ -501,7 +576,7 @@ namespace WindowDockHub
                 StopSpinner();
                 _spinnerHost.Visibility = Visibility.Collapsed;
                 _workDot.Visibility = Visibility.Visible;
-                Color dotColor = ResolveWorkDotColor(workStatus, palette);
+                Color dotColor = ResolveTransientDotColor(transientStatus, palette);
                 AnimateBrushColor(_workDotFill, dotColor, useAnim && !wasCollapsed, dur, ease);
             }
 
@@ -523,6 +598,70 @@ namespace WindowDockHub
             }
         }
 
+        private void UpdateTopRightPersistentBadge(
+            bool isActive,
+            AppWorkStatus persistentStatus,
+            UiPalette palette,
+            bool useAnim,
+            TimeSpan dur,
+            IEasingFunction ease)
+        {
+            bool showTopRight = isActive && persistentStatus != AppWorkStatus.Idle;
+            if (!showTopRight)
+            {
+                if (useAnim && _topRightHost.Visibility == Visibility.Visible)
+                {
+                    int token = ++_trHideAnimToken;
+                    DoubleAnimation opAnim = new DoubleAnimation(0.0, dur) { EasingFunction = ease };
+                    opAnim.Completed += delegate(object s, EventArgs e)
+                    {
+                        if (_trHideAnimToken == token && (!_isActive || _persistentStatus == AppWorkStatus.Idle))
+                        {
+                            _topRightHost.Visibility = Visibility.Collapsed;
+                        }
+                    };
+                    _topRightHost.BeginAnimation(UIElement.OpacityProperty, opAnim);
+                    _topRightScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.5, dur) { EasingFunction = ease });
+                    _topRightScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.5, dur) { EasingFunction = ease });
+                }
+                else
+                {
+                    _trHideAnimToken++;
+                    _topRightHost.BeginAnimation(UIElement.OpacityProperty, null);
+                    _topRightScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    _topRightScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                    _topRightHost.Opacity = 0.0;
+                    _topRightScale.ScaleX = 0.5;
+                    _topRightScale.ScaleY = 0.5;
+                    _topRightHost.Visibility = Visibility.Collapsed;
+                }
+                return;
+            }
+
+            _trHideAnimToken++;
+            bool wasCollapsed = (_topRightHost.Visibility != Visibility.Visible);
+            _topRightHost.Visibility = Visibility.Visible;
+
+            Color dotColor = ResolvePersistentDotColor(persistentStatus, palette);
+            AnimateBrushColor(_topRightFill, dotColor, useAnim && !wasCollapsed, dur, ease);
+
+            if (useAnim)
+            {
+                _topRightHost.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+                _topRightScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+                _topRightScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            }
+            else
+            {
+                _topRightHost.BeginAnimation(UIElement.OpacityProperty, null);
+                _topRightScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                _topRightScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                _topRightHost.Opacity = 1.0;
+                _topRightScale.ScaleX = 1.0;
+                _topRightScale.ScaleY = 1.0;
+            }
+        }
+
         public void SetBottomBadgesSuppressed(bool suppressed, bool animate)
         {
             if (_bottomBadgesSuppressed == suppressed) return;
@@ -535,7 +674,7 @@ namespace WindowDockHub
             ApplyElementOpacity(_dlRingHost, targetOp, animate, dur, ease);
             ApplyElementOpacity(_unreadHost, targetOp, animate, dur, ease);
 
-            bool brShouldBeVisible = _isActive && _workStatus != AppWorkStatus.Idle && !_unreadVisible && _bottomRightHost.Visibility == Visibility.Visible;
+            bool brShouldBeVisible = _isActive && _transientStatus != AppWorkStatus.Idle && !_unreadVisible && _bottomRightHost.Visibility == Visibility.Visible;
             if (brShouldBeVisible)
             {
                 ApplyElementOpacity(_bottomRightHost, targetOp, animate, dur, ease);
@@ -562,25 +701,37 @@ namespace WindowDockHub
         {
             if (badgeStrokeBrush == null) return;
             _topLeftCutout.Fill = badgeStrokeBrush;
+            _topRightCutout.Fill = badgeStrokeBrush;
             _bottomRightCutout.Fill = badgeStrokeBrush;
             _dlRingCutout.Fill = badgeStrokeBrush;
             _unreadHost.Background = badgeStrokeBrush;
         }
 
-        private static Color ResolveWorkDotColor(AppWorkStatus status, UiPalette palette)
+        private static Color ResolvePersistentDotColor(AppWorkStatus status, UiPalette palette)
         {
             switch (status)
             {
-                case AppWorkStatus.Waiting:
-                case AppWorkStatus.Error:
-                    return palette.BadgeWaiting.Color;
-                case AppWorkStatus.Done:
                 case AppWorkStatus.Proxy:
                     return palette.BadgeDone.Color;
                 case AppWorkStatus.Tun:
                     return palette.BadgeTun.Color;
                 case AppWorkStatus.ProxyOff:
                     return palette.BadgeProxyOff.Color;
+                case AppWorkStatus.Error:
+                    return palette.BadgeWaiting.Color;
+                default:
+                    return palette.BadgeDone.Color;
+            }
+        }
+
+        private static Color ResolveTransientDotColor(AppWorkStatus status, UiPalette palette)
+        {
+            switch (status)
+            {
+                case AppWorkStatus.Waiting:
+                    return palette.BadgeWaiting.Color;
+                case AppWorkStatus.Done:
+                    return palette.BadgeDone.Color;
                 default:
                     return palette.BadgeDone.Color;
             }
@@ -684,7 +835,7 @@ namespace WindowDockHub
             else
             {
                 _unreadHost.Visibility = Visibility.Collapsed;
-                if (wasUnread && _isActive && _workStatus != AppWorkStatus.Idle)
+                if (wasUnread && _isActive && _transientStatus != AppWorkStatus.Idle)
                 {
                     _hideAnimToken++;
                     _bottomRightHost.BeginAnimation(UIElement.OpacityProperty, null);
@@ -694,7 +845,7 @@ namespace WindowDockHub
                     _bottomRightScale.ScaleX = 1.0;
                     _bottomRightScale.ScaleY = 1.0;
                     _bottomRightHost.Visibility = Visibility.Visible;
-                    if (_workStatus == AppWorkStatus.Working)
+                    if (_transientStatus == AppWorkStatus.Working)
                     {
                         _workDot.Visibility = Visibility.Collapsed;
                         _spinnerHost.Visibility = Visibility.Visible;
