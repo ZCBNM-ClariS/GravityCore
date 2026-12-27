@@ -807,6 +807,16 @@ namespace WindowDockHub
             return vb;
         }
 
+        public static UIElement SwapHorizontalIcon(Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            c.Children.Add(MkVectorPath("M 4 8 H 20 M 16 4 L 20 8 L 16 12", stroke, null, 1.85));
+            c.Children.Add(MkVectorPath("M 20 16 H 4 M 8 12 L 4 16 L 8 20", stroke, null, 1.85));
+            vb.Child = c;
+            return vb;
+        }
+
         public static UIElement DrawerIcon(Brush stroke, double size)
         {
             Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };

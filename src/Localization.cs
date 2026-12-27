@@ -191,6 +191,10 @@ namespace WindowDockHub
             Add("split.empty_title", "空分屏位置", "Empty Split Slot");
             Add("split.empty_btn", "+ 选择其他软件", "+ Choose another app");
             Add("split.exit_split", "退出分屏", "Exit split view");
+            Add("split.swap_tooltip", "切换/对调两边软件", "Swap split panes");
+            Add("split.replace_left", "替换左侧应用…", "Replace left pane…");
+            Add("split.replace_right", "替换右侧应用…", "Replace right pane…");
+            Add("split.reset_ratio", "重置分屏比例 (50:50)", "Reset split ratio (50:50)");
             Add("split.picker_title", "选择分屏内容", "Choose Split Pane");
             Add("split.presets_header", "分屏预设", "Split Presets");
             Add("split.save_preset_btn", "+ 保存当前分屏为预设", "+ Save current split as preset");

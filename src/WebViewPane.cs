@@ -509,8 +509,8 @@ namespace WindowDockHub
                 return;
             }
 
-            double leftDip = area.Left / dpiScale;
-            double topDip = area.Top / dpiScale;
+            double leftDip = Math.Floor(area.Left / dpiScale);
+            double topDip = Math.Floor(area.Top / dpiScale);
             double widthDip = Math.Max(1.0, Math.Ceiling(area.Right / dpiScale) - leftDip);
             double heightDip = Math.Max(1.0, Math.Ceiling(area.Bottom / dpiScale) - topDip);
 

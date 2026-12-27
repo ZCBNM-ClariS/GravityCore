@@ -90,6 +90,7 @@
     <Compile Include="src\SlideTransitionOverlay.cs" />
     <Compile Include="src\RestartOverlayWindow.cs" />
     <Compile Include="src\EmptySplitPlaceholder.cs" />
+    <Compile Include="src\SplitSwapOverlayWindow.cs" />
     <Compile Include="src\EmbeddedPane.cs" />
     <Compile Include="src\WebViewPane.cs" />
     <Compile Include="src\WindowDockManager.cs" />

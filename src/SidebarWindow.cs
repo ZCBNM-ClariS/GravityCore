@@ -37,6 +37,8 @@ namespace WindowDockHub
         private EmptySplitPlaceholder _emptyLeftHolder;
         private EmptySplitPlaceholder _emptyRightHolder;
         private Border _splitDivider;
+        private Border _splitDividerHairline;
+        private SplitSwapOverlayWindow _splitSwapOverlay;
         private bool _draggingSplitDivider;
         private Border _snapPreviewOverlay;
         private bool _dragIsSnapOut;
@@ -99,6 +101,7 @@ namespace WindowDockHub
 
         private Border _contentGround;
         private Canvas _webViewHostCanvas;
+        private StackPanel _vacantPanel;
         private TextBlock _vacantTitle;
         private TextBlock _vacantSub;
 
@@ -296,6 +299,8 @@ namespace WindowDockHub
             SourceInitialized += OnSourceInitialized;
             Loaded += OnLoaded;
             Closing += OnClosing;
+            StateChanged += delegate(object s, EventArgs e) { SyncSplitSwapOverlayVisibilityAndPos(); };
+            IsVisibleChanged += delegate(object s, DependencyPropertyChangedEventArgs e) { SyncSplitSwapOverlayVisibilityAndPos(); };
         }
 
         private void BuildUi()
@@ -470,24 +475,24 @@ namespace WindowDockHub
             _contentGround.BorderThickness = new Thickness(0);
             _contentGround.Margin = new Thickness(0);
             _contentGround.Background = _palette.IsDark ? UiPalette.Brush("#141518") : UiPalette.Brush("#F0F4FB");
-            StackPanel vacantSp = new StackPanel();
-            vacantSp.VerticalAlignment = VerticalAlignment.Center;
-            vacantSp.HorizontalAlignment = HorizontalAlignment.Center;
+            _vacantPanel = new StackPanel();
+            _vacantPanel.VerticalAlignment = VerticalAlignment.Center;
+            _vacantPanel.HorizontalAlignment = HorizontalAlignment.Center;
             _vacantTitle = new TextBlock();
             _vacantTitle.Text = "正在接入应用窗口…";
             _vacantTitle.FontSize = 20;
             _vacantTitle.FontWeight = FontWeights.Bold;
             _vacantTitle.Foreground = _palette.Ink;
             _vacantTitle.HorizontalAlignment = HorizontalAlignment.Center;
-            vacantSp.Children.Add(_vacantTitle);
+            _vacantPanel.Children.Add(_vacantTitle);
             _vacantSub = new TextBlock();
             _vacantSub.Text = "点击左侧应用图标即可无缝切换，或点「+」添加更多桌面软件。";
             _vacantSub.FontSize = 13;
             _vacantSub.Foreground = _palette.Minor;
             _vacantSub.Margin = new Thickness(0, 8, 0, 0);
             _vacantSub.HorizontalAlignment = HorizontalAlignment.Center;
-            vacantSp.Children.Add(_vacantSub);
-            _contentGround.Child = vacantSp;
+            _vacantPanel.Children.Add(_vacantSub);
+            _contentGround.Child = _vacantPanel;
             Grid.SetColumn(_contentGround, 1);
             _hostGrid.Children.Add(_contentGround);
 
@@ -524,10 +529,18 @@ namespace WindowDockHub
             _webViewHostCanvas.Children.Add(_emptyRightHolder);
 
             _splitDivider = new Border();
-            _splitDivider.Width = 6;
-            _splitDivider.Background = new SolidColorBrush(Color.FromArgb(60, 148, 163, 184));
+            _splitDivider.Width = 7;
+            _splitDivider.Background = _palette.IsDark ? UiPalette.Brush("#181A20") : UiPalette.Brush("#E2E8F0");
             _splitDivider.Cursor = Cursors.SizeWE;
+            _splitDivider.SnapsToDevicePixels = true;
+            _splitDivider.UseLayoutRounding = true;
             _splitDivider.Visibility = Visibility.Collapsed;
+            _splitDividerHairline = new Border();
+            _splitDividerHairline.Width = 1;
+            _splitDividerHairline.HorizontalAlignment = HorizontalAlignment.Center;
+            _splitDividerHairline.Background = _palette.IsDark ? UiPalette.Brush("#2A2F3D") : UiPalette.Brush("#CBD5E1");
+            _splitDividerHairline.IsHitTestVisible = false;
+            _splitDivider.Child = _splitDividerHairline;
             _splitDivider.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
             {
                 _draggingSplitDivider = true;
@@ -678,18 +691,30 @@ namespace WindowDockHub
             _vacantSub.Foreground = _palette.Minor;
             if (_emptyLeftHolder != null) _emptyLeftHolder.ApplyPaletteAndText(_palette);
             if (_emptyRightHolder != null) _emptyRightHolder.ApplyPaletteAndText(_palette);
-            SyncSplitChromeOverlays();
+            if (_splitDivider != null)
+                _splitDivider.Background = _palette.IsDark ? UiPalette.Brush("#181A20") : UiPalette.Brush("#E2E8F0");
+            if (_splitDividerHairline != null)
+                _splitDividerHairline.Background = _palette.IsDark ? UiPalette.Brush("#2A2F3D") : UiPalette.Brush("#CBD5E1");
+            if (_splitSwapOverlay != null)
+                _splitSwapOverlay.ApplyPaletteAndText(_palette);
 
             int embeddedCount = 0;
             for (int i = 0; i < _manager.Apps.Count; i++)
             {
                 if (_manager.Apps[i].IsEmbedded) embeddedCount++;
             }
+            if (_vacantPanel != null)
+            {
+                _vacantPanel.Visibility = (_manager.IsSplitScreen || embeddedCount > 0)
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            }
             if (embeddedCount == 0)
             {
                 _vacantTitle.Text = "暂无已接入窗口";
                 _vacantSub.Text = "点击左侧应用图标启动，或点「+」添加更多桌面软件。";
             }
+            SyncSplitChromeOverlays();
 
             ApplyGlassBackdropNow();
 
@@ -2124,12 +2149,13 @@ namespace WindowDockHub
             if (appCfg == null) return;
             _isAnyModalOpen = true;
             EmbeddedPane.ModalOpen = true;
+            SyncSplitSwapOverlayVisibilityAndPos();
             try
             {
                 ChatCollectorSettingsDialog dlg = new ChatCollectorSettingsDialog(_manager, appCfg);
                 dlg.ShowDialog();
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
         }
 
         private void EnsureCollectorEventsHooked()
@@ -2221,6 +2247,7 @@ namespace WindowDockHub
         {
             _isAnyModalOpen = true;
             EmbeddedPane.ModalOpen = true;
+            SyncSplitSwapOverlayVisibilityAndPos();
             try
             {
                 SettingsDialog dlg = new SettingsDialog(
@@ -2231,13 +2258,14 @@ namespace WindowDockHub
                     delegate() { OpenUpdateDialog(null); });
                 dlg.ShowDialog();
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
         }
 
         private void OpenUpdateDialog(UpdateCheckResult preloaded)
         {
             _isAnyModalOpen = true;
             EmbeddedPane.ModalOpen = true;
+            SyncSplitSwapOverlayVisibilityAndPos();
             try
             {
                 UpdateDialog dlg = new UpdateDialog(_manager, preloaded, delegate()
@@ -2248,25 +2276,27 @@ namespace WindowDockHub
                 });
                 dlg.ShowDialog();
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
         }
 
         private void OpenSplitPicker(bool assignLeft)
         {
             _isAnyModalOpen = true;
             EmbeddedPane.ModalOpen = true;
+            SyncSplitSwapOverlayVisibilityAndPos();
             try
             {
                 SplitPickerDialog dlg = new SplitPickerDialog(_manager, assignLeft);
                 dlg.ShowDialog();
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
         }
 
         private void OpenManageDialog()
         {
             _isAnyModalOpen = true;
             EmbeddedPane.ModalOpen = true;
+            SyncSplitSwapOverlayVisibilityAndPos();
             try
             {
                 WindowManageDialog dlg = new WindowManageDialog(
@@ -2275,25 +2305,27 @@ namespace WindowDockHub
                     delegate() { OpenAddDialog(); });
                 dlg.ShowDialog();
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
         }
 
         private void OpenAddDialog()
         {
             _isAnyModalOpen = true;
             EmbeddedPane.ModalOpen = true;
+            SyncSplitSwapOverlayVisibilityAndPos();
             try
             {
                 AddAppDialog dlg = new AddAppDialog(_manager);
                 dlg.ShowDialog();
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
         }
 
         private void OpenShortcutsDialog()
         {
             _isAnyModalOpen = true;
             EmbeddedPane.ModalOpen = true;
+            SyncSplitSwapOverlayVisibilityAndPos();
             try
             {
                 HotkeySettingsDialog dlg = new HotkeySettingsDialog(_manager, delegate()
@@ -2303,13 +2335,14 @@ namespace WindowDockHub
                 });
                 dlg.ShowDialog();
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
         }
 
         private void PromptExitDialog()
         {
             _isAnyModalOpen = true;
             EmbeddedPane.ModalOpen = true;
+            SyncSplitSwapOverlayVisibilityAndPos();
             try
             {
                 ConfirmExitDialog dlg = new ConfirmExitDialog(_manager.IsDarkTheme);
@@ -2321,7 +2354,7 @@ namespace WindowDockHub
                     Close();
                 }
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; }
+            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
         }
 
         private void UpdateWindowChromeBorder()
@@ -2813,23 +2846,37 @@ namespace WindowDockHub
                 _splitDivider.Visibility = Visibility.Collapsed;
                 _emptyLeftHolder.Visibility = Visibility.Collapsed;
                 _emptyRightHolder.Visibility = Visibility.Collapsed;
+                if (_splitSwapOverlay != null) _splitSwapOverlay.SetOverlayVisible(false);
                 return;
             }
+
+            if (_vacantPanel != null) _vacantPanel.Visibility = Visibility.Collapsed;
+
+            SplitLayoutPx splitPx;
+            if (!_manager.GetSplitLayoutClientPx(out splitPx))
+            {
+                _splitDivider.Visibility = Visibility.Collapsed;
+                _emptyLeftHolder.Visibility = Visibility.Collapsed;
+                _emptyRightHolder.Visibility = Visibility.Collapsed;
+                if (_splitSwapOverlay != null) _splitSwapOverlay.SetOverlayVisible(false);
+                return;
+            }
+
             double dpi = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
             if (dpi <= 0.01) dpi = 1.0;
-            RectPx cr = _manager.GetContentAreaClientRectPx();
-            double leftDip = cr.Left / dpi;
-            double hDip = Math.Max(20, cr.Height / dpi);
-            double availDip = Math.Max(20, cr.Width / dpi);
-            double divDip = 6.0;
-            double lw = Math.Max(40, (availDip - divDip) * _manager.SplitRatio);
-            double rx = leftDip + lw + divDip;
-            double rw = Math.Max(40, availDip - lw - divDip);
 
-            Canvas.SetLeft(_splitDivider, leftDip + lw);
-            Canvas.SetTop(_splitDivider, 0);
-            _splitDivider.Width = divDip;
-            _splitDivider.Height = hDip;
+            double divLeftDip = Math.Floor(splitPx.DividerRect.Left / dpi);
+            double divRightDip = Math.Ceiling(splitPx.DividerRect.Right / dpi);
+            double divTopDip = Math.Floor(splitPx.DividerRect.Top / dpi);
+            double divBottomDip = Math.Ceiling(splitPx.DividerRect.Bottom / dpi);
+
+            Canvas.SetLeft(_splitDivider, divLeftDip);
+            Canvas.SetTop(_splitDivider, divTopDip);
+            _splitDivider.Width = Math.Max(6.0, divRightDip - divLeftDip);
+            _splitDivider.Height = Math.Max(20.0, divBottomDip - divTopDip);
+            _splitDivider.Background = _palette.IsDark ? UiPalette.Brush("#181A20") : UiPalette.Brush("#E2E8F0");
+            if (_splitDividerHairline != null)
+                _splitDividerHairline.Background = _palette.IsDark ? UiPalette.Brush("#2A2F3D") : UiPalette.Brush("#CBD5E1");
             _splitDivider.Visibility = Visibility.Visible;
 
             bool leftEmpty = string.IsNullOrEmpty(_manager.SplitLeftAppId) || _manager.GetAppState(_manager.SplitLeftAppId) == null;
@@ -2837,23 +2884,116 @@ namespace WindowDockHub
 
             if (leftEmpty)
             {
-                Canvas.SetLeft(_emptyLeftHolder, leftDip);
-                Canvas.SetTop(_emptyLeftHolder, 0);
-                _emptyLeftHolder.Width = lw;
-                _emptyLeftHolder.Height = hDip;
+                double llDip = Math.Floor(splitPx.LeftRect.Left / dpi);
+                double lrDip = Math.Ceiling(splitPx.LeftRect.Right / dpi);
+                double ltDip = Math.Floor(splitPx.LeftRect.Top / dpi);
+                double lbDip = Math.Ceiling(splitPx.LeftRect.Bottom / dpi);
+                Canvas.SetLeft(_emptyLeftHolder, llDip);
+                Canvas.SetTop(_emptyLeftHolder, ltDip);
+                _emptyLeftHolder.Width = Math.Max(40.0, lrDip - llDip);
+                _emptyLeftHolder.Height = Math.Max(20.0, lbDip - ltDip);
                 _emptyLeftHolder.Visibility = Visibility.Visible;
             }
             else _emptyLeftHolder.Visibility = Visibility.Collapsed;
 
             if (rightEmpty)
             {
-                Canvas.SetLeft(_emptyRightHolder, rx);
-                Canvas.SetTop(_emptyRightHolder, 0);
-                _emptyRightHolder.Width = rw;
-                _emptyRightHolder.Height = hDip;
+                double rlDip = Math.Floor(splitPx.RightRect.Left / dpi);
+                double rrDip = Math.Ceiling(splitPx.RightRect.Right / dpi);
+                double rtDip = Math.Floor(splitPx.RightRect.Top / dpi);
+                double rbDip = Math.Ceiling(splitPx.RightRect.Bottom / dpi);
+                Canvas.SetLeft(_emptyRightHolder, rlDip);
+                Canvas.SetTop(_emptyRightHolder, rtDip);
+                _emptyRightHolder.Width = Math.Max(40.0, rrDip - rlDip);
+                _emptyRightHolder.Height = Math.Max(20.0, rbDip - rtDip);
                 _emptyRightHolder.Visibility = Visibility.Visible;
             }
             else _emptyRightHolder.Visibility = Visibility.Collapsed;
+
+            SyncSplitSwapOverlayVisibilityAndPos();
+        }
+
+        private void SyncSplitSwapOverlayVisibilityAndPos()
+        {
+            bool shouldShow = _manager.IsSplitScreen &&
+                              IsVisible &&
+                              WindowState != WindowState.Minimized &&
+                              !_isAnyModalOpen &&
+                              !_exiting;
+            if (!shouldShow)
+            {
+                if (_splitSwapOverlay != null) _splitSwapOverlay.SetOverlayVisible(false);
+                return;
+            }
+
+            SplitLayoutPx screenSplit;
+            if (!_manager.GetSplitLayoutScreenPx(out screenSplit))
+            {
+                if (_splitSwapOverlay != null) _splitSwapOverlay.SetOverlayVisible(false);
+                return;
+            }
+
+            double dpi = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
+            if (dpi <= 0.01) dpi = 1.0;
+
+            if (_splitSwapOverlay == null)
+            {
+                _splitSwapOverlay = new SplitSwapOverlayWindow(
+                    this,
+                    _palette,
+                    delegate()
+                    {
+                        _manager.SwapSplitPanes();
+                        SyncSplitChromeOverlays();
+                    },
+                    ShowSplitSwapContextMenu);
+            }
+
+            _splitSwapOverlay.UpdatePosition(screenSplit.DividerRect, dpi);
+            _splitSwapOverlay.SetOverlayVisible(true);
+        }
+
+        private void ShowSplitSwapContextMenu(NativeMethods.POINT screenPtPx)
+        {
+            List<ContextMenuEntry> items = new List<ContextMenuEntry>();
+            items.Add(ContextMenuEntry.Item(
+                L.T("split.replace_left"),
+                VectorIcons.SplitLeftIcon(_palette.RailIcon, 14),
+                false,
+                false,
+                delegate() { OpenSplitPicker(true); }));
+            items.Add(ContextMenuEntry.Item(
+                L.T("split.replace_right"),
+                VectorIcons.SplitRightIcon(_palette.RailIcon, 14),
+                false,
+                false,
+                delegate() { OpenSplitPicker(false); }));
+            items.Add(ContextMenuEntry.Divider());
+            items.Add(ContextMenuEntry.Item(
+                L.T("split.reset_ratio"),
+                VectorIcons.SwapHorizontalIcon(_palette.RailIcon, 14),
+                false,
+                false,
+                delegate()
+                {
+                    _manager.SetSplitRatio(0.5, true);
+                    SyncSplitChromeOverlays();
+                }));
+            items.Add(ContextMenuEntry.Item(
+                L.T("split.exit_split"),
+                VectorIcons.CloseIcon(_palette.Danger),
+                true,
+                false,
+                delegate() { _manager.ExitSplitScreenPublic(); }));
+
+            FloatingContextMenu menu = new FloatingContextMenu(items, _palette, new Point(screenPtPx.X, screenPtPx.Y));
+            _isContextMenuOpen = true;
+            menu.Closed += delegate(object s, EventArgs e)
+            {
+                _isContextMenuOpen = false;
+                if (_manager.IsImmersiveFullscreen) { _hoverRailHideTimer.Stop(); _hoverRailHideTimer.Start(); }
+            };
+            menu.Show();
         }
 
         private void OnBrowserNotification(BrowserNotificationInfo info)
@@ -3080,6 +3220,7 @@ namespace WindowDockHub
             else if (umsg == NativeMethods.WM_MOVE)
             {
                 _manager.HandleHostMoved();
+                SyncSplitSwapOverlayVisibilityAndPos();
             }
             else if (umsg == NativeMethods.WM_ACTIVATE)
             {
@@ -3381,6 +3522,7 @@ namespace WindowDockHub
                 // Item 11: Clicking X minimizes to system tray instead of exiting process
                 e.Cancel = true;
                 SaveHostBounds();
+                if (_splitSwapOverlay != null) _splitSwapOverlay.SetOverlayVisible(false);
                 Hide();
                 ShowInTaskbar = false;
                 return;
@@ -3398,6 +3540,7 @@ namespace WindowDockHub
             HideHoverRail();
             HideEdgeTrigger();
             if (_radialMenu != null) { try { _radialMenu.SafeClose(); } catch { } }
+            if (_splitSwapOverlay != null) { try { _splitSwapOverlay.SafeClose(); } catch { } }
             if (_slideOverlay != null) { try { _slideOverlay.SafeClose(); } catch { } }
             if (_activeSingleOverlay != null) { try { _activeSingleOverlay.SafeClose(); } catch { } }
             L.LanguageChanged -= OnLanguageChanged;

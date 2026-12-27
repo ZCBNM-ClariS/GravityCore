@@ -16,6 +16,13 @@ namespace WindowDockHub
         Vertical
     }
 
+    public struct SplitLayoutPx
+    {
+        public RectPx LeftRect;
+        public RectPx DividerRect;
+        public RectPx RightRect;
+    }
+
     public class ManagedAppState
     {
         public AppItemConfig Config { get; set; }
@@ -1086,6 +1093,41 @@ namespace WindowDockHub
             return new RectPx(pt.X, pt.Y, pt.X + local.Width, pt.Y + local.Height);
         }
 
+        public bool GetSplitLayoutClientPx(out SplitLayoutPx layout)
+        {
+            layout = new SplitLayoutPx();
+            if (_hostHwnd == IntPtr.Zero) return false;
+            RectPx content = GetContentAreaClientRectPx();
+            if (content.Width <= 20 || content.Height <= 20) return false;
+
+            double dpiScale = GetDpiScaleSafe();
+            int dividerPx = Math.Max(6, (int)Math.Round(7.0 * dpiScale));
+            int availW = Math.Max(20, content.Width);
+            double ratio = SplitRatio;
+            int leftW = Math.Max(40, (int)Math.Round((availW - dividerPx) * ratio));
+            if (availW - dividerPx - leftW < 40)
+                leftW = Math.Max(40, availW - dividerPx - 40);
+
+            int divLeft = content.Left + leftW;
+            int divRight = Math.Min(content.Right, divLeft + dividerPx);
+
+            layout.LeftRect = new RectPx(content.Left, content.Top, divLeft, content.Bottom);
+            layout.DividerRect = new RectPx(divLeft, content.Top, divRight, content.Bottom);
+            layout.RightRect = new RectPx(divRight, content.Top, content.Right, content.Bottom);
+            return true;
+        }
+
+        public bool GetSplitLayoutScreenPx(out SplitLayoutPx layout)
+        {
+            if (!GetSplitLayoutClientPx(out layout)) return false;
+            NativeMethods.POINT pt = new NativeMethods.POINT { X = 0, Y = 0 };
+            NativeMethods.ClientToScreen(_hostHwnd, ref pt);
+            layout.LeftRect = new RectPx(layout.LeftRect.Left + pt.X, layout.LeftRect.Top + pt.Y, layout.LeftRect.Right + pt.X, layout.LeftRect.Bottom + pt.Y);
+            layout.DividerRect = new RectPx(layout.DividerRect.Left + pt.X, layout.DividerRect.Top + pt.Y, layout.DividerRect.Right + pt.X, layout.DividerRect.Bottom + pt.Y);
+            layout.RightRect = new RectPx(layout.RightRect.Left + pt.X, layout.RightRect.Top + pt.Y, layout.RightRect.Right + pt.X, layout.RightRect.Bottom + pt.Y);
+            return true;
+        }
+
         public void LayoutEmbeddedPanes(bool resizing)
         {
             if (_hostHwnd == IntPtr.Zero || NativeMethods.IsIconic(_hostHwnd)) return;
@@ -1097,9 +1139,7 @@ namespace WindowDockHub
             if (cw <= 20 || ch <= 20) return;
 
             RectPx content = GetContentAreaClientRectPx();
-            int availW = Math.Max(10, content.Width);
             double dpiScale = GetDpiScaleSafe();
-            int dividerPx = Math.Max(4, (int)Math.Round(6 * dpiScale));
 
             ManagedAppState active = GetActiveState();
             ManagedAppState leftSt = _isSplitScreen ? GetState(_splitLeftAppId) : null;
@@ -1110,10 +1150,8 @@ namespace WindowDockHub
                 _splitLeftAppId = active != null ? active.Config.Id : null;
             }
 
-            double ratio = SplitRatio;
-            int leftW = Math.Max(40, (int)Math.Round((availW - dividerPx) * ratio));
-            int rightX = content.Left + leftW + dividerPx;
-            int rightW = Math.Max(40, content.Right - rightX);
+            SplitLayoutPx splitPx = new SplitLayoutPx();
+            bool hasSplitPx = _isSplitScreen && GetSplitLayoutClientPx(out splitPx);
 
             bool needFitRetry = false;
 
@@ -1126,19 +1164,19 @@ namespace WindowDockHub
                 bool visible = false;
                 bool isActivePane = false;
 
-                if (_isSplitScreen)
+                if (_isSplitScreen && hasSplitPx)
                 {
                     if (leftSt != null && st.Config.Id == leftSt.Config.Id)
                     {
                         visible = true;
                         isActivePane = true;
-                        targetRect = new RectPx(content.Left, 0, content.Left + leftW, ch);
+                        targetRect = splitPx.LeftRect;
                     }
                     else if (rightSt != null && st.Config.Id == rightSt.Config.Id)
                     {
                         visible = true;
                         isActivePane = true;
-                        targetRect = new RectPx(rightX, 0, rightX + rightW, ch);
+                        targetRect = splitPx.RightRect;
                     }
                 }
                 else
@@ -1341,6 +1379,31 @@ namespace WindowDockHub
                 LayoutEmbeddedPanes(false);
                 ConfigStore.Save(_config);
             }
+        }
+
+        public void SwapSplitPanes()
+        {
+            if (!_isSplitScreen) return;
+            if (string.IsNullOrEmpty(_splitLeftAppId) && string.IsNullOrEmpty(_splitSecondaryAppId)) return;
+
+            string tmp = _splitLeftAppId;
+            _splitLeftAppId = _splitSecondaryAppId;
+            _splitSecondaryAppId = tmp;
+
+            if (string.IsNullOrEmpty(_activeAppId) ||
+                (!string.Equals(_activeAppId, _splitLeftAppId, StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(_activeAppId, _splitSecondaryAppId, StringComparison.OrdinalIgnoreCase)))
+            {
+                _activeAppId = !string.IsNullOrEmpty(_splitLeftAppId) ? _splitLeftAppId : _splitSecondaryAppId;
+                _config.LastActiveAppId = _activeAppId;
+            }
+
+            SaveSplitMemory();
+            LayoutEmbeddedPanes(false);
+            SyncVisibleScreenPositions(true);
+            FocusActiveChild();
+            SchedulePostFocusVerify(_activeAppId);
+            NotifyStateChanged();
         }
 
         public void AssignToSplitSide(string appId, bool isLeft)

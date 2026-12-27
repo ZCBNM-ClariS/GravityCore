@@ -1,4 +1,4 @@
-// GravityCore v1.2.1 Browser Bridge Extension - Copyright (c) 2026 ClariS
+// GravityCore v1.2.2 Browser Bridge Extension - Copyright (c) 2026 ClariS
 'use strict';
 
 const BRIDGE_URL = 'http://127.0.0.1:47892/state';

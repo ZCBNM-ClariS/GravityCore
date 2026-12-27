@@ -6,7 +6,7 @@
 
 [简体中文](README.md) | English
 
-[![Version](https://img.shields.io/badge/version-v1.2.1-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
+[![Version](https://img.shields.io/badge/version-v1.2.2-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6.svg)](#system-requirements)
 [![Framework](https://img.shields.io/badge/.NET-Framework%204.x%20(C%23%205.0)-512BD4.svg)](#build-from-source)
 [![License](https://img.shields.io/badge/license-MIT-22C55E.svg)](LICENSE)
@@ -116,7 +116,7 @@ App avatars are implemented as a decoupled WPF control (`AppAvatarBadge`) with c
 
 ### Option 1: Install from Releases (Recommended)
 
-1. Download **`GravityCore_Setup_v1.2.1.exe`** from [GitHub Releases](https://github.com/ZCBNM-ClariS/GravityCore/releases).
+1. Download **`GravityCore_Setup_v1.2.2.exe`** from [GitHub Releases](https://github.com/ZCBNM-ClariS/GravityCore/releases).
 2. Double-click to run:
    - Fresh install: click **Install Now** (supports any writable directory).
    - Upgrade: existing installations are detected automatically and show **Upgrade Now**, closing the old instance gracefully while keeping all apps, presets, and config intact.
@@ -138,7 +138,7 @@ cd GravityCore
 # 2. Build the main executable (auto-fetches official Microsoft.Web.WebView2 packages on first run)
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# 3. Package the single-file installer (outputs dist\GravityCore_Setup_v1.2.1.exe)
+# 3. Package the single-file installer (outputs dist\GravityCore_Setup_v1.2.2.exe)
 powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 ```
 
@@ -169,7 +169,7 @@ GravityCore/
 ├── LICENSE                          # MIT License
 ├── README.md                        # Chinese documentation
 ├── README_EN.md                     # English documentation (this file)
-└── RELEASE_NOTES_v*.md              # Release notes (including v1.2.1)
+└── RELEASE_NOTES_v*.md              # Release notes (including v1.2.2)
 ```
 
 ---
