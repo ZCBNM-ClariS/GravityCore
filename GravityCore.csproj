@@ -76,6 +76,7 @@
     <Compile Include="src\TrayToastWindow.cs" />
     <Compile Include="src\ChatImageDecoder.cs" />
     <Compile Include="src\ChatTextCollector.cs" />
+    <Compile Include="src\WeChatAutoBinder.cs" />
     <Compile Include="src\ChatFileWatcher.cs" />
     <Compile Include="src\ChatImagePreloader.cs" />
     <Compile Include="src\GroupMailSender.cs" />

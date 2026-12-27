@@ -2202,6 +2202,19 @@ namespace WindowDockHub
                     catch { }
                 }));
             };
+            _manager.ChatCollector.WeChatAutoBound += delegate(WeChatAutoBindCompletedEventArgs args)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    if (args == null) return;
+                    try
+                    {
+                        ChatMessageToastWindow toast = new ChatMessageToastWindow(args);
+                        toast.Show();
+                    }
+                    catch { }
+                }));
+            };
         }
 
         private void OpenSettingsDialog()

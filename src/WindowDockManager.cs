@@ -555,7 +555,9 @@ namespace WindowDockHub
                     delegate() { return _activeAppId; },
                     IsAppBeingViewed,
                     delegate(string id, bool fromRouter) { SwitchToApp(id, fromRouter); },
-                    delegate() { LayoutEmbeddedPanes(false); });
+                    delegate() { LayoutEmbeddedPanes(false); },
+                    ResolveEffectiveRole,
+                    SaveConfigChanges);
                 _chatCollector.Start();
             }
         }

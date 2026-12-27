@@ -1,4 +1,4 @@
-// GravityCore v1.1.7 - Copyright (c) 2026 ClariS
+// GravityCore v1.2.1 - Copyright (c) 2026 ClariS
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
@@ -50,6 +50,7 @@ namespace WindowDockHub
 
         private readonly ChatTextCollector _textCollector;
         private readonly ChatFileWatcher _fileWatcher;
+        private readonly WeChatAutoBinder _weChatAutoBinder;
         private readonly ChatImagePreloader _preloader;
         private readonly SchedulePackager _packager;
 
@@ -65,6 +66,7 @@ namespace WindowDockHub
         public event Action<ChatMessageToastEventArgs> ChatMessageToastRequested;
         public event Action<SchedulePromptEventArgs> SchedulePromptRequested;
         public event Action<MailToastEventArgs> MailResultToastRequested;
+        public event Action<WeChatAutoBindCompletedEventArgs> WeChatAutoBound;
         public event Action UnreadStateChanged;
 
         public ChatWindowCollector(
@@ -74,7 +76,9 @@ namespace WindowDockHub
             Func<string> getActiveAppId,
             Func<string, bool> isAppBeingViewed,
             Action<string, bool> switchToApp,
-            Action layoutPanes)
+            Action layoutPanes,
+            Func<AppItemConfig, WindowRole> resolveWindowRole,
+            Action saveAndSyncConfig)
         {
             _dispatcher = dispatcher;
             _getConfig = getConfig;
@@ -87,7 +91,17 @@ namespace WindowDockHub
             _textCollector = new ChatTextCollector(GetHwndForApp, GetWindowNameForApp);
             _textCollector.NewMessagesDetected += OnUiaNewMessages;
 
-            _fileWatcher = new ChatFileWatcher();
+            _fileWatcher = new ChatFileWatcher(_textCollector.HasMatchingFileAnchor, _textCollector.ScanWindowNow);
+            _weChatAutoBinder = new WeChatAutoBinder(dispatcher, getConfig, resolveWindowRole, _textCollector, saveAndSyncConfig);
+            _weChatAutoBinder.BindingCompleted += delegate(WeChatAutoBindCompletedEventArgs args)
+            {
+                if (args != null && !string.IsNullOrEmpty(args.TriggerFilePath))
+                {
+                    _fileWatcher.EnqueueExternalPath(args.AppId, args.TriggerFilePath);
+                }
+                Action<WeChatAutoBindCompletedEventArgs> h = WeChatAutoBound;
+                if (h != null) h(args);
+            };
             _preloader = new ChatImagePreloader(dispatcher, getState, getActiveAppId, switchToApp, layoutPanes);
             _packager = new SchedulePackager(getConfig, getState, _textCollector, _preloader);
 
@@ -139,6 +153,7 @@ namespace WindowDockHub
 
             _textCollector.SyncEnabledApps(collectorEnabledIds);
             _fileWatcher.SyncApps(apps);
+            _weChatAutoBinder.SyncApps(apps);
             _packager.SyncTimer(anySchedules);
 
             lock (_lock)
@@ -154,6 +169,11 @@ namespace WindowDockHub
                     _titleTracks.Clear();
                 }
             }
+        }
+
+        public WeChatAutoBindStatus GetWeChatAutoBindStatus(AppItemConfig app, bool effectiveEnabled, List<string> watchDirs)
+        {
+            return _weChatAutoBinder.GetStatusForApp(app, effectiveEnabled, watchDirs);
         }
 
         public int GetUnreadCount(string appId)
@@ -318,6 +338,7 @@ namespace WindowDockHub
                     {
                         string prev = tt.LastTitle;
                         tt.LastTitle = curTitle;
+                        _textCollector.NotifyExternalWindowActivity(app.Id);
                         bool viewed = _isAppBeingViewed != null && _isAppBeingViewed(app.Id);
                         if (!viewed && (UnreadRegex.IsMatch(curTitle) || (app.IsHiddenFromSidebar && !string.IsNullOrEmpty(curTitle) && curTitle != prev)))
                         {
@@ -442,6 +463,7 @@ namespace WindowDockHub
                 }
             }
             _packager.Dispose();
+            _weChatAutoBinder.Dispose();
             _fileWatcher.Dispose();
             _textCollector.Dispose();
         }

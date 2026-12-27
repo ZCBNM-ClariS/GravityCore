@@ -391,6 +391,10 @@ namespace WindowDockHub
             Add("collector.add_dir", "+ 添加目录", "+ Add Folder");
             Add("collector.remove_dir", "移除", "Remove");
             Add("collector.no_dirs", "暂未添加监听目录（仍可单独收集文字）", "No folders added (text collection still works)");
+            Add("collector.autobind_waiting", "等待群内出现新照片以自动锁定微信图片目录…", "Waiting for a new photo in chat to auto-lock WeChat image folder…");
+            Add("collector.autobind_bound", "已自动绑定：{0}", "Auto-bound: {0}");
+            Add("collector.autobind_no_root", "未探测到微信图片缓存根目录，请先登录微信或手动添加目录", "WeChat cache root not detected. Sign in to WeChat or add a folder manually.");
+            Add("collector.autobind_pending_enable", "开启「启用资料收集」并保存后，群内出现新照片将自动锁定目录", "Enable data collection and save to auto-lock folder when a new photo arrives.");
             Add("collector.schedules", "打包时间段（按系统本地时间，初始为空）", "Schedule Slots (local time, empty by default)");
             Add("collector.add_slot", "+ 添加时段", "+ Add Slot");
             Add("collector.edit_slot", "保存修改", "Update");
@@ -427,6 +431,9 @@ namespace WindowDockHub
             Add("toast.archive_saved_no_mail", "「{0}」已归档至本地（未配置发件/收件邮箱）", "\"{0}\" archived locally (email not configured)");
             Add("toast.collector_enabled_tag", "收集中", "Collecting");
             Add("toast.collector_paused_tag", "已隐藏", "Hidden");
+            Add("toast.wechat_autobind_title", "微信图片目录已自动绑定", "WeChat Image Folder Bound");
+            Add("toast.wechat_autobind_ok", "已自动识别并绑定「{0}」的图片缓存目录", "Auto-detected and bound image cache folder for \"{0}\"");
+            Add("toast.wechat_autobind_ok_with_file", "已自动绑定「{0}」的图片缓存与同账号文件目录", "Auto-bound image cache & account file folder for \"{0}\"");
         }
 
         private static void InitEn()

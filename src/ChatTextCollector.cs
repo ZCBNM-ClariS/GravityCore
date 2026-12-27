@@ -1,9 +1,11 @@
-// GravityCore v1.1.7 - Copyright (c) 2026 ClariS
+// GravityCore v1.2.1 - Copyright (c) 2026 ClariS
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Automation;
 
@@ -23,6 +25,49 @@ namespace WindowDockHub
         private const int MaxNodes = 600;
         private const int MaxScanMs = 1500;
         private const int MaxFingerprintsPerApp = 4000;
+        private const int AnchorRetentionHours = 24;
+
+        private static readonly HashSet<string> SupportedAnchorExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+            ".txt", ".csv", ".rtf", ".md", ".wps", ".et", ".dps",
+            ".zip", ".rar", ".7z", ".tar", ".gz",
+            ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".amr",
+            ".mp4", ".mov", ".mkv", ".avi", ".webm",
+            ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"
+        };
+
+        private static readonly Regex FileAnchorRegex = new Regex(
+            @"(?:^|[\s\[\]\(\)（）【】""'<>《》:：,，;；/\\|])(?<fname>[^\\/:*?""<>|\r\n]{1,180}\.(?:docx?|xlsx?|pptx?|pdf|txt|csv|rtf|md|wps|et|dps|zip|rar|7z|tar|gz|mp3|wav|m4a|aac|ogg|flac|amr|mp4|mov|mkv|avi|webm|jpe?g|png|webp|gif|bmp))(?=$|[\s\[\]\(\)（）【】""'<>《》,，;；|·]|\d+(?:\.\d+)?\s*(?:[KMGT]?B|字节)|已接收|已下载|已发送|已保存|已打开|未下载|下载中|发送中|Received|Downloaded|Sent|Saved)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex UrlLikeRegex = new Regex(
+            @"https?://\S+",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex LeadingNoiseRegex = new Regex(
+            @"^(?:\s*(?:昨天|今天|前天|Yesterday|Today)?\s*\d{1,2}:\d{2}(?::\d{2})?\s*|\s*(?:\[文件\]|\[File\]|【文件】|\[文档\]|\[图片\]|\[Image\])\s*|\s*(?:文件|File)\s*[:：]\s*|\s*(?:发送了文件|收到文件|已接收|已下载|已发送|已保存|Received|Downloaded|Sent|Saved)\s*[:：]?\s*|\s*[""'《【\[]+\s*)+",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex LeadingTagNoiseRegex = new Regex(
+            @"^.*?(?:\[文件\]|\[File\]|【文件】|\[文档\]|(?:文件|File)\s*[:：]|已接收|已下载|已发送|已保存|Received|Downloaded|Sent|Saved|发送了文件|收到文件)\s*",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex LeadingTimePrefixRegex = new Regex(
+            @"^(?:(?:昨天|今天|前天|Yesterday|Today)\s+)?\d{1,2}:\d{2}(?::\d{2})?\s*",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex LeadingSpeakerNoiseRegex = new Regex(
+            @"^.{1,28}?(?:\s+(?:发送了|发来|上传了|分享了)\s*(?:文件)?|\s*[:：])\s*",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex TrailingDupSuffixRegex = new Regex(
+            @"(?:\s*-\s*(?:副本|Copy)(?:\s*[\(（]\d+[\)）])?|\s*[\(（]\d+[\)）]|_\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex ImageBubbleRegex = new Regex(
+            @"(\[图片\]|\[Image\]|\[Photo\]|^图片$|^Image$|^Photo$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private class WindowTrackState
         {
@@ -32,6 +77,8 @@ namespace WindowDockHub
             public bool BaselineSeeded;
             public bool UnsupportedLogged;
             public bool Scanning;
+            public string LastVisibleSignature = string.Empty;
+            public int LastVisibleCount;
             public HashSet<string> SeenHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public Queue<string> HashOrder = new Queue<string>();
             public readonly object FileLock = new object();
@@ -40,6 +87,12 @@ namespace WindowDockHub
         private readonly Func<string, IntPtr> _getHwnd;
         private readonly Func<string, string> _getWindowName;
         private readonly Dictionary<string, WindowTrackState> _tracks = new Dictionary<string, WindowTrackState>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, DateTime>> _fileAnchorsByApp =
+            new ConcurrentDictionary<string, ConcurrentDictionary<string, DateTime>>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, DateTime> _lastVisualActivityUtc =
+            new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, DateTime> _lastImageSignalUtc =
+            new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private readonly object _tracksLock = new object();
         private Timer _timer;
         private bool _disposed;
@@ -73,7 +126,13 @@ namespace WindowDockHub
                 }
                 for (int i = 0; i < toRemove.Count; i++)
                 {
-                    _tracks.Remove(toRemove[i]);
+                    string rmId = toRemove[i];
+                    _tracks.Remove(rmId);
+                    ConcurrentDictionary<string, DateTime> unusedAnchors;
+                    _fileAnchorsByApp.TryRemove(rmId, out unusedAnchors);
+                    DateTime unusedDt;
+                    _lastVisualActivityUtc.TryRemove(rmId, out unusedDt);
+                    _lastImageSignalUtc.TryRemove(rmId, out unusedDt);
                 }
 
                 foreach (string id in desired)
@@ -112,6 +171,354 @@ namespace WindowDockHub
             {
                 ScanSingleTrack(st);
             }
+        }
+
+        public void NotifyExternalWindowActivity(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return;
+            _lastVisualActivityUtc[appId] = DateTime.UtcNow;
+        }
+
+        public DateTime GetLastVisualActivityUtc(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return DateTime.MinValue;
+            DateTime dt;
+            return _lastVisualActivityUtc.TryGetValue(appId, out dt) ? dt : DateTime.MinValue;
+        }
+
+        public DateTime GetLastImageSignalUtc(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return DateTime.MinValue;
+            DateTime dt;
+            return _lastImageSignalUtc.TryGetValue(appId, out dt) ? dt : DateTime.MinValue;
+        }
+
+        public void RecordFileAnchors(string appId, IList<string> lines)
+        {
+            if (string.IsNullOrEmpty(appId) || lines == null || lines.Count == 0) return;
+            ConcurrentDictionary<string, DateTime> map = _fileAnchorsByApp.GetOrAdd(
+                appId,
+                delegate(string k) { return new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase); });
+
+            DateTime nowUtc = DateTime.UtcNow;
+            PruneExpiredAnchors(map, nowUtc);
+
+            for (int i = 0; i < lines.Count; i++)
+            {
+                List<string> extracted = ExtractFileNamesFromText(lines[i]);
+                for (int j = 0; j < extracted.Count; j++)
+                {
+                    map[extracted[j]] = nowUtc;
+                }
+            }
+        }
+
+        public bool HasMatchingFileAnchor(string appId, string diskFileName)
+        {
+            if (string.IsNullOrEmpty(appId) || string.IsNullOrEmpty(diskFileName)) return false;
+            ConcurrentDictionary<string, DateTime> map;
+            if (!_fileAnchorsByApp.TryGetValue(appId, out map)) return false;
+
+            DateTime nowUtc = DateTime.UtcNow;
+            PruneExpiredAnchors(map, nowUtc);
+
+            foreach (KeyValuePair<string, DateTime> kv in map)
+            {
+                if (IsFileNameAnchorMatch(kv.Key, diskFileName))
+                    return true;
+            }
+            return false;
+        }
+
+        public static List<string> ExtractFileNamesFromText(string text)
+        {
+            List<string> results = new List<string>();
+            if (string.IsNullOrEmpty(text)) return results;
+
+            HashSet<string> dedup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string normalized = NormalizeLine(text);
+            if (string.IsNullOrEmpty(normalized)) return results;
+
+            // Strip URLs before scanning so links like https://example.com/test.pdf are not treated as file anchors
+            normalized = UrlLikeRegex.Replace(normalized, " ").Trim();
+            if (string.IsNullOrEmpty(normalized)) return results;
+
+            // Prefer splitting on known bracket/status markers first so leading sender/time noise is stripped cleanly
+            string strippedByTag = LeadingTagNoiseRegex.Replace(normalized, string.Empty).Trim();
+            if (!string.IsNullOrEmpty(strippedByTag) && strippedByTag != normalized)
+            {
+                MatchCollection tagMatches = FileAnchorRegex.Matches(strippedByTag);
+                for (int i = 0; i < tagMatches.Count; i++)
+                {
+                    string cleaned = CleanCandidateFileName(tagMatches[i].Groups["fname"].Value);
+                    if (!string.IsNullOrEmpty(cleaned) && dedup.Add(cleaned))
+                        results.Add(cleaned);
+                }
+                if (results.Count > 0) return results;
+            }
+
+            MatchCollection matches = FileAnchorRegex.Matches(normalized);
+            for (int i = 0; i < matches.Count; i++)
+            {
+                string raw = matches[i].Groups["fname"].Value;
+                string cleaned = CleanCandidateFileName(raw);
+                if (!string.IsNullOrEmpty(cleaned) && dedup.Add(cleaned))
+                {
+                    results.Add(cleaned);
+                }
+            }
+
+            // Secondary fallback: whole line may look like a filename followed by size/status noise
+            if (results.Count == 0)
+            {
+                string fallback = CleanWholeLineForFileName(normalized);
+                if (!string.IsNullOrEmpty(fallback) && dedup.Add(fallback))
+                {
+                    results.Add(fallback);
+                }
+            }
+
+            return results;
+        }
+
+        private static string CleanCandidateFileName(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            string s = raw.Trim();
+            s = LeadingNoiseRegex.Replace(s, string.Empty).Trim();
+            s = LeadingTimePrefixRegex.Replace(s, string.Empty).Trim();
+
+            string byTag = LeadingTagNoiseRegex.Replace(s, string.Empty).Trim();
+            if (!string.IsNullOrEmpty(byTag) && HasSupportedExtension(byTag))
+                s = byTag;
+
+            // Strip leftover leading "22 " from timestamps like "14:22 文件名.pptx" when regex split at ':'
+            if (Regex.IsMatch(s, @"^\d{1,2}\s+"))
+            {
+                string withoutNum = Regex.Replace(s, @"^\d{1,2}\s+", string.Empty).Trim();
+                if (!string.IsNullOrEmpty(withoutNum) && HasSupportedExtension(withoutNum))
+                    s = withoutNum;
+            }
+
+            // Strip speaker/prefix noise if it clearly precedes a filename phrase
+            if (s.IndexOf(' ') >= 0 || s.IndexOf(':') >= 0 || s.IndexOf('：') >= 0)
+            {
+                string stripped = LeadingSpeakerNoiseRegex.Replace(s, string.Empty).Trim();
+                if (!string.IsNullOrEmpty(stripped) && HasSupportedExtension(stripped))
+                {
+                    s = stripped;
+                }
+            }
+
+            s = LeadingNoiseRegex.Replace(s, string.Empty).Trim();
+            s = TrimWrappingPunctuation(s);
+            if (s.Length < 4 || s.Length > 200) return string.Empty;
+
+            // Reject URLs/domains accidentally ending with a known ext
+            if (s.IndexOf("://", StringComparison.OrdinalIgnoreCase) >= 0) return string.Empty;
+            if (!HasSupportedExtension(s)) return string.Empty;
+
+            int dotIdx = s.LastIndexOf('.');
+            if (dotIdx <= 0) return string.Empty;
+            string stem = s.Substring(0, dotIdx).Trim();
+            if (string.IsNullOrEmpty(stem)) return string.Empty;
+
+            char[] invalid = Path.GetInvalidFileNameChars();
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                for (int j = 0; j < invalid.Length; j++)
+                {
+                    if (c == invalid[j]) return string.Empty;
+                }
+            }
+
+            return s;
+        }
+
+        private static string CleanWholeLineForFileName(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return string.Empty;
+            string s = line.Trim();
+            s = LeadingNoiseRegex.Replace(s, string.Empty).Trim();
+            s = Regex.Replace(s, @"\s+(?:\d+(?:\.\d+)?\s*(?:[KMGT]?B|字节)|已接收|已下载|已发送|已保存|已打开|未下载|下载中|发送中|Received|Downloaded|Sent|Saved).*$", string.Empty, RegexOptions.IgnoreCase).Trim();
+            return CleanCandidateFileName(s);
+        }
+
+        private static string TrimWrappingPunctuation(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            char[] trimChars = new char[] { ' ', '\t', '"', '\'', '“', '”', '‘', '’', '《', '》', '【', '】', '[', ']', '(', ')', '（', '）', '<', '>', ',', '，', ';', '；', '|', '·', ':' , '：' };
+            string res = s.Trim();
+            // Do not strip closing ')' when it belongs to duplicate suffix like "报价单(1).pdf" (extension is at end anyway)
+            int start = 0;
+            while (start < res.Length && Array.IndexOf(trimChars, res[start]) >= 0) start++;
+            int end = res.Length - 1;
+            while (end >= start && Array.IndexOf(trimChars, res[end]) >= 0) end--;
+            if (start > end) return string.Empty;
+            return res.Substring(start, end - start + 1).Trim();
+        }
+
+        private static bool HasSupportedExtension(string fileName)
+        {
+            try
+            {
+                string ext = Path.GetExtension(fileName);
+                return !string.IsNullOrEmpty(ext) && SupportedAnchorExtensions.Contains(ext);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string NormalizeExtensionForCompare(string ext)
+        {
+            if (string.IsNullOrEmpty(ext)) return string.Empty;
+            string e = ext.ToLowerInvariant();
+            if (e == ".jpeg") return ".jpg";
+            return e;
+        }
+
+        public static bool IsFileNameAnchorMatch(string anchorFileName, string diskFileName)
+        {
+            if (string.IsNullOrEmpty(anchorFileName) || string.IsNullOrEmpty(diskFileName)) return false;
+
+            string anchorClean = anchorFileName.Trim();
+            string diskClean = Path.GetFileName(diskFileName).Trim();
+            if (string.IsNullOrEmpty(anchorClean) || string.IsNullOrEmpty(diskClean)) return false;
+
+            string anchorExt;
+            string diskExt;
+            string anchorStem;
+            string diskStem;
+            try
+            {
+                anchorExt = NormalizeExtensionForCompare(Path.GetExtension(anchorClean));
+                diskExt = NormalizeExtensionForCompare(Path.GetExtension(diskClean));
+                anchorStem = Path.GetFileNameWithoutExtension(anchorClean).Trim();
+                diskStem = Path.GetFileNameWithoutExtension(diskClean).Trim();
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(anchorExt) || !string.Equals(anchorExt, diskExt, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            // 1. Exact match (case-insensitive)
+            if (string.Equals(anchorStem, diskStem, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // 2. Normalized duplicate suffix match: e.g. 报价单.pdf <-> 报价单(1).pdf / 报价单 (2).pdf / 报价单_1.pdf / 报价单 - 副本.pdf
+            string normAnchor = NormalizeDuplicateStem(anchorStem);
+            string normDisk = NormalizeDuplicateStem(diskStem);
+            if (!string.IsNullOrEmpty(normAnchor) && string.Equals(normAnchor, normDisk, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // 3. Ellipsis truncation match: e.g. 项目报价...最终版.pdf <-> 项目报价详细清单最终版.pdf
+            if (MatchesEllipsisPattern(normAnchor, normDisk) || MatchesEllipsisPattern(anchorStem, diskStem))
+                return true;
+
+            // 4. Fallback for UIA list items that include leading sender name before filename
+            if (normDisk.Length >= 4 &&
+                (normAnchor.EndsWith(" " + normDisk, StringComparison.OrdinalIgnoreCase) ||
+                 normAnchor.EndsWith(":" + normDisk, StringComparison.OrdinalIgnoreCase) ||
+                 normAnchor.EndsWith("：" + normDisk, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static string NormalizeDuplicateStem(string stem)
+        {
+            if (string.IsNullOrEmpty(stem)) return string.Empty;
+            string s = stem.Trim();
+            for (int i = 0; i < 3; i++)
+            {
+                string next = TrailingDupSuffixRegex.Replace(s, string.Empty).Trim();
+                if (next == s || string.IsNullOrEmpty(next)) break;
+                s = next;
+            }
+            return s;
+        }
+
+        private static bool MatchesEllipsisPattern(string anchorStem, string diskStem)
+        {
+            if (string.IsNullOrEmpty(anchorStem) || string.IsNullOrEmpty(diskStem)) return false;
+            string token = null;
+            int idx = anchorStem.IndexOf("...", StringComparison.Ordinal);
+            if (idx >= 0) token = "...";
+            else
+            {
+                idx = anchorStem.IndexOf("…", StringComparison.Ordinal);
+                if (idx >= 0) token = "…";
+                else
+                {
+                    idx = anchorStem.IndexOf("..", StringComparison.Ordinal);
+                    if (idx >= 0) token = "..";
+                }
+            }
+            if (token == null) return false;
+
+            string prefix = anchorStem.Substring(0, idx).Trim();
+            string suffix = anchorStem.Substring(idx + token.Length).Trim();
+            if (prefix.Length + suffix.Length < 4) return false;
+            if (diskStem.Length < prefix.Length + suffix.Length) return false;
+
+            bool okPrefix = string.IsNullOrEmpty(prefix) || diskStem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+            bool okSuffix = string.IsNullOrEmpty(suffix) || diskStem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase);
+            return okPrefix && okSuffix;
+        }
+
+        private static void PruneExpiredAnchors(ConcurrentDictionary<string, DateTime> map, DateTime nowUtc)
+        {
+            DateTime cutoff = nowUtc.AddHours(-AnchorRetentionHours);
+            List<string> expired = null;
+            foreach (KeyValuePair<string, DateTime> kv in map)
+            {
+                if (kv.Value < cutoff)
+                {
+                    if (expired == null) expired = new List<string>();
+                    expired.Add(kv.Key);
+                }
+            }
+            if (expired != null)
+            {
+                for (int i = 0; i < expired.Count; i++)
+                {
+                    DateTime removed;
+                    map.TryRemove(expired[i], out removed);
+                }
+            }
+        }
+
+        private static string ComputeVisibleSignature(List<string> lines)
+        {
+            if (lines == null || lines.Count == 0) return string.Empty;
+            int start = Math.Max(0, lines.Count - 12);
+            StringBuilder sb = new StringBuilder();
+            sb.Append(lines.Count).Append('|');
+            for (int i = start; i < lines.Count; i++)
+            {
+                sb.Append(lines[i]).Append('\n');
+            }
+            return ComputeTextHash(sb.ToString());
+        }
+
+        private static bool ContainsImageCue(IList<string> lines, int startIndex)
+        {
+            if (lines == null || lines.Count == 0) return false;
+            int start = Math.Max(0, startIndex);
+            for (int i = start; i < lines.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(lines[i]) && ImageBubbleRegex.IsMatch(lines[i]))
+                    return true;
+            }
+            return false;
         }
 
         private void OnTimerTick(object state)
@@ -176,13 +583,20 @@ namespace WindowDockHub
                     {
                         AddFingerprint(st, ComputeTextHash(lines[i]));
                     }
+                    RecordFileAnchors(st.AppId, lines);
+                    st.LastVisibleCount = lines.Count;
+                    st.LastVisibleSignature = ComputeVisibleSignature(lines);
                     st.BaselineSeeded = true;
                     return;
                 }
 
+                // Always refresh currently visible filename anchors
+                RecordFileAnchors(st.AppId, lines);
+
                 List<string> newlyAdded = new List<string>();
                 List<StagedChatMessage> records = new List<StagedChatMessage>();
                 DateTime nowLocal = DateTime.Now;
+                DateTime nowUtc = DateTime.UtcNow;
 
                 for (int i = 0; i < lines.Count; i++)
                 {
@@ -199,6 +613,24 @@ namespace WindowDockHub
                     rec.Text = text;
                     records.Add(rec);
                 }
+
+                string visSig = ComputeVisibleSignature(lines);
+                bool visualChanged = records.Count > 0 ||
+                                     !string.Equals(visSig, st.LastVisibleSignature, StringComparison.Ordinal) ||
+                                     lines.Count != st.LastVisibleCount;
+                if (visualChanged)
+                {
+                    _lastVisualActivityUtc[st.AppId] = nowUtc;
+                    bool hasImageCue = ContainsImageCue(newlyAdded, 0) ||
+                                       ContainsImageCue(lines, Math.Max(0, lines.Count - 3)) ||
+                                       (lines.Count > st.LastVisibleCount && records.Count == 0);
+                    if (hasImageCue)
+                    {
+                        _lastImageSignalUtc[st.AppId] = nowUtc;
+                    }
+                }
+                st.LastVisibleSignature = visSig;
+                st.LastVisibleCount = lines.Count;
 
                 if (records.Count > 0)
                 {
@@ -257,12 +689,9 @@ namespace WindowDockHub
                     try { ct = el.Current.ControlType; } catch { }
 
                     // Skip editable chat composer input box to avoid recording unsent drafts
-                    if (ct == ControlType.Edit || ct == ControlType.TitleBar || ct == ControlType.ScrollBar)
-                    {
-                        if (ct == ControlType.Edit) continue;
-                    }
+                    if (ct == ControlType.Edit) continue;
 
-                    if (ct == ControlType.Text || ct == ControlType.ListItem || ct == ControlType.Document || ct == ControlType.DataItem)
+                    if (ct == ControlType.Text || ct == ControlType.ListItem || ct == ControlType.Document || ct == ControlType.DataItem || ct == ControlType.Hyperlink)
                     {
                         string name = null;
                         try { name = el.Current.Name; } catch { }
@@ -488,6 +917,9 @@ namespace WindowDockHub
                     _timer = null;
                 }
                 _tracks.Clear();
+                _fileAnchorsByApp.Clear();
+                _lastVisualActivityUtc.Clear();
+                _lastImageSignalUtc.Clear();
             }
         }
     }

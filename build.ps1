@@ -109,6 +109,7 @@ $sources = @(
     (Join-Path $root 'src\TrayToastWindow.cs'),
     (Join-Path $root 'src\ChatImageDecoder.cs'),
     (Join-Path $root 'src\ChatTextCollector.cs'),
+    (Join-Path $root 'src\WeChatAutoBinder.cs'),
     (Join-Path $root 'src\ChatFileWatcher.cs'),
     (Join-Path $root 'src\ChatImagePreloader.cs'),
     (Join-Path $root 'src\GroupMailSender.cs'),
@@ -177,7 +178,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.2.0 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.2.1 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

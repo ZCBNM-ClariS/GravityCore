@@ -1,4 +1,4 @@
-// GravityCore v1.1.7 - Copyright (c) 2026 ClariS
+// GravityCore v1.2.1 - Copyright (c) 2026 ClariS
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -23,8 +23,10 @@ namespace WindowDockHub
         private static readonly HashSet<string> DocAndAudioExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-            ".txt", ".csv", ".rtf", ".md",
-            ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"
+            ".txt", ".csv", ".rtf", ".md", ".wps", ".et", ".dps",
+            ".zip", ".rar", ".7z", ".tar", ".gz",
+            ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".amr",
+            ".mp4", ".mov", ".mkv", ".avi", ".webm"
         };
 
         private static readonly string[] ThumbSuffixes = new string[]
@@ -38,6 +40,7 @@ namespace WindowDockHub
             public string FullPath;
             public DateTime DueUtc;
             public int Attempts;
+            public int AnchorMissRetries;
         }
 
         private class AppWatchContext
@@ -50,11 +53,44 @@ namespace WindowDockHub
             public readonly object IndexLock = new object();
         }
 
+        private readonly Func<string, string, bool> _hasFileAnchorMatch;
+        private readonly Action<string> _requestImmediateTextScan;
         private readonly Dictionary<string, AppWatchContext> _contexts = new Dictionary<string, AppWatchContext>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, PendingItem> _pending = new Dictionary<string, PendingItem>(StringComparer.OrdinalIgnoreCase);
         private readonly object _syncLock = new object();
         private Timer _debounceTimer;
         private bool _disposed;
+
+        public ChatFileWatcher()
+            : this(null, null)
+        {
+        }
+
+        public ChatFileWatcher(Func<string, string, bool> hasFileAnchorMatch, Action<string> requestImmediateTextScan)
+        {
+            _hasFileAnchorMatch = hasFileAnchorMatch;
+            _requestImmediateTextScan = requestImmediateTextScan;
+        }
+
+        public static bool IsIsolatedImageDirectory(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            string groupRoot;
+            string siblingFile;
+            if (WeChatAutoBinder.TryExtractWeChatGroupRoot(path, out groupRoot, out siblingFile))
+                return true;
+
+            string norm = path.Replace('/', '\\').ToLowerInvariant();
+            if (norm.IndexOf(@"\msgattach\", StringComparison.Ordinal) >= 0) return true;
+            if (norm.IndexOf(@"\msg\attach\", StringComparison.Ordinal) >= 0) return true;
+            return false;
+        }
+
+        public void EnqueueExternalPath(string appId, string fullPath)
+        {
+            if (string.IsNullOrEmpty(appId) || string.IsNullOrEmpty(fullPath)) return;
+            EnqueuePath(appId, fullPath);
+        }
 
         public void SyncApps(List<AppItemConfig> allApps)
         {
@@ -139,6 +175,7 @@ namespace WindowDockHub
                 {
                     FileSystemWatcher fsw = new FileSystemWatcher(dir);
                     fsw.IncludeSubdirectories = true;
+                    fsw.InternalBufferSize = 65536;
                     fsw.NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite;
                     string capAppId = ctx.AppId;
                     fsw.Created += delegate(object s, FileSystemEventArgs e) { EnqueuePath(capAppId, e.FullPath); };
@@ -188,6 +225,7 @@ namespace WindowDockHub
                     item.AppId = appId;
                     item.FullPath = fullPath;
                     item.Attempts = 0;
+                    item.AnchorMissRetries = 0;
                     _pending[key] = item;
                 }
                 item.DueUtc = DateTime.UtcNow.AddMilliseconds(800);
@@ -250,11 +288,53 @@ namespace WindowDockHub
                 }
 
                 string ext = Path.GetExtension(item.FullPath);
-                if (!string.IsNullOrEmpty(ext) && DocAndAudioExts.Contains(ext))
+                bool isIsolatedImgDir = IsIsolatedImageDirectory(item.FullPath);
+                bool isDatCache = string.Equals(ext, ".dat", StringComparison.OrdinalIgnoreCase);
+                bool isDocOrMedia = !string.IsNullOrEmpty(ext) && DocAndAudioExts.Contains(ext);
+                bool isPlainImg = ChatImageDecoder.IsStandardImageExtension(ext) || string.Equals(ext, ".bmp", StringComparison.OrdinalIgnoreCase);
+
+                // Branch A: Group-isolated image directories or encrypted .dat cache bypass filename anchor filter
+                if ((isIsolatedImgDir || isDatCache) && ChatImageDecoder.IsCandidateImageExtension(ext))
+                {
+                    ArchiveImageCandidate(ctx, item.FullPath);
+                    return;
+                }
+
+                // Branch B: Shared/mixed directories require filename anchor match when anchor delegate is wired
+                if (_hasFileAnchorMatch != null)
+                {
+                    if (!isDocOrMedia && !isPlainImg)
+                    {
+                        return;
+                    }
+
+                    string fileName = Path.GetFileName(item.FullPath);
+                    if (!_hasFileAnchorMatch(ctx.AppId, fileName))
+                    {
+                        if (item.AnchorMissRetries < 2)
+                        {
+                            item.AnchorMissRetries++;
+                            int delayMs = item.AnchorMissRetries == 1 ? 1500 : 2500;
+                            if (_requestImmediateTextScan != null)
+                            {
+                                string capAppId = ctx.AppId;
+                                ThreadPool.QueueUserWorkItem(delegate(object unused)
+                                {
+                                    try { _requestImmediateTextScan(capAppId); } catch { }
+                                });
+                            }
+                            RequeueForAnchorRetry(item, delayMs);
+                        }
+                        // Silent ignore when anchor still does not match
+                        return;
+                    }
+                }
+
+                if (isDocOrMedia)
                 {
                     ArchiveDocumentOrAudio(ctx, item.FullPath);
                 }
-                else
+                else if (isPlainImg || ChatImageDecoder.IsCandidateImageExtension(ext))
                 {
                     ArchiveImageCandidate(ctx, item.FullPath);
                 }
@@ -278,6 +358,16 @@ namespace WindowDockHub
             item.Attempts++;
             if (item.Attempts > 5) return;
             item.DueUtc = DateTime.UtcNow.AddMilliseconds(900 + item.Attempts * 400);
+            string key = item.AppId + "|" + item.FullPath.ToLowerInvariant();
+            lock (_syncLock)
+            {
+                _pending[key] = item;
+            }
+        }
+
+        private void RequeueForAnchorRetry(PendingItem item, int delayMs)
+        {
+            item.DueUtc = DateTime.UtcNow.AddMilliseconds(delayMs);
             string key = item.AppId + "|" + item.FullPath.ToLowerInvariant();
             lock (_syncLock)
             {
@@ -412,7 +502,14 @@ namespace WindowDockHub
         {
             try
             {
-                string dir = (Path.GetDirectoryName(fullPath) ?? string.Empty).ToLowerInvariant();
+                string dir = (Path.GetDirectoryName(fullPath) ?? string.Empty).Replace('/', '\\').ToLowerInvariant();
+                // Normalize WeChat Thumb/Image sibling directories so full image replaces thumbnail cleanly
+                dir = dir.Replace(@"\thumb\", @"\__media__\").Replace(@"\image\", @"\__media__\");
+                if (dir.EndsWith(@"\thumb", StringComparison.Ordinal))
+                    dir = dir.Substring(0, dir.Length - 6) + @"\__media__";
+                else if (dir.EndsWith(@"\image", StringComparison.Ordinal))
+                    dir = dir.Substring(0, dir.Length - 6) + @"\__media__";
+
                 string stem = Path.GetFileNameWithoutExtension(fullPath) ?? string.Empty;
                 string s = stem.ToLowerInvariant();
                 if (s.StartsWith("thumb_", StringComparison.Ordinal))
