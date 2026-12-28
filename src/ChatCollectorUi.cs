@@ -416,7 +416,6 @@ namespace WindowDockHub
         private readonly List<ChatScheduleSlotConfig> _schedules;
 
         private bool _enabled;
-        private bool _toastEnabled;
         private bool _scrollPreload;
         private string _editingSlotId;
 
@@ -442,7 +441,6 @@ namespace WindowDockHub
             ChatCollectorAppConfig src = _appCfg.ChatCollector;
 
             _enabled = src.Enabled;
-            _toastEnabled = src.EnableNewMessageToast;
             _scrollPreload = src.EnableScrollPreload;
             _watchDirs = new List<string>(src.WatchDirectories ?? new List<string>());
             _schedules = new List<ChatScheduleSlotConfig>();
@@ -495,7 +493,6 @@ namespace WindowDockHub
                 _enabled = v;
                 UpdateAutoBindBanner();
             }));
-            stack.Children.Add(BuildSwitchCard(L.T("collector.toast_enable"), string.Empty, _toastEnabled, delegate(bool v) { _toastEnabled = v; }));
             stack.Children.Add(BuildSwitchCard(L.T("collector.scroll_preload"), string.Empty, _scrollPreload, delegate(bool v) { _scrollPreload = v; }));
 
             // Watch directories (NO WeChat auto-detect button; auto-binding runs automatically with master switch)
@@ -1065,7 +1062,6 @@ namespace WindowDockHub
         {
             ChatCollectorAppConfig dst = _appCfg.ChatCollector;
             dst.Enabled = _enabled;
-            dst.EnableNewMessageToast = _toastEnabled;
             dst.EnableScrollPreload = _scrollPreload;
             dst.WatchDirectories = new List<string>(_watchDirs);
             dst.Schedules = new List<ChatScheduleSlotConfig>(_schedules);
@@ -1414,23 +1410,6 @@ namespace WindowDockHub
 
     public class ChatMessageToastWindow : Window
     {
-        public ChatMessageToastWindow(ChatMessageToastEventArgs info, Action<string> onClickApp)
-        {
-            BuildShell(
-                info.IconSource,
-                L.F("toast.chat_msg_count", info.WindowName, info.Count),
-                info.Summary,
-                false,
-                null,
-                null,
-                delegate()
-                {
-                    if (onClickApp != null && !string.IsNullOrEmpty(info.AppId))
-                        onClickApp(info.AppId);
-                },
-                6);
-        }
-
         public ChatMessageToastWindow(MailToastEventArgs info, Action<MailRetryContext> onRetry)
         {
             BuildShell(

@@ -1,4 +1,4 @@
-// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+// GravityCore v1.2.5 - Copyright (c) 2026 ClariS
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -12,25 +12,12 @@ using System.Threading.Tasks;
 
 namespace WindowDockHub
 {
-    public class BrowserNotificationInfo
-    {
-        public string AppId { get; set; }
-        public string SiteName { get; set; }
-        public string PageTitle { get; set; }
-        public string Domain { get; set; }
-        public string FaviconUrl { get; set; }
-        public string FaviconLocalPath { get; set; }
-        public int UnreadCount { get; set; }
-        public DateTime TimestampUtc { get; set; }
-    }
-
     public class BrowserAppMetrics
     {
         public bool HasActiveDownload { get; set; }
         public double DownloadProgress { get; set; } // 0..1 or -1 indeterminate
         public int ActiveDownloadCount { get; set; }
         public int UnreadCount { get; set; }
-        public BrowserNotificationInfo LatestNotification { get; set; }
 
         public BrowserAppMetrics()
         {
@@ -100,8 +87,6 @@ namespace WindowDockHub
         private readonly Dictionary<string, BrowserAppMetrics> _metrics = new Dictionary<string, BrowserAppMetrics>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> _lastTitleUnread = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, long> _crdownloadPrevBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _activeCrdownloadFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, string> _faviconCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         private Timer _pollTimer;
         private HttpListener _listener;
@@ -114,11 +99,8 @@ namespace WindowDockHub
         private int _lastWpnToastCount;
 
         private static readonly Regex TitleUnreadRegex = new Regex(@"^\((\d+)\)\s*(.+)$", RegexOptions.Compiled);
-        private static readonly Regex UrlHostRegex = new Regex(@"https?://([a-zA-Z0-9\.\-]+)", RegexOptions.Compiled);
 
         public event Action<string, BrowserAppMetrics> MetricsChanged;
-        public event Action<BrowserNotificationInfo> NewNotificationReceived;
-        public event Action<string, string> DownloadCompleted;
         public event Action<string, string, string, bool> BrowserNavigationObserved;
         public event Action<string, string> BrowserProtocolObserved;
         public event Action<string> ExternalOpenRequested;
@@ -149,13 +131,7 @@ namespace WindowDockHub
                 BrowserAppMetrics m;
                 if (_metrics.TryGetValue(appId, out m) && m != null)
                 {
-                    BrowserAppMetrics copy = new BrowserAppMetrics();
-                    copy.HasActiveDownload = m.HasActiveDownload;
-                    copy.DownloadProgress = m.DownloadProgress;
-                    copy.ActiveDownloadCount = m.ActiveDownloadCount;
-                    copy.UnreadCount = m.UnreadCount;
-                    copy.LatestNotification = m.LatestNotification;
-                    return copy;
+                    return CloneMetrics(m);
                 }
             }
             return new BrowserAppMetrics();
@@ -228,7 +204,6 @@ namespace WindowDockHub
             c.DownloadProgress = m.DownloadProgress;
             c.ActiveDownloadCount = m.ActiveDownloadCount;
             c.UnreadCount = m.UnreadCount;
-            c.LatestNotification = m.LatestNotification;
             return c;
         }
 
@@ -347,7 +322,6 @@ namespace WindowDockHub
             string appId = browserApp.Config.Id;
 
             BrowserAppMetrics snap = null;
-            BrowserNotificationInfo toastInfo = null;
             lock (_lock)
             {
                 BrowserAppMetrics m = GetOrCreate(appId);
@@ -365,20 +339,8 @@ namespace WindowDockHub
                 bool viewing = (_isAppBeingViewed != null && _isAppBeingViewed(appId));
                 if (p.UnreadCount > m.UnreadCount && !viewing)
                 {
-                    int delta = p.UnreadCount - m.UnreadCount;
                     m.UnreadCount = p.UnreadCount;
                     changed = true;
-
-                    toastInfo = new BrowserNotificationInfo();
-                    toastInfo.AppId = appId;
-                    toastInfo.SiteName = !string.IsNullOrEmpty(p.SiteName) ? p.SiteName : (p.Domain ?? browserApp.Config.Name);
-                    toastInfo.PageTitle = p.PageTitle ?? string.Empty;
-                    toastInfo.Domain = p.Domain ?? string.Empty;
-                    toastInfo.FaviconUrl = p.FaviconUrl ?? string.Empty;
-                    toastInfo.UnreadCount = delta;
-                    toastInfo.TimestampUtc = DateTime.UtcNow;
-                    toastInfo.FaviconLocalPath = TryGetCachedFavicon(toastInfo.Domain, toastInfo.FaviconUrl);
-                    m.LatestNotification = toastInfo;
                 }
                 else if (p.UnreadCount == 0 && m.UnreadCount > 0)
                 {
@@ -390,12 +352,6 @@ namespace WindowDockHub
             }
 
             if (snap != null) RaiseMetricsChanged(appId, snap);
-            if (toastInfo != null) EmitNotificationToast(toastInfo);
-
-            if (!string.IsNullOrEmpty(p.CompletedDownloadFile))
-            {
-                EmitDownloadCompleted(appId, p.CompletedDownloadFile);
-            }
 
             if (!string.IsNullOrEmpty(p.ProtocolUrl))
             {
@@ -444,19 +400,7 @@ namespace WindowDockHub
                 double estProgress = -1.0;
                 if (!bridgeFresh)
                 {
-                    List<string> finishedDownloads;
-                    ScanDownloadsDirectory(out crCount, out estProgress, out finishedDownloads);
-                    if (finishedDownloads != null && finishedDownloads.Count > 0)
-                    {
-                        ManagedAppState targetBrowser = FindMatchingBrowserApp(null);
-                        if (targetBrowser != null && targetBrowser.Config != null)
-                        {
-                            for (int k = 0; k < finishedDownloads.Count; k++)
-                            {
-                                EmitDownloadCompleted(targetBrowser.Config.Id, finishedDownloads[k]);
-                            }
-                        }
-                    }
+                    ScanDownloadsDirectory(out crCount, out estProgress);
                 }
 
                 for (int i = 0; i < apps.Count; i++)
@@ -490,35 +434,33 @@ namespace WindowDockHub
                     if (st.Pane != null && st.Pane.IsValid)
                     {
                         string title = NativeMethods.GetWindowTitleText(st.Pane.ChildHwnd);
-                        CheckWindowTitleUnread(appId, st.Config.Name, title);
+                        CheckWindowTitleUnread(appId, title);
                     }
                 }
 
                 if (!bridgeFresh)
                 {
+                    // Read-only badge counter sync; never intercepts or suppresses native Windows notifications
                     CheckWindowsNotificationsDb();
                 }
             }
             catch { }
         }
 
-        private void ScanDownloadsDirectory(out int activeCount, out double progress, out List<string> finishedFiles)
+        private void ScanDownloadsDirectory(out int activeCount, out double progress)
         {
             activeCount = 0;
             progress = -1.0;
-            finishedFiles = null;
             try
             {
                 string dlDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
                 if (!Directory.Exists(dlDir)) return;
 
                 string[] crFiles = Directory.GetFiles(dlDir, "*.crdownload", SearchOption.TopDirectoryOnly);
-                HashSet<string> currentSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 DateTime now = DateTime.UtcNow;
 
                 if (crFiles != null && crFiles.Length > 0)
                 {
-                    int growing = 0;
                     double sumRatio = 0.0;
                     int ratioCount = 0;
 
@@ -528,7 +470,6 @@ namespace WindowDockHub
                         {
                             FileInfo fi = new FileInfo(crFiles[i]);
                             if ((now - fi.LastWriteTimeUtc).TotalMinutes > 10.0) continue;
-                            currentSet.Add(crFiles[i]);
                             activeCount++;
 
                             long prev = 0;
@@ -539,8 +480,6 @@ namespace WindowDockHub
                             }
                             if (fi.Length > prev && prev > 0)
                             {
-                                growing++;
-                                // Smoothly pulsing estimate when History DB lacks total_bytes
                                 double est = Math.Min(0.95, (fi.Length % (50L * 1024L * 1024L)) / (50.0 * 1024.0 * 1024.0));
                                 sumRatio += Math.Max(0.08, est);
                                 ratioCount++;
@@ -554,57 +493,22 @@ namespace WindowDockHub
                     else if (activeCount > 0)
                         progress = -1.0;
                 }
-
-                // Detect completed downloads: previously active *.crdownload that disappeared while target file exists
-                List<string> vanished = null;
-                lock (_lock)
+                else
                 {
-                    if (_activeCrdownloadFiles.Count > 0)
-                    {
-                        foreach (string oldPath in _activeCrdownloadFiles)
-                        {
-                            if (!currentSet.Contains(oldPath))
-                            {
-                                if (vanished == null) vanished = new List<string>();
-                                vanished.Add(oldPath);
-                            }
-                        }
-                    }
-                    _activeCrdownloadFiles.Clear();
-                    foreach (string cur in currentSet) _activeCrdownloadFiles.Add(cur);
-                    if (currentSet.Count == 0) _crdownloadPrevBytes.Clear();
-                }
-
-                if (vanished != null)
-                {
-                    for (int i = 0; i < vanished.Count; i++)
-                    {
-                        string oldCr = vanished[i];
-                        if (oldCr.EndsWith(".crdownload", StringComparison.OrdinalIgnoreCase))
-                        {
-                            string finalPath = oldCr.Substring(0, oldCr.Length - ".crdownload".Length);
-                            if (File.Exists(finalPath))
-                            {
-                                if (finishedFiles == null) finishedFiles = new List<string>();
-                                finishedFiles.Add(Path.GetFileName(finalPath));
-                            }
-                        }
-                    }
+                    lock (_lock) { _crdownloadPrevBytes.Clear(); }
                 }
             }
             catch { }
         }
 
-        private void CheckWindowTitleUnread(string appId, string fallbackAppName, string title)
+        private void CheckWindowTitleUnread(string appId, string title)
         {
             if (string.IsNullOrEmpty(title)) return;
             Match m = TitleUnreadRegex.Match(title.Trim());
             int count = 0;
-            string restTitle = title.Trim();
             if (m.Success)
             {
                 int.TryParse(m.Groups[1].Value, out count);
-                restTitle = m.Groups[2].Value.Trim();
             }
 
             if (count == 0)
@@ -635,7 +539,6 @@ namespace WindowDockHub
                 return;
             }
 
-            BrowserNotificationInfo toast = null;
             BrowserAppMetrics snapUp = null;
             lock (_lock)
             {
@@ -646,23 +549,11 @@ namespace WindowDockHub
                     _lastTitleUnread[appId] = count;
                     BrowserAppMetrics cur = GetOrCreate(appId);
                     cur.UnreadCount = count;
-
-                    string siteName = ExtractSiteName(restTitle, fallbackAppName);
-                    toast = new BrowserNotificationInfo();
-                    toast.AppId = appId;
-                    toast.SiteName = siteName;
-                    toast.PageTitle = restTitle;
-                    toast.Domain = GuessDomainFromSite(siteName);
-                    toast.UnreadCount = count - prev;
-                    toast.TimestampUtc = DateTime.UtcNow;
-                    toast.FaviconLocalPath = TryGetCachedFavicon(toast.Domain, null);
-                    cur.LatestNotification = toast;
                     snapUp = CloneMetrics(cur);
                 }
             }
 
             if (snapUp != null) RaiseMetricsChanged(appId, snapUp);
-            if (toast != null) EmitNotificationToast(toast);
         }
 
         private void CheckWindowsNotificationsDb()
@@ -680,7 +571,7 @@ namespace WindowDockHub
                 _lastWpnLen = fi.Length;
                 if (firstScan) return;
 
-                // Read-only tail scan on a temporary copy to detect browser toast XML payload without locking WPN
+                // Read-only tail scan on a temporary copy to update sidebar unread badge count without locking WPN
                 string tmp = Path.Combine(Path.GetTempPath(), "gc_wpn_snap_" + Guid.NewGuid().ToString("N") + ".db");
                 try
                 {
@@ -701,27 +592,17 @@ namespace WindowDockHub
                         if (txt.IndexOf("chrome", StringComparison.OrdinalIgnoreCase) >= 0 ||
                             txt.IndexOf("msedge", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
-                            Match um = UrlHostRegex.Match(txt);
-                            string dom = um.Success ? um.Groups[1].Value : string.Empty;
                             ManagedAppState br = FindMatchingBrowserApp(txt.IndexOf("msedge", StringComparison.OrdinalIgnoreCase) >= 0 ? "msedge" : "chrome");
                             if (br != null && br.Config != null && (_isAppBeingViewed == null || !_isAppBeingViewed(br.Config.Id)))
                             {
-                                BrowserNotificationInfo info = new BrowserNotificationInfo();
-                                info.AppId = br.Config.Id;
-                                info.Domain = dom;
-                                info.SiteName = !string.IsNullOrEmpty(dom) ? dom : br.Config.Name;
-                                info.PageTitle = br.Config.Name;
-                                info.UnreadCount = 1;
-                                info.TimestampUtc = DateTime.UtcNow;
-                                info.FaviconLocalPath = TryGetCachedFavicon(dom, null);
+                                BrowserAppMetrics snap = null;
                                 lock (_lock)
                                 {
                                     BrowserAppMetrics m = GetOrCreate(br.Config.Id);
                                     m.UnreadCount = Math.Max(1, m.UnreadCount + 1);
-                                    m.LatestNotification = info;
+                                    snap = CloneMetrics(m);
                                 }
-                                RaiseMetricsChanged(br.Config.Id, GetMetrics(br.Config.Id));
-                                EmitNotificationToast(info);
+                                RaiseMetricsChanged(br.Config.Id, snap);
                             }
                         }
                     }
@@ -745,114 +626,6 @@ namespace WindowDockHub
                 idx += needle.Length;
             }
             return count;
-        }
-
-        private static string ExtractSiteName(string title, string fallback)
-        {
-            if (string.IsNullOrEmpty(title)) return fallback ?? string.Empty;
-            string[] seps = new string[] { " - ", " — ", " | ", " · " };
-            for (int i = 0; i < seps.Length; i++)
-            {
-                int idx = title.LastIndexOf(seps[i], StringComparison.Ordinal);
-                if (idx > 0 && idx + seps[i].Length < title.Length)
-                {
-                    string tail = title.Substring(idx + seps[i].Length).Trim();
-                    // Strip trailing "- Google Chrome" / "- Microsoft Edge"
-                    if (tail.Equals("Google Chrome", StringComparison.OrdinalIgnoreCase) ||
-                        tail.Equals("Microsoft Edge", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return ExtractSiteName(title.Substring(0, idx).Trim(), fallback);
-                    }
-                    return tail;
-                }
-            }
-            return title.Length > 28 ? title.Substring(0, 28) + "…" : title;
-        }
-
-        private static string GuessDomainFromSite(string siteName)
-        {
-            if (string.IsNullOrEmpty(siteName)) return string.Empty;
-            string s = siteName.ToLowerInvariant();
-            if (s.IndexOf("github") >= 0) return "github.com";
-            if (s.IndexOf("youtube") >= 0) return "youtube.com";
-            if (s.IndexOf("gmail") >= 0) return "mail.google.com";
-            if (s.IndexOf("twitter") >= 0 || s == "x") return "x.com";
-            if (s.IndexOf("discord") >= 0) return "discord.com";
-            if (s.IndexOf("bilibili") >= 0 || s.IndexOf("哔哩") >= 0) return "bilibili.com";
-            if (s.IndexOf("zhihu") >= 0 || s.IndexOf("知乎") >= 0) return "zhihu.com";
-            if (s.IndexOf("slack") >= 0) return "slack.com";
-            if (s.IndexOf("notion") >= 0) return "notion.so";
-            if (s.IndexOf("reddit") >= 0) return "reddit.com";
-            if (s.IndexOf(".") > 0 && s.IndexOf(" ") < 0) return s;
-            return string.Empty;
-        }
-
-        private string TryGetCachedFavicon(string domain, string directUrl)
-        {
-            string key = !string.IsNullOrEmpty(domain) ? domain.ToLowerInvariant() : (directUrl ?? string.Empty);
-            if (string.IsNullOrEmpty(key)) return string.Empty;
-
-            lock (_lock)
-            {
-                string cached;
-                if (_faviconCache.TryGetValue(key, out cached) && File.Exists(cached))
-                    return cached;
-            }
-
-            string safeName = Regex.Replace(key, @"[^a-zA-Z0-9_\-\.]", "_");
-            if (safeName.Length > 60) safeName = safeName.Substring(0, 60);
-            string localPath = Path.Combine(AppPaths.FaviconsDir, safeName + ".png");
-            if (File.Exists(localPath))
-            {
-                lock (_lock) { _faviconCache[key] = localPath; }
-                return localPath;
-            }
-
-            // Download async in background so UI never blocks
-            string fetchUrl = !string.IsNullOrEmpty(directUrl)
-                ? directUrl
-                : (!string.IsNullOrEmpty(domain) ? "https://www.google.com/s2/favicons?sz=64&domain=" + Uri.EscapeDataString(domain) : string.Empty);
-            if (!string.IsNullOrEmpty(fetchUrl))
-            {
-                Task.Factory.StartNew(delegate()
-                {
-                    try
-                    {
-                        UpdateService.EnableTls12();
-                        using (WebClient wc = new WebClient())
-                        {
-                            wc.Headers.Add("User-Agent", "GravityCore/" + ConfigStore.AppVersion);
-                            wc.DownloadFile(fetchUrl, localPath);
-                        }
-                        if (File.Exists(localPath) && new FileInfo(localPath).Length > 64)
-                        {
-                            lock (_lock) { _faviconCache[key] = localPath; }
-                        }
-                    }
-                    catch { }
-                });
-            }
-            return string.Empty;
-        }
-
-        private void EmitNotificationToast(BrowserNotificationInfo info)
-        {
-            if (_disposed || info == null) return;
-            DockConfig cfg = _getConfig != null ? _getConfig() : null;
-            if (cfg != null && cfg.DoNotDisturb) return;
-
-            Action<BrowserNotificationInfo> h = NewNotificationReceived;
-            if (h != null) h(info);
-        }
-
-        private void EmitDownloadCompleted(string appId, string fileName)
-        {
-            if (_disposed || string.IsNullOrEmpty(appId)) return;
-            DockConfig cfg = _getConfig != null ? _getConfig() : null;
-            if (cfg != null && cfg.DoNotDisturb) return;
-
-            Action<string, string> h = DownloadCompleted;
-            if (h != null) h(appId, fileName ?? string.Empty);
         }
 
         private void RaiseMetricsChanged(string appId, BrowserAppMetrics m)

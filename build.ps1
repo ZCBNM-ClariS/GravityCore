@@ -104,7 +104,6 @@ $sources = @(
     (Join-Path $root 'src\Theme.cs'),
     (Join-Path $root 'src\AppAvatarBadge.cs'),
     (Join-Path $root 'src\AppStatusMonitor.cs'),
-    (Join-Path $root 'src\AppErrorMonitor.cs'),
     (Join-Path $root 'src\BrowserMonitorService.cs'),
     (Join-Path $root 'src\LinkRedirectRouter.cs'),
     (Join-Path $root 'src\TrayToastWindow.cs'),
@@ -189,7 +188,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.2.4 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.2.5 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

@@ -794,6 +794,28 @@ namespace WindowDockHub
         [DllImport("user32.dll")]
         public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
 
+        [DllImport("user32.dll")]
+        public static extern IntPtr WindowFromPoint(POINT point);
+
+        public static string GetProcessNameByWindow(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return string.Empty;
+            try
+            {
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0) return string.Empty;
+                using (Process p = Process.GetProcessById((int)pid))
+                {
+                    return p != null && p.ProcessName != null ? p.ProcessName : string.Empty;
+                }
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         public struct BITMAPINFOHEADER
         {

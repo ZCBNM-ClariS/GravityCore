@@ -161,10 +161,6 @@ namespace WindowDockHub
             _manager.ThemeChanged += OnThemeChanged;
             _manager.ImmersiveChanged += OnImmersiveChanged;
             _manager.ClientDragChanged += OnClientDragChanged;
-            _manager.BrowserNotification += OnBrowserNotification;
-            _manager.BrowserDownloadCompleted += OnBrowserDownloadCompleted;
-            _manager.AiStatusToastRequested += OnAiStatusToastRequested;
-            _manager.AppErrorToastRequested += OnAppErrorToastRequested;
             _manager.LayoutConfigChanged += OnLayoutConfigChanged;
             _manager.BackdropSettingChanged += OnBackdropSettingChanged;
             _manager.HostRestoreRequested += OnHostRestoreRequested;
@@ -2360,23 +2356,6 @@ namespace WindowDockHub
                     UpdateDrawerButtonVisual(_manager.IsRailExpanded);
                 }));
             };
-            _manager.ChatCollector.ChatMessageToastRequested += delegate(ChatMessageToastEventArgs info)
-            {
-                Dispatcher.BeginInvoke(new Action(delegate()
-                {
-                    if (_manager.Config.DoNotDisturb || info == null) return;
-                    try
-                    {
-                        ChatMessageToastWindow toast = new ChatMessageToastWindow(info, delegate(string appId)
-                        {
-                            _manager.RestoreHostToFront();
-                            SwitchWithSlide(appId, false);
-                        });
-                        toast.Show();
-                    }
-                    catch { }
-                }));
-            };
             _manager.ChatCollector.SchedulePromptRequested += delegate(SchedulePromptEventArgs args)
             {
                 Dispatcher.BeginInvoke(new Action(delegate()
@@ -2404,6 +2383,7 @@ namespace WindowDockHub
                 Dispatcher.BeginInvoke(new Action(delegate()
                 {
                     if (args == null) return;
+                    if (_manager.Config.DoNotDisturb && !args.IsError) return;
                     try
                     {
                         ChatMessageToastWindow toast = new ChatMessageToastWindow(args, delegate(MailRetryContext ctx)
@@ -2422,7 +2402,7 @@ namespace WindowDockHub
             {
                 Dispatcher.BeginInvoke(new Action(delegate()
                 {
-                    if (args == null) return;
+                    if (args == null || _manager.Config.DoNotDisturb) return;
                     try
                     {
                         ChatMessageToastWindow toast = new ChatMessageToastWindow(args);
@@ -3147,100 +3127,6 @@ namespace WindowDockHub
             }
             if (_splitSwapOverlay != null) _splitSwapOverlay.SetOverlayVisible(false);
             WindowState = WindowState.Minimized;
-        }
-
-        private void OnBrowserNotification(BrowserNotificationInfo info)
-        {
-            if (_manager.Config.DoNotDisturb || info == null) return;
-            string src = !string.IsNullOrEmpty(info.SiteName)
-                ? info.SiteName
-                : (!string.IsNullOrEmpty(info.Domain) ? info.Domain : "Browser");
-            UnifiedTrayToastInfo toast = new UnifiedTrayToastInfo();
-            toast.AppId = info.AppId;
-            toast.Category = TrayToastCategory.BrowserWeb;
-            toast.Title = L.F("tray.notif_count", src, Math.Max(1, info.UnreadCount));
-            if (!string.IsNullOrEmpty(info.PageTitle) &&
-                !string.Equals(info.PageTitle, src, StringComparison.OrdinalIgnoreCase))
-            {
-                toast.Subtitle = info.PageTitle;
-            }
-            toast.FaviconLocalPath = info.FaviconLocalPath;
-            toast.DurationSeconds = 5;
-            toast.ThrottleKey = (info.AppId ?? string.Empty) + "|BrowserWeb|" + src;
-            TrayToastManager.Show(toast, _manager.Config.DoNotDisturb, 6, delegate(string appId)
-            {
-                _manager.RestoreHostToFront();
-                SwitchWithSlide(appId, false);
-            });
-        }
-
-        private void OnBrowserDownloadCompleted(string appId, string fileName)
-        {
-            if (_manager.Config.DoNotDisturb || string.IsNullOrEmpty(appId)) return;
-            ManagedAppState st = _manager.GetAppState(appId);
-            string appName = (st != null && st.Config != null && !string.IsNullOrEmpty(st.Config.Name))
-                ? st.Config.Name
-                : L.T("app.name");
-            UnifiedTrayToastInfo toast = new UnifiedTrayToastInfo();
-            toast.AppId = appId;
-            toast.Category = TrayToastCategory.BrowserDownload;
-            toast.IconSource = st != null ? st.IconSource : null;
-            toast.Title = appName + " · " + L.T("toast.download_done");
-            toast.Subtitle = !string.IsNullOrEmpty(fileName)
-                ? L.F("toast.download_done_file", fileName)
-                : L.T("tray.notif_click_hint");
-            toast.DurationSeconds = 6;
-            toast.ThrottleKey = appId + "|BrowserDownload|" + (fileName ?? string.Empty);
-            TrayToastManager.Show(toast, _manager.Config.DoNotDisturb, 5, delegate(string id)
-            {
-                _manager.RestoreHostToFront();
-                SwitchWithSlide(id, false);
-            });
-        }
-
-        private void OnAiStatusToastRequested(ManagedAppState st, AppWorkStatus status)
-        {
-            if (_manager.Config.DoNotDisturb || st == null || st.Config == null) return;
-            bool isDone = (status == AppWorkStatus.Done);
-            bool isWaiting = (status == AppWorkStatus.Waiting);
-            if (!isDone && !isWaiting) return;
-
-            string appName = !string.IsNullOrEmpty(st.Config.Name) ? st.Config.Name : st.Config.ProcessName;
-            UnifiedTrayToastInfo toast = new UnifiedTrayToastInfo();
-            toast.AppId = st.Config.Id;
-            toast.Category = isDone ? TrayToastCategory.AiDone : TrayToastCategory.AiWaiting;
-            toast.IconSource = st.IconSource;
-            toast.Title = appName;
-            toast.Subtitle = isDone ? L.T("toast.ai_done") : L.T("toast.ai_waiting");
-            toast.DurationSeconds = 6;
-            toast.ThrottleKey = st.Config.Id + "|AI|" + status.ToString();
-            TrayToastManager.Show(toast, _manager.Config.DoNotDisturb, 6, delegate(string id)
-            {
-                _manager.RestoreHostToFront();
-                SwitchWithSlide(id, false);
-            });
-        }
-
-        private void OnAppErrorToastRequested(AppErrorToastEventArgs args)
-        {
-            if (_manager.Config.DoNotDisturb || args == null || string.IsNullOrEmpty(args.AppId)) return;
-            ManagedAppState st = _manager.GetAppState(args.AppId);
-            string appName = !string.IsNullOrEmpty(args.AppName)
-                ? args.AppName
-                : (st != null && st.Config != null ? st.Config.Name : L.T("app.name"));
-            UnifiedTrayToastInfo toast = new UnifiedTrayToastInfo();
-            toast.AppId = args.AppId;
-            toast.Category = TrayToastCategory.AppError;
-            toast.IconSource = st != null ? st.IconSource : null;
-            toast.Title = L.F("toast.app_error_title", appName);
-            toast.Subtitle = !string.IsNullOrEmpty(args.Summary) ? args.Summary : L.T("toast.app_error_fallback");
-            toast.DurationSeconds = 8;
-            toast.ThrottleKey = args.AppId + "|AppError";
-            TrayToastManager.Show(toast, _manager.Config.DoNotDisturb, 8, delegate(string id)
-            {
-                _manager.RestoreHostToFront();
-                SwitchWithSlide(id, false);
-            });
         }
 
         private void OnLayoutConfigChanged()

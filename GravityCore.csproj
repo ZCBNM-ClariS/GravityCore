@@ -74,7 +74,6 @@
     <Compile Include="src\Theme.cs" />
     <Compile Include="src\AppAvatarBadge.cs" />
     <Compile Include="src\AppStatusMonitor.cs" />
-    <Compile Include="src\AppErrorMonitor.cs" />
     <Compile Include="src\BrowserMonitorService.cs" />
     <Compile Include="src\LinkRedirectRouter.cs" />
     <Compile Include="src\TrayToastWindow.cs" />

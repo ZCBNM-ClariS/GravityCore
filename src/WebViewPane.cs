@@ -37,7 +37,6 @@ namespace WindowDockHub
 
         public event Action<string, AppWorkStatus> WorkStatusReported;
         public event Action<string, bool, double, int> DownloadStateReported;
-        public event Action<string, string> DownloadCompletedReported;
         public event Action<string> ExternalUrlRequested;
         public event Action<string, string> ExternalUrlFromAppRequested;
         public event Action<string, string> CustomProtocolRequested;
@@ -448,20 +447,8 @@ namespace WindowDockHub
         private void OnDownloadStateChanged(object sender, object e)
         {
             CoreWebView2DownloadOperation op = sender as CoreWebView2DownloadOperation;
-            bool completed = false;
-            string completedFile = string.Empty;
             if (op != null && op.State != CoreWebView2DownloadState.InProgress)
             {
-                if (op.State == CoreWebView2DownloadState.Completed)
-                {
-                    completed = true;
-                    try
-                    {
-                        if (!string.IsNullOrEmpty(op.ResultFilePath))
-                            completedFile = Path.GetFileName(op.ResultFilePath);
-                    }
-                    catch { }
-                }
                 op.BytesReceivedChanged -= OnDownloadProgressChanged;
                 op.StateChanged -= OnDownloadStateChanged;
                 lock (_activeDownloads)
@@ -470,11 +457,6 @@ namespace WindowDockHub
                 }
             }
             ReportDownloads();
-            if (completed)
-            {
-                Action<string, string> ch = DownloadCompletedReported;
-                if (ch != null) ch(_appId, completedFile ?? string.Empty);
-            }
         }
 
         private void ReportDownloads()

@@ -6,7 +6,7 @@
 
 [简体中文](README.md) | English
 
-[![Version](https://img.shields.io/badge/version-v1.2.4-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
+[![Version](https://img.shields.io/badge/version-v1.2.5-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6.svg)](#system-requirements)
 [![Framework](https://img.shields.io/badge/.NET-Framework%204.x%20(C%23%205.0)-512BD4.svg)](#build-from-source)
 [![License](https://img.shields.io/badge/license-MIT-22C55E.svg)](LICENSE)
@@ -39,12 +39,12 @@ App avatars are implemented as a decoupled WPF control (`AppAvatarBadge`) with c
 | **AI Tools**<br/>(Antigravity, Gemini & extensible rules) | Bottom-right | Blue rotating arc | Working (generating / thinking / calling tools) |
 | **AI Tools** | Bottom-right | Yellow `#EAB308` | Waiting for input / permission / login |
 | **AI Tools** | Bottom-right | Blue `#3B82F6` | Done / new result ready (persists in background until viewed; fades after 3s in foreground) |
-| **Embedded Browsers**<br/>(Chrome / Chromium) | Bottom-right | Red pill counter | Unread notifications (capped at `99+`, respects Do Not Disturb) |
+| **Embedded Browsers**<br/>(Chrome / Chromium) | Bottom-right | Red pill counter | Unread notifications (capped at `99+`) |
 | **Embedded Browsers** | Bottom-left | Cyan progress ring + arrow | Active download progress (indeterminate spin when total size is unknown) |
 
 - **Extensible AI Status Rules (`AiStatusProviders.cs`)**: Built-in rules cover Antigravity (via `scripts/gravitycore_status_hook.js`), Google Gemini (log tailing + WebView2 DOM probe), ChatGPT / OpenAI, Claude, DeepSeek, Kimi / Moonshot, and proxy clients.
 - **Broad Proxy Core Compatibility (`AppStatusMonitor.cs`)**: Zero-traffic local probing supporting `FlClashCore`, `verge-mihomo`, `verge-mihomo-alpha`, `mihomo`, `mihomo-alpha`, `clash-meta`, `clash-verge`, `clash-nyanpasu`, `clash-core`, `clash-win64`, `clash-rs`, and `clash`, plus `Wintun` / `Meta Tunnel` / `Mihomo` interfaces. Avoids false error badges when the configured local proxy port is reachable.
-- **Zero-Config Browser Monitoring & Dark Tray Toasts (`BrowserMonitorService.cs` / `TrayToastWindow.cs`)**: Works out of the box with no extension required, surfacing compact dark toast cards with site Favicon, title/domain, and unread count. An optional companion extension is included in `browser_extension/`.
+- **Zero-Config Browser Badge Monitoring (`BrowserMonitorService.cs`)**: Works out of the box with no extension required to sync sidebar download rings and unread counters without intercepting native app notifications. An optional companion extension is included in `browser_extension/`.
 
 ### 2. Smooth Window Hosting & Interactions
 
@@ -71,7 +71,7 @@ App avatars are implemented as a decoupled WPF control (`AppAvatarBadge`) with c
 - **Drag-Hover Cross-App Switching**: Drag files or text over a sidebar icon and pause briefly to switch directly into the target app.
 - **In-Pane Restart Overlay (`RestartOverlayWindow.cs`)**: Displays a clean dark spinner overlay during native or WebView2 restarts to eliminate visual flicker.
 - **Background Hibernation & Memory Protection (`HibernationManager.cs`)**: Freezes idle WebView2 panes and applies EcoQoS + working-set trimming to idle native processes, waking instantly on switch. Active apps, proxies, downloads, and whitelisted apps are automatically excluded.
-- **Do Not Disturb / Focus Mode**: Suppresses browser unread badges and bottom-right toast popups in one click.
+- **Do Not Disturb / Focus Mode**: Mutes GravityCore's non-urgent built-in hints without suppressing native app notifications or sidebar badges.
 - **System Integration & Lifecycle**: Close-to-tray, single-instance guard, startup launch and silent start-minimized-to-tray, persistent active app & split ratio, and tray hover control cards with native tray menu passthrough.
 
 ### 4. Built-in Updater, Bilingual UI & Modern Dark Installer

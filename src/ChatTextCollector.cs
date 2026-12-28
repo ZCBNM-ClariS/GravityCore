@@ -97,6 +97,7 @@ namespace WindowDockHub
 
         private readonly Func<string, IntPtr> _getHwnd;
         private readonly Func<string, string> _getWindowName;
+        private readonly Func<string, string> _getProcessName;
         private readonly Dictionary<string, WindowTrackState> _tracks = new Dictionary<string, WindowTrackState>(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, DateTime>> _fileAnchorsByApp =
             new ConcurrentDictionary<string, ConcurrentDictionary<string, DateTime>>(StringComparer.OrdinalIgnoreCase);
@@ -113,9 +114,15 @@ namespace WindowDockHub
         public event Action<string, List<string>> NewMessagesDetected;
 
         public ChatTextCollector(Func<string, IntPtr> getHwnd, Func<string, string> getWindowName)
+            : this(getHwnd, getWindowName, null)
+        {
+        }
+
+        public ChatTextCollector(Func<string, IntPtr> getHwnd, Func<string, string> getWindowName, Func<string, string> getProcessName)
         {
             _getHwnd = getHwnd;
             _getWindowName = getWindowName;
+            _getProcessName = getProcessName;
         }
 
         public void SyncEnabledApps(List<string> enabledAppIds)
@@ -642,12 +649,13 @@ namespace WindowDockHub
                 IntPtr hwnd = _getHwnd != null ? _getHwnd(st.AppId) : IntPtr.Zero;
                 bool isValid = hwnd != IntPtr.Zero && NativeMethods.IsWindow(hwnd);
                 bool isHung = isValid && NativeMethods.IsHungAppWindow(hwnd);
-                if (!isValid || isHung)
+                bool isMinimized = isValid && NativeMethods.IsIconic(hwnd);
+                if (!isValid || isHung || isMinimized)
                 {
                     if (forceManualLog || !st.UnsupportedLogged)
                     {
                         st.UnsupportedLogged = true;
-                        Logger.Info(string.Format("ChatTextCollector: skip {0} hwnd={1} isWindow={2} isHung={3}", st.WindowName, hwnd, isValid, isHung));
+                        Logger.Info(string.Format("ChatTextCollector: skip {0} hwnd={1} isWindow={2} isHung={3} isMinimized={4}", st.WindowName, hwnd, isValid, isHung, isMinimized));
                     }
                     return;
                 }
@@ -696,13 +704,18 @@ namespace WindowDockHub
                     if (forceManualLog || (nowUtcCheck - st.LastOcrUtc).TotalSeconds >= OcrFallbackIntervalSec)
                     {
                         st.LastOcrUtc = nowUtcCheck;
+                        string expectedProc = _getProcessName != null ? _getProcessName(st.AppId) : null;
                         string ocrNote;
-                        List<string> ocrLines = WinOcrHelper.TryRecognizeWindowText(hwnd, out ocrNote);
+                        List<string> ocrLines = WinOcrHelper.TryRecognizeWindowText(hwnd, expectedProc, out ocrNote);
                         diag.UsedOcr = true;
                         diag.OcrNote = ocrNote;
                         if (ocrLines.Count > 0)
                         {
                             lines = ocrLines;
+                        }
+                        else if (!string.IsNullOrEmpty(ocrNote) && ocrNote.StartsWith("skip:", StringComparison.Ordinal))
+                        {
+                            Logger.Info(string.Format("ChatTextCollector[DEBUG]: OCR skipped app={0} hwnd={1} reason={2}", st.WindowName, hwnd, ocrNote));
                         }
                     }
                 }

@@ -9,28 +9,9 @@ using System.Windows.Threading;
 
 namespace WindowDockHub
 {
-    public class ChatMessageToastEventArgs
-    {
-        public string AppId { get; set; }
-        public string WindowName { get; set; }
-        public ImageSource IconSource { get; set; }
-        public int Count { get; set; }
-        public string Summary { get; set; }
-    }
-
     public class ChatWindowCollector : IDisposable
     {
         private const int TitlePollMs = 3000;
-        private const int ToastThrottleSeconds = 6;
-
-        private class ToastBurstState
-        {
-            public int PendingCount;
-            public string LatestSummary;
-            public DateTime LastSentUtc = DateTime.MinValue;
-            public DateTime FlushDueUtc = DateTime.MinValue;
-            public bool HasPending;
-        }
 
         private class TitleTrackState
         {
@@ -57,13 +38,11 @@ namespace WindowDockHub
         private readonly object _lock = new object();
         private readonly Dictionary<string, int> _unreadCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _unreadSummaries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, ToastBurstState> _bursts = new Dictionary<string, ToastBurstState>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, TitleTrackState> _titleTracks = new Dictionary<string, TitleTrackState>(StringComparer.OrdinalIgnoreCase);
 
-        private Timer _titleAndThrottleTimer;
+        private Timer _titlePollTimer;
         private bool _disposed;
 
-        public event Action<ChatMessageToastEventArgs> ChatMessageToastRequested;
         public event Action<SchedulePromptEventArgs> SchedulePromptRequested;
         public event Action<MailToastEventArgs> MailResultToastRequested;
         public event Action<WeChatAutoBindCompletedEventArgs> WeChatAutoBound;
@@ -88,7 +67,7 @@ namespace WindowDockHub
             _switchToApp = switchToApp;
             _layoutPanes = layoutPanes;
 
-            _textCollector = new ChatTextCollector(GetHwndForApp, GetWindowNameForApp);
+            _textCollector = new ChatTextCollector(GetHwndForApp, GetWindowNameForApp, GetProcessNameForApp);
             _textCollector.NewMessagesDetected += OnUiaNewMessages;
 
             _fileWatcher = new ChatFileWatcher(
@@ -165,14 +144,14 @@ namespace WindowDockHub
 
             lock (_lock)
             {
-                if (anyMonitorTitle && _titleAndThrottleTimer == null && !_disposed)
+                if (anyMonitorTitle && _titlePollTimer == null && !_disposed)
                 {
-                    _titleAndThrottleTimer = new Timer(OnTitleAndThrottleTick, null, 1500, TitlePollMs);
+                    _titlePollTimer = new Timer(OnTitlePollTick, null, 1500, TitlePollMs);
                 }
-                else if (!anyMonitorTitle && _titleAndThrottleTimer != null)
+                else if (!anyMonitorTitle && _titlePollTimer != null)
                 {
-                    _titleAndThrottleTimer.Dispose();
-                    _titleAndThrottleTimer = null;
+                    _titlePollTimer.Dispose();
+                    _titlePollTimer = null;
                     _titleTracks.Clear();
                 }
             }
@@ -228,7 +207,6 @@ namespace WindowDockHub
             {
                 if (_unreadCounts.Remove(appId)) changed = true;
                 _unreadSummaries.Remove(appId);
-                _bursts.Remove(appId);
             }
             if (changed)
             {
@@ -293,6 +271,13 @@ namespace WindowDockHub
             return string.IsNullOrEmpty(st.Config.Name) ? st.Config.ProcessName : st.Config.Name;
         }
 
+        private string GetProcessNameForApp(string appId)
+        {
+            ManagedAppState st = _getState != null ? _getState(appId) : null;
+            if (st == null || st.Config == null) return string.Empty;
+            return st.Config.ProcessName ?? string.Empty;
+        }
+
         private void OnUiaNewMessages(string appId, List<string> newLines)
         {
             if (_disposed || newLines == null || newLines.Count == 0) return;
@@ -301,7 +286,7 @@ namespace WindowDockHub
             RecordMessageSignal(appId, newLines.Count, latest);
         }
 
-        private void OnTitleAndThrottleTick(object state)
+        private void OnTitlePollTick(object state)
         {
             if (_disposed) return;
 
@@ -355,8 +340,6 @@ namespace WindowDockHub
                     }
                 }
             }
-
-            FlushDueToasts();
         }
 
         private void RecordMessageSignal(string appId, int count, string summary)
@@ -366,15 +349,8 @@ namespace WindowDockHub
             bool viewed = _isAppBeingViewed != null && _isAppBeingViewed(appId);
             if (viewed) return;
 
-            DockConfig cfg = _getConfig != null ? _getConfig() : null;
             ManagedAppState st = _getState != null ? _getState(appId) : null;
-            if (cfg == null || st == null || st.Config == null) return;
-
-            bool toastAllowed = !cfg.DoNotDisturb;
-            if (st.Config.ChatCollector != null && st.Config.ChatCollector.Enabled && !st.Config.ChatCollector.EnableNewMessageToast)
-            {
-                toastAllowed = false;
-            }
+            if (st == null || st.Config == null) return;
 
             lock (_lock)
             {
@@ -383,79 +359,10 @@ namespace WindowDockHub
                 _unreadCounts[appId] = prevUnread + count;
                 if (!string.IsNullOrEmpty(summary))
                     _unreadSummaries[appId] = summary;
-
-                if (toastAllowed)
-                {
-                    ToastBurstState burst;
-                    if (!_bursts.TryGetValue(appId, out burst))
-                    {
-                        burst = new ToastBurstState();
-                        _bursts[appId] = burst;
-                    }
-                    burst.PendingCount += count;
-                    if (!string.IsNullOrEmpty(summary))
-                        burst.LatestSummary = summary;
-                    burst.HasPending = true;
-
-                    DateTime nowUtc = DateTime.UtcNow;
-                    if ((nowUtc - burst.LastSentUtc).TotalSeconds >= ToastThrottleSeconds)
-                    {
-                        burst.FlushDueUtc = nowUtc;
-                    }
-                    else
-                    {
-                        burst.FlushDueUtc = burst.LastSentUtc.AddSeconds(ToastThrottleSeconds);
-                    }
-                }
             }
 
             Action unreadHandler = UnreadStateChanged;
             if (unreadHandler != null) unreadHandler();
-
-            FlushDueToasts();
-        }
-
-        private void FlushDueToasts()
-        {
-            List<ChatMessageToastEventArgs> toFire = new List<ChatMessageToastEventArgs>();
-            DateTime nowUtc = DateTime.UtcNow;
-            DockConfig cfg = _getConfig != null ? _getConfig() : null;
-
-            lock (_lock)
-            {
-                foreach (KeyValuePair<string, ToastBurstState> kv in _bursts)
-                {
-                    ToastBurstState b = kv.Value;
-                    if (!b.HasPending || b.FlushDueUtc > nowUtc) continue;
-
-                    b.HasPending = false;
-                    b.LastSentUtc = nowUtc;
-                    int cnt = b.PendingCount;
-                    string summary = b.LatestSummary;
-                    b.PendingCount = 0;
-
-                    if (cfg != null && cfg.DoNotDisturb) continue;
-                    ManagedAppState st = _getState != null ? _getState(kv.Key) : null;
-                    if (st == null || st.Config == null) continue;
-
-                    ChatMessageToastEventArgs ev = new ChatMessageToastEventArgs();
-                    ev.AppId = kv.Key;
-                    ev.WindowName = string.IsNullOrEmpty(st.Config.Name) ? st.Config.ProcessName : st.Config.Name;
-                    ev.IconSource = st.IconSource;
-                    ev.Count = Math.Max(1, cnt);
-                    ev.Summary = summary ?? string.Empty;
-                    toFire.Add(ev);
-                }
-            }
-
-            Action<ChatMessageToastEventArgs> handler = ChatMessageToastRequested;
-            if (handler != null)
-            {
-                for (int i = 0; i < toFire.Count; i++)
-                {
-                    handler(toFire[i]);
-                }
-            }
         }
 
         public void Dispose()
@@ -463,10 +370,10 @@ namespace WindowDockHub
             _disposed = true;
             lock (_lock)
             {
-                if (_titleAndThrottleTimer != null)
+                if (_titlePollTimer != null)
                 {
-                    _titleAndThrottleTimer.Dispose();
-                    _titleAndThrottleTimer = null;
+                    _titlePollTimer.Dispose();
+                    _titlePollTimer = null;
                 }
             }
             _packager.Dispose();

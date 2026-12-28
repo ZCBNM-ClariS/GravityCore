@@ -6,7 +6,7 @@
 
 简体中文 | [English](README_EN.md)
 
-[![Version](https://img.shields.io/badge/version-v1.2.4-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
+[![Version](https://img.shields.io/badge/version-v1.2.5-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6.svg)](#系统要求)
 [![Framework](https://img.shields.io/badge/.NET-Framework%204.x%20(C%23%205.0)-512BD4.svg)](#从源码构建)
 [![License](https://img.shields.io/badge/license-MIT-22C55E.svg)](LICENSE)
@@ -44,7 +44,7 @@
 
 - **可扩展 AI 状态规则（`AiStatusProviders.cs`）**：内置 Antigravity（官方全局 Hook `scripts/gravitycore_status_hook.js`）、Google Gemini（原生日志尾读 + WebView2 DOM 探测）、ChatGPT / OpenAI、Claude、DeepSeek、Kimi / Moonshot 与代理工具规则，支持自定义匹配规则。
 - **代理内核广泛兼容（`AppStatusMonitor.cs`）**：纯本地零外网流量探测，兼容 `FlClashCore`、`verge-mihomo`、`verge-mihomo-alpha`、`mihomo`、`mihomo-alpha`、`clash-meta`、`clash-verge`、`clash-nyanpasu`、`clash-core`、`clash-win64`、`clash-rs`、`clash` 等常见内核进程名与 `Wintun` / `Meta Tunnel` / `Mihomo` 网卡；若代理已开启且本地端口 TCP 连通，避免误报异常。
-- **浏览器零配置监测 + 托盘深色通知卡片（`BrowserMonitorService.cs` / `TrayToastWindow.cs`）**：默认无需安装扩展即可监测下载与未读通知，右下角弹出深色轻量提醒卡片（含网站 Favicon、标题/域名与通知条数，点击直达对应应用）；同时提供可选伴侣扩展 `browser_extension/` 推送精确进度。
+- **浏览器零配置角标监测（`BrowserMonitorService.cs`）**：默认无需安装扩展即可同步侧栏下载进度环与未读数字角标，同时不拦截或转发各软件自身的原生通知；可选伴侣扩展 `browser_extension/` 推送精确进度。
 
 ### 2. 流畅窗口聚合与交互体验
 
@@ -71,7 +71,7 @@
 - **跨应用拖拽悬停切换**：拖拽文件或文本经过侧栏图标并短暂停留即可自动切换至目标应用完成投递。
 - **应用内重启纯黑转圈加载遮罩（`RestartOverlayWindow.cs`）**：重启原生应用或 WebView2 容器时平滑覆盖纯黑加载动画，避免窗口重建过程闪烁。
 - **后台休眠与内存保护（`HibernationManager.cs`）**：闲置超时的后台应用自动执行 WebView2 冻结或原生进程 EcoQoS 与工作集裁剪，切回时即时唤醒；存在活跃任务、代理中、下载中或白名单应用自动豁免。
-- **免打扰 / 专注模式**：一键屏蔽所有内嵌浏览器未读红点与右下角弹窗提醒。
+- **免打扰 / 专注模式**：静默引力核内置的非紧急提示（不影响各软件原生通知与侧栏角标）。
 - **窗口生命周期与系统集成**：关闭最小化到系统托盘、单实例保护、开机自启与静默启动到托盘、记忆上次活跃应用与分屏比例，以及系统托盘悬停控制卡片（含原生托盘右键菜单透传）。
 
 ### 4. 内置设置、双语切换与现代安装程序
@@ -184,7 +184,7 @@ GravityCore/
 │   ├── SplitPickerDialog.cs         # 分屏选择与工作区预设弹窗
 │   ├── SplitSwapOverlayWindow.cs    # 分屏居中悬浮一键对调按钮（跨 Win32/WebView2 空域）
 │   ├── Theme.cs                     # 深/浅色主题色板与矢量图标
-│   ├── TrayToastWindow.cs           # 右下角深色轻量通知提醒卡片
+│   ├── TrayToastWindow.cs           # 轻量卡片垂直堆叠定位管理器（用于资料收集结果提示）
 │   ├── UpdateDialog.cs              # 检查更新与下载安装弹窗
 │   ├── UpdateService.cs             # GitHub Releases 检查与下载服务
 │   ├── WebViewPane.cs               # 内置 WebView2 容器（保留原生宽度的 Gemini 等）

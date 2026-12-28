@@ -236,7 +236,7 @@ namespace WindowDockHub
             Add("settings.auto_attach", "启动时自动接管已运行窗口", "Auto-attach running windows on startup");
             Add("settings.consolidate_tray", "收拢已嵌入应用的系统托盘图标", "Consolidate embedded app tray icons");
             Add("settings.dnd", "免打扰 / 专注模式", "Do Not Disturb / Focus Mode");
-            Add("settings.dnd_desc", "屏蔽所有内嵌浏览器未读红点与右下角弹窗提醒", "Suppress browser unread badges and tray popups");
+            Add("settings.dnd_desc", "静默引力核内置的非紧急提示（不影响各软件原生通知与侧栏角标）", "Mute GravityCore's non-urgent built-in hints (native app notifications & sidebar badges stay enabled)");
 
             Add("settings.sec_performance", "休眠与内存保护", "Hibernation & Memory Protection");
             Add("settings.hibernate_enable", "启用后台休眠保护", "Enable background hibernation");
@@ -447,14 +447,7 @@ namespace WindowDockHub
             Add("toast.wechat_autobind_ok", "已自动识别并绑定「{0}」的图片缓存目录", "Auto-detected and bound image cache folder for \"{0}\"");
             Add("toast.wechat_autobind_ok_with_file", "已自动绑定「{0}」的图片缓存与同账号文件目录", "Auto-bound image cache & account file folder for \"{0}\"");
 
-            // Unified tray notifications (v1.2.4)
-            Add("toast.ai_done", "完成任务", "Task completed");
-            Add("toast.ai_waiting", "等待你的回答", "Waiting for your reply");
-            Add("toast.download_done", "下载完成", "Download complete");
-            Add("toast.download_done_file", "下载完成：{0}", "Downloaded: {0}");
-            Add("toast.app_error_title", "{0} 异常提醒", "{0} Error Alert");
-            Add("toast.app_not_responding", "窗口未响应，请切换查看", "Window is not responding — click to inspect");
-            Add("toast.app_error_fallback", "检测到错误弹窗或异常提示", "Error dialog or alert detected");
+            // Collector & status notifications (v1.2.5: embedded app tray toast forwarding removed)
         }
 
         private static void InitEn()
