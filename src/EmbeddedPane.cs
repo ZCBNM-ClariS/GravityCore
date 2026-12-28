@@ -735,6 +735,23 @@ namespace WindowDockHub
             if (!IsValid) return false;
             try
             {
+                IntPtr fg = NativeMethods.GetForegroundWindow();
+                if (HostHwnd != IntPtr.Zero && fg != HostHwnd && !IsWindowInSubtree(ChildHwnd, fg))
+                    return false;
+
+                // If host thread still owns keyboard focus on HostHwnd/PaneHwnd, force handoff to child
+                uint hostTid = NativeMethods.GetCurrentThreadId();
+                if (hostTid != 0)
+                {
+                    NativeMethods.GUITHREADINFO hostInfo = new NativeMethods.GUITHREADINFO();
+                    hostInfo.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.GUITHREADINFO));
+                    if (NativeMethods.GetGUIThreadInfo(hostTid, ref hostInfo))
+                    {
+                        if (hostInfo.hwndFocus == HostHwnd || hostInfo.hwndFocus == PaneHwnd)
+                            return false;
+                    }
+                }
+
                 uint pid;
                 uint targetTid = NativeMethods.GetWindowThreadProcessId(ChildHwnd, out pid);
                 if (targetTid == 0) return false;
@@ -779,6 +796,7 @@ namespace WindowDockHub
                         IsWindowInSubtree(rootChild, info.hwndFocus) &&
                         NativeMethods.IsWindow(info.hwndFocus) &&
                         NativeMethods.IsWindowVisible(info.hwndFocus) &&
+                        NativeMethods.IsWindowEnabled(info.hwndFocus) &&
                         !IsLegacyOrDummyChild(info.hwndFocus))
                     {
                         return info.hwndFocus;
@@ -787,7 +805,65 @@ namespace WindowDockHub
             }
             catch { }
 
+            // Non-Chromium apps (e.g. WeChat 4.x Qt, Win32): prefer a visible, enabled non-dummy child input control
+            try
+            {
+                IntPtr best = IntPtr.Zero;
+                int bestArea = -1;
+                NativeMethods.EnumChildWindows(rootChild, delegate(IntPtr ch, IntPtr lp)
+                {
+                    if (ch == IntPtr.Zero || !NativeMethods.IsWindowVisible(ch) || !NativeMethods.IsWindowEnabled(ch))
+                        return true;
+                    if (IsLegacyOrDummyChild(ch))
+                        return true;
+                    string cls = GetWindowClassNameSafe(ch);
+                    if (cls.IndexOf("Edit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        cls.IndexOf("RichEdit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        cls.IndexOf("Scintilla", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        best = ch;
+                        return false;
+                    }
+                    NativeMethods.RECT cr;
+                    if (NativeMethods.GetClientRect(ch, out cr))
+                    {
+                        int area = Math.Max(0, cr.Right - cr.Left) * Math.Max(0, cr.Bottom - cr.Top);
+                        if (area > bestArea && area >= 20000)
+                        {
+                            bestArea = area;
+                            best = ch;
+                        }
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                if (best != IntPtr.Zero) return best;
+            }
+            catch { }
+
             return rootChild;
+        }
+
+        private static void WakeImeContext(IntPtr targetHwnd)
+        {
+            if (targetHwnd == IntPtr.Zero || !NativeMethods.IsWindow(targetHwnd)) return;
+            try
+            {
+                IntPtr himc = NativeMethods.ImmGetContext(targetHwnd);
+                if (himc == IntPtr.Zero)
+                {
+                    NativeMethods.ImmAssociateContextEx(targetHwnd, IntPtr.Zero, NativeMethods.IACE_DEFAULT);
+                }
+                else
+                {
+                    NativeMethods.ImmReleaseContext(targetHwnd, himc);
+                }
+                NativeMethods.PostMessage(
+                    targetHwnd,
+                    NativeMethods.WM_IME_SETCONTEXT,
+                    new IntPtr(1),
+                    new IntPtr(NativeMethods.ISC_SHOWUIALL));
+            }
+            catch { }
         }
 
         public bool FocusChild()
@@ -807,24 +883,8 @@ namespace WindowDockHub
                 uint curTid = NativeMethods.GetCurrentThreadId();
                 IntPtr focusTarget = FindPreferredFocusTarget(ChildHwnd, targetTid);
 
-                // Skip redundant AttachThreadInput/SetFocus when focus is already on the exact target to avoid disrupting TSF.
-                bool alreadyFocused = false;
-                try
-                {
-                    if (targetTid != 0)
-                    {
-                        NativeMethods.GUITHREADINFO info = new NativeMethods.GUITHREADINFO();
-                        info.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.GUITHREADINFO));
-                        if (NativeMethods.GetGUIThreadInfo(targetTid, ref info) &&
-                            info.hwndFocus == focusTarget &&
-                            focusTarget != IntPtr.Zero)
-                        {
-                            alreadyFocused = true;
-                        }
-                    }
-                }
-                catch { }
-
+                // Skip redundant AttachThreadInput/SetFocus only when host+child both confirm exact focus
+                bool alreadyFocused = HasCorrectKeyboardFocus() && focusTarget != IntPtr.Zero;
                 bool focused = alreadyFocused;
                 if (!alreadyFocused)
                 {
@@ -859,6 +919,11 @@ namespace WindowDockHub
                     {
                         NativeMethods.PostMessage(ChildHwnd, NativeMethods.WM_NCACTIVATE, new IntPtr(1), IntPtr.Zero);
                     }
+
+                    // Re-associate & wake target IME/TSF context so Shift toggles CN/EN reliably after switching panes
+                    WakeImeContext(focusTarget);
+                    if (focusTarget != ChildHwnd)
+                        WakeImeContext(ChildHwnd);
                 }
 
                 SyncScreenPos(forceSyncPos);

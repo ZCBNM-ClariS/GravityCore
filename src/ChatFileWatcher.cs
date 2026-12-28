@@ -34,6 +34,11 @@ namespace WindowDockHub
             "_thumb", "-thumb", ".thumb", "_small", "-small", "_t"
         };
 
+        private static readonly string[] HdSuffixes = new string[]
+        {
+            "_h", "_hd", "_raw", "_o"
+        };
+
         private class PendingItem
         {
             public string AppId;
@@ -55,21 +60,32 @@ namespace WindowDockHub
 
         private readonly Func<string, string, bool> _hasFileAnchorMatch;
         private readonly Action<string> _requestImmediateTextScan;
+        private readonly Func<string> _getWeChatV2AesKey;
         private readonly Dictionary<string, AppWatchContext> _contexts = new Dictionary<string, AppWatchContext>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, PendingItem> _pending = new Dictionary<string, PendingItem>(StringComparer.OrdinalIgnoreCase);
         private readonly object _syncLock = new object();
+        private DateTime _lastV2KeyHintUtc = DateTime.MinValue;
         private Timer _debounceTimer;
         private bool _disposed;
 
         public ChatFileWatcher()
-            : this(null, null)
+            : this(null, null, null)
         {
         }
 
         public ChatFileWatcher(Func<string, string, bool> hasFileAnchorMatch, Action<string> requestImmediateTextScan)
+            : this(hasFileAnchorMatch, requestImmediateTextScan, null)
+        {
+        }
+
+        public ChatFileWatcher(
+            Func<string, string, bool> hasFileAnchorMatch,
+            Action<string> requestImmediateTextScan,
+            Func<string> getWeChatV2AesKey)
         {
             _hasFileAnchorMatch = hasFileAnchorMatch;
             _requestImmediateTextScan = requestImmediateTextScan;
+            _getWeChatV2AesKey = getWeChatV2AesKey;
         }
 
         public static bool IsIsolatedImageDirectory(string path)
@@ -176,7 +192,7 @@ namespace WindowDockHub
                     FileSystemWatcher fsw = new FileSystemWatcher(dir);
                     fsw.IncludeSubdirectories = true;
                     fsw.InternalBufferSize = 65536;
-                    fsw.NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite;
+                    fsw.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime;
                     string capAppId = ctx.AppId;
                     fsw.Created += delegate(object s, FileSystemEventArgs e) { EnqueuePath(capAppId, e.FullPath); };
                     fsw.Changed += delegate(object s, FileSystemEventArgs e) { EnqueuePath(capAppId, e.FullPath); };
@@ -426,10 +442,32 @@ namespace WindowDockHub
 
         private void ArchiveImageCandidate(AppWatchContext ctx, string sourcePath)
         {
-            ChatImageDecodeResult decoded = ChatImageDecoder.TryDecodeFile(sourcePath);
+            string v2Key = _getWeChatV2AesKey != null ? _getWeChatV2AesKey() : string.Empty;
+            ChatImageDecodeResult decoded = ChatImageDecoder.TryDecodeFile(sourcePath, v2Key);
             if (decoded == null || !decoded.Success || decoded.Data == null || decoded.Data.Length == 0)
+            {
+                if (decoded != null && decoded.NeedsV2AesKey)
+                {
+                    DateTime nowUtc = DateTime.UtcNow;
+                    bool shouldLog = false;
+                    lock (_syncLock)
+                    {
+                        if ((nowUtc - _lastV2KeyHintUtc).TotalMinutes >= 10)
+                        {
+                            _lastV2KeyHintUtc = nowUtc;
+                            shouldLog = true;
+                        }
+                    }
+                    if (shouldLog)
+                    {
+                        Logger.Info("WeChat 4.x V2 encrypted .dat detected (" + Path.GetFileName(sourcePath) + "); set the 16-char WeChat V2 AES key in Settings to decrypt automatically.");
+                    }
+                }
                 return;
+            }
 
+            string origFileName = Path.GetFileName(sourcePath);
+            int newTier = GetImageQualityTier(origFileName);
             string hash = ChatImageDecoder.ComputeSha256Hex(decoded.Data);
             string logicalKey = ComputeImageLogicalKey(sourcePath);
 
@@ -444,9 +482,12 @@ namespace WindowDockHub
                 StagedFileRecord existing;
                 if (!string.IsNullOrEmpty(logicalKey) && ctx.ImageByLogicalKey.TryGetValue(logicalKey, out existing))
                 {
-                    if (decoded.Data.Length > existing.SizeBytes)
+                    int existingTier = GetImageQualityTier(existing.OriginalFileName);
+                    bool shouldReplace = (newTier > existingTier) ||
+                                         (newTier == existingTier && decoded.Data.Length > existing.SizeBytes);
+                    if (shouldReplace)
                     {
-                        // Original/larger image overwrites thumbnail
+                        // Higher quality (*_h.dat > *.dat > *_t.dat) or larger same-tier image overwrites previous
                         string existingAbs = Path.Combine(stageDir, existing.StoredRelativePath.Replace('/', Path.DirectorySeparatorChar));
                         string newBase = Path.GetFileNameWithoutExtension(existingAbs) + decoded.Extension;
                         string newAbs = Path.Combine(imgDir, newBase);
@@ -461,7 +502,7 @@ namespace WindowDockHub
                         existing.Sha256 = hash;
                         existing.SizeBytes = decoded.Data.Length;
                         existing.StoredRelativePath = newRel;
-                        existing.OriginalFileName = Path.GetFileName(sourcePath);
+                        existing.OriginalFileName = origFileName;
                         existing.TimestampTicksLocal = DateTime.Now.Ticks;
 
                         ctx.KnownHashes.Add(hash);
@@ -470,7 +511,7 @@ namespace WindowDockHub
                     }
                     else
                     {
-                        // Smaller thumbnail ignored when larger image is already archived
+                        // Lower-quality thumbnail ignored when higher-quality image is already archived
                         return;
                     }
                 }
@@ -488,7 +529,7 @@ namespace WindowDockHub
                 rec.Sha256 = hash;
                 rec.LogicalKey = logicalKey;
                 rec.StoredRelativePath = relPath;
-                rec.OriginalFileName = Path.GetFileName(sourcePath);
+                rec.OriginalFileName = origFileName;
                 rec.SizeBytes = decoded.Data.Length;
 
                 ctx.KnownHashes.Add(hash);
@@ -498,7 +539,25 @@ namespace WindowDockHub
             }
         }
 
-        private static string ComputeImageLogicalKey(string fullPath)
+        public static int GetImageQualityTier(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName)) return 2;
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            if (string.IsNullOrEmpty(stem)) return 2;
+            string s = stem.ToLowerInvariant();
+            for (int i = 0; i < HdSuffixes.Length; i++)
+            {
+                if (s.EndsWith(HdSuffixes[i], StringComparison.Ordinal)) return 3;
+            }
+            if (s.StartsWith("thumb_", StringComparison.Ordinal)) return 1;
+            for (int i = 0; i < ThumbSuffixes.Length; i++)
+            {
+                if (s.EndsWith(ThumbSuffixes[i], StringComparison.Ordinal)) return 1;
+            }
+            return 2;
+        }
+
+        public static string ComputeImageLogicalKey(string fullPath)
         {
             try
             {
@@ -514,12 +573,25 @@ namespace WindowDockHub
                 string s = stem.ToLowerInvariant();
                 if (s.StartsWith("thumb_", StringComparison.Ordinal))
                     s = s.Substring(6);
-                for (int i = 0; i < ThumbSuffixes.Length; i++)
+                bool stripped = false;
+                for (int i = 0; i < HdSuffixes.Length; i++)
                 {
-                    if (s.EndsWith(ThumbSuffixes[i], StringComparison.Ordinal))
+                    if (s.EndsWith(HdSuffixes[i], StringComparison.Ordinal))
                     {
-                        s = s.Substring(0, s.Length - ThumbSuffixes[i].Length);
+                        s = s.Substring(0, s.Length - HdSuffixes[i].Length);
+                        stripped = true;
                         break;
+                    }
+                }
+                if (!stripped)
+                {
+                    for (int i = 0; i < ThumbSuffixes.Length; i++)
+                    {
+                        if (s.EndsWith(ThumbSuffixes[i], StringComparison.Ordinal))
+                        {
+                            s = s.Substring(0, s.Length - ThumbSuffixes[i].Length);
+                            break;
+                        }
                     }
                 }
                 if (string.IsNullOrEmpty(s)) return string.Empty;
@@ -572,9 +644,18 @@ namespace WindowDockHub
                     if (rec.Category == "images" && !string.IsNullOrEmpty(rec.LogicalKey))
                     {
                         StagedFileRecord prev;
-                        if (!ctx.ImageByLogicalKey.TryGetValue(rec.LogicalKey, out prev) || rec.SizeBytes >= prev.SizeBytes)
+                        if (!ctx.ImageByLogicalKey.TryGetValue(rec.LogicalKey, out prev))
                         {
                             ctx.ImageByLogicalKey[rec.LogicalKey] = rec;
+                        }
+                        else
+                        {
+                            int rt = GetImageQualityTier(rec.OriginalFileName);
+                            int pt = GetImageQualityTier(prev.OriginalFileName);
+                            if (rt > pt || (rt == pt && rec.SizeBytes >= prev.SizeBytes))
+                            {
+                                ctx.ImageByLogicalKey[rec.LogicalKey] = rec;
+                            }
                         }
                     }
                 }
@@ -623,9 +704,18 @@ namespace WindowDockHub
                     if (!File.Exists(abs)) continue;
                     string dedupKey = !string.IsNullOrEmpty(rec.LogicalKey) ? (rec.Category + "|" + rec.LogicalKey) : rec.StoredRelativePath;
                     StagedFileRecord prev;
-                    if (!latestByPath.TryGetValue(dedupKey, out prev) || rec.SizeBytes >= prev.SizeBytes)
+                    if (!latestByPath.TryGetValue(dedupKey, out prev))
                     {
                         latestByPath[dedupKey] = rec;
+                    }
+                    else
+                    {
+                        int rt = rec.Category == "images" ? GetImageQualityTier(rec.OriginalFileName) : 2;
+                        int pt = prev.Category == "images" ? GetImageQualityTier(prev.OriginalFileName) : 2;
+                        if (rt > pt || (rt == pt && rec.SizeBytes >= prev.SizeBytes))
+                        {
+                            latestByPath[dedupKey] = rec;
+                        }
                     }
                 }
             }

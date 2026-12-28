@@ -207,9 +207,16 @@ namespace WindowDockHub
         public const uint WM_SYSKEYUP = 0x0105;
         public const int WH_KEYBOARD_LL = 13;
         public const int WH_MOUSE_LL = 14;
+        public const int VK_SHIFT = 0x10;
+        public const int VK_LSHIFT = 0xA0;
+        public const int VK_RSHIFT = 0xA1;
         public const int VK_LMENU = 0xA4;
         public const int VK_RMENU = 0xA5;
         public const int VK_MENU = 0x12;
+        public const int VK_PROCESSKEY = 0xE5;
+        public const uint IACE_DEFAULT = 0x0010;
+        public const uint WM_IME_SETCONTEXT = 0x0281;
+        public const int ISC_SHOWUIALL = unchecked((int)0xC000000F);
         public const uint PROCESS_SET_INFORMATION = 0x0200;
         public const uint PROCESS_SET_QUOTA = 0x0100;
         public const uint BELOW_NORMAL_PRIORITY_CLASS = 0x00004000;
@@ -624,6 +631,15 @@ namespace WindowDockHub
 
         [DllImport("user32.dll")]
         public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("imm32.dll")]
+        public static extern IntPtr ImmGetContext(IntPtr hWnd);
+
+        [DllImport("imm32.dll")]
+        public static extern bool ImmReleaseContext(IntPtr hWnd, IntPtr hIMC);
+
+        [DllImport("imm32.dll")]
+        public static extern bool ImmAssociateContextEx(IntPtr hWnd, IntPtr hIMC, uint dwFlags);
 
         [DllImport("kernel32.dll")]
         public static extern uint GetCurrentThreadId();

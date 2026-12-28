@@ -1503,7 +1503,7 @@ namespace WindowDockHub
         {
             OpenFileDialog dlg = new OpenFileDialog();
             dlg.Filter = "程序与快捷方式 (*.exe;*.lnk)|*.exe;*.lnk|所有文件 (*.*)|*.*";
-            if (dlg.ShowDialog() == true)
+            if (dlg.ShowDialog(this) == true)
             {
                 string args;
                 string target = NativeMethods.ResolveShortcutTarget(dlg.FileName, out args);

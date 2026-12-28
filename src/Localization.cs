@@ -399,6 +399,10 @@ namespace WindowDockHub
             Add("collector.autobind_bound", "已自动绑定：{0}", "Auto-bound: {0}");
             Add("collector.autobind_no_root", "未探测到微信图片缓存根目录，请先登录微信或手动添加目录", "WeChat cache root not detected. Sign in to WeChat or add a folder manually.");
             Add("collector.autobind_pending_enable", "开启「启用资料收集」并保存后，群内出现新照片将自动锁定目录", "Enable data collection and save to auto-lock folder when a new photo arrives.");
+            Add("collector.v2_key_title", "微信 4.x V2 图片解密密钥（可选，16 位）", "WeChat 4.x V2 Image AES Key (optional, 16 chars)");
+            Add("collector.v2_key_desc", "新版微信 4.x 加密 .dat 图片（V2 格式）需要填写账号对应的 16 位 AES 密钥方可自动解密；留空时仅跳过 V2 图片，不注入微信进程。", "Newer WeChat 4.x V2 encrypted .dat images require your account's 16-char AES key to decode automatically. Leave blank to skip V2 images without process injection.");
+            Add("collector.v2_key_placeholder", "输入 16 位 AES 密钥（或 32 位 Hex）", "Enter 16-char AES key (or 32-char hex)");
+            Add("collector.v2_key_saved", "微信 V2 解密密钥已保存", "WeChat V2 AES key saved");
             Add("collector.schedules", "打包时间段（按系统本地时间，初始为空）", "Schedule Slots (local time, empty by default)");
             Add("collector.add_slot", "+ 添加时段", "+ Add Slot");
             Add("collector.edit_slot", "保存修改", "Update");

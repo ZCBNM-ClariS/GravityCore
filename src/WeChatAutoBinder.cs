@@ -39,7 +39,7 @@ namespace WindowDockHub
 
         private static readonly HashSet<string> ExcludedAccountDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "All Users", "Applet", "WMPF", "Backup", "BackupFiles", "temp", "config"
+            "All Users", "all_users", "Applet", "WMPF", "Backup", "BackupFiles", "temp", "config"
         };
 
         private static readonly HashSet<string> ReservedAttachChildNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -221,7 +221,7 @@ namespace WindowDockHub
             TryReadRegString(Registry.CurrentUser, @"Software\Tencent\Weixin", "FileSavePath", addBase);
             TryReadRegString(Registry.CurrentUser, @"Software\Tencent\Weixin", "DataPath", addBase);
 
-            // 3. WeChat 3ebffe94.ini config file
+            // 3. WeChat 3.x & 4.x (xwechat) .ini config files
             if (!string.IsNullOrEmpty(appData))
             {
                 try
@@ -234,6 +234,43 @@ namespace WindowDockHub
                     }
                 }
                 catch { }
+
+                string[] xwechatIniDirs = new string[]
+                {
+                    Path.Combine(appData, @"Tencent\xwechat\config"),
+                    Path.Combine(appData, @"Tencent\xwechat\All Users\config")
+                };
+                for (int d = 0; d < xwechatIniDirs.Length; d++)
+                {
+                    try
+                    {
+                        if (!Directory.Exists(xwechatIniDirs[d])) continue;
+                        string[] iniFiles = Directory.GetFiles(xwechatIniDirs[d], "*.ini");
+                        for (int k = 0; k < iniFiles.Length; k++)
+                        {
+                            try
+                            {
+                                string content = File.ReadAllText(iniFiles[k]);
+                                if (string.IsNullOrEmpty(content)) continue;
+                                string[] lines = content.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                                for (int l = 0; l < lines.Length; l++)
+                                {
+                                    string line = lines[l].Trim().Trim('"');
+                                    if (string.IsNullOrEmpty(line)) continue;
+                                    if (string.Equals(line, "MyDocument:", StringComparison.OrdinalIgnoreCase) ||
+                                        line.IndexOf(":\\", StringComparison.Ordinal) == 1 ||
+                                        line.IndexOf(":/", StringComparison.Ordinal) == 1 ||
+                                        line.StartsWith("\\\\", StringComparison.Ordinal))
+                                    {
+                                        addBase(line.Replace('/', '\\'));
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                    catch { }
+                }
             }
 
             // 4. Default MyDocuments paths
@@ -242,6 +279,30 @@ namespace WindowDockHub
                 addBase(Path.Combine(docs, "WeChat Files"));
                 addBase(Path.Combine(docs, "xwechat_files"));
             }
+
+            // 5. All local fixed drives (e.g. C:\, D:\, E:\, F:\, G:\ ...)
+            try
+            {
+                DriveInfo[] drives = DriveInfo.GetDrives();
+                for (int i = 0; i < drives.Length; i++)
+                {
+                    try
+                    {
+                        DriveInfo di = drives[i];
+                        if (di == null || di.DriveType != DriveType.Fixed || !di.IsReady) continue;
+                        string driveRoot = di.RootDirectory.FullName;
+                        if (string.IsNullOrEmpty(driveRoot)) continue;
+
+                        string xwRoot = Path.Combine(driveRoot, "xwechat_files");
+                        if (Directory.Exists(xwRoot) && seenBase.Add(xwRoot)) baseDirs.Add(xwRoot);
+
+                        string wcRoot = Path.Combine(driveRoot, "WeChat Files");
+                        if (Directory.Exists(wcRoot) && seenBase.Add(wcRoot)) baseDirs.Add(wcRoot);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
 
             for (int i = 0; i < baseDirs.Count; i++)
             {
@@ -402,7 +463,7 @@ namespace WindowDockHub
                             FileSystemWatcher fsw = new FileSystemWatcher(root);
                             fsw.IncludeSubdirectories = true;
                             fsw.InternalBufferSize = 65536;
-                            fsw.NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite;
+                            fsw.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime;
                             fsw.Created += OnAttachFileEvent;
                             fsw.Changed += OnAttachFileEvent;
                             fsw.Renamed += OnAttachFileRenamed;

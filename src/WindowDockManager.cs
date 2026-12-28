@@ -124,6 +124,7 @@ namespace WindowDockHub
         public event Action LayoutConfigChanged;
         public event Action BackdropSettingChanged;
         public event Action HostRestoreRequested;
+        public Func<bool> TryBringActiveModalToFront { get; set; }
 
         public DockConfig Config
         {
@@ -2754,6 +2755,10 @@ namespace WindowDockHub
                 NativeMethods.ShowWindow(_hostHwnd, NativeMethods.SW_RESTORE);
             else if (!NativeMethods.IsWindowVisible(_hostHwnd))
                 NativeMethods.ShowWindow(_hostHwnd, NativeMethods.SW_SHOW);
+
+            if (TryBringActiveModalToFront != null && TryBringActiveModalToFront())
+                return;
+
             NativeMethods.ForceForeground(_hostHwnd);
         }
 

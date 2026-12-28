@@ -812,6 +812,9 @@ namespace WindowDockHub
         [DataMember]
         public ChatMailAuthConfig ChatMailAuth { get; set; }
 
+        [DataMember]
+        public string WeChatV2AesKey { get; set; }
+
         public DockConfig()
         {
             Apps = new List<AppItemConfig>();
@@ -862,6 +865,7 @@ namespace WindowDockHub
             HibernationWhitelistAppIds = new List<string>();
             AiStatusRules = AppStatusRegistry.CreateDefaultRules();
             ChatMailAuth = new ChatMailAuthConfig();
+            WeChatV2AesKey = string.Empty;
         }
 
         public static List<HotkeyBindingConfig> CreateDefaultHotkeys()
@@ -1147,7 +1151,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.2.2";
+        public const string AppVersion = "1.2.3";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
@@ -1401,6 +1405,11 @@ namespace WindowDockHub
             if (cfg.ChatMailAuth.SmtpPort <= 0 || cfg.ChatMailAuth.SmtpPort > 65535)
             {
                 cfg.ChatMailAuth.SmtpPort = 587;
+                changed = true;
+            }
+            if (cfg.WeChatV2AesKey == null)
+            {
+                cfg.WeChatV2AesKey = string.Empty;
                 changed = true;
             }
             AppStatusRegistry.LoadRules(cfg.AiStatusRules);

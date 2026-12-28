@@ -191,6 +191,14 @@ namespace WindowDockHub
             {
                 uint msg = (uint)wParam.ToInt64();
                 NativeMethods.KBDLLHOOKSTRUCT kb = (NativeMethods.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(NativeMethods.KBDLLHOOKSTRUCT));
+                // Never intercept or interfere with Shift / IME composition keys
+                if (kb.vkCode == NativeMethods.VK_SHIFT ||
+                    kb.vkCode == NativeMethods.VK_LSHIFT ||
+                    kb.vkCode == NativeMethods.VK_RSHIFT ||
+                    kb.vkCode == NativeMethods.VK_PROCESSKEY)
+                {
+                    return NativeMethods.CallNextHookEx(_keyHook, nCode, wParam, lParam);
+                }
                 bool isAltKey = (kb.vkCode == NativeMethods.VK_LMENU || kb.vkCode == NativeMethods.VK_RMENU || kb.vkCode == NativeMethods.VK_MENU);
                 if (isAltKey)
                 {

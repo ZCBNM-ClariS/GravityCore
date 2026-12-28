@@ -118,7 +118,12 @@ namespace WindowDockHub
         private FullscreenHoverRailWindow _hoverRailWin;
         private DispatcherTimer _hoverRailHideTimer;
         private bool _hoverEdgeOrRail;
-        private bool _isAnyModalOpen;
+        private readonly List<Window> _activeModals = new List<Window>();
+        private bool _bringingModalToFront;
+        private bool _isAnyModalOpen
+        {
+            get { return _activeModals.Count > 0; }
+        }
         private bool _isContextMenuOpen;
 
         private ShellTrayIcon _trayIcon;
@@ -158,6 +163,7 @@ namespace WindowDockHub
             _manager.LayoutConfigChanged += OnLayoutConfigChanged;
             _manager.BackdropSettingChanged += OnBackdropSettingChanged;
             _manager.HostRestoreRequested += OnHostRestoreRequested;
+            _manager.TryBringActiveModalToFront = BringActiveModalToFront;
             _manager.StatusMessage += ShowStatusBanner;
             L.LanguageChanged += OnLanguageChanged;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -299,7 +305,27 @@ namespace WindowDockHub
             SourceInitialized += OnSourceInitialized;
             Loaded += OnLoaded;
             Closing += OnClosing;
-            StateChanged += delegate(object s, EventArgs e) { SyncSplitSwapOverlayVisibilityAndPos(); };
+            Activated += delegate(object s, EventArgs e)
+            {
+                if (_isAnyModalOpen)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        BringActiveModalToFront();
+                    }));
+                }
+            };
+            StateChanged += delegate(object s, EventArgs e)
+            {
+                SyncSplitSwapOverlayVisibilityAndPos();
+                if (_isAnyModalOpen && WindowState != WindowState.Minimized)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        BringActiveModalToFront();
+                    }));
+                }
+            };
             IsVisibleChanged += delegate(object s, DependencyPropertyChangedEventArgs e) { SyncSplitSwapOverlayVisibilityAndPos(); };
         }
 
@@ -2144,18 +2170,126 @@ namespace WindowDockHub
             menu.Show();
         }
 
-        private void OpenChatCollectorDialog(AppItemConfig appCfg)
+        private Window GetTopActiveModal()
         {
-            if (appCfg == null) return;
-            _isAnyModalOpen = true;
+            for (int i = _activeModals.Count - 1; i >= 0; i--)
+            {
+                Window w = _activeModals[i];
+                if (w != null) return w;
+            }
+            return null;
+        }
+
+        private bool BringActiveModalToFront()
+        {
+            Window modal = GetTopActiveModal();
+            if (modal == null) return false;
+            if (_bringingModalToFront) return true;
+            _bringingModalToFront = true;
+            try
+            {
+                if (modal.WindowState == WindowState.Minimized)
+                {
+                    modal.WindowState = WindowState.Normal;
+                }
+                IntPtr mh = new WindowInteropHelper(modal).Handle;
+                if (mh != IntPtr.Zero && NativeMethods.IsWindow(mh))
+                {
+                    if (NativeMethods.IsIconic(mh))
+                        NativeMethods.ShowWindow(mh, NativeMethods.SW_RESTORE);
+                    NativeMethods.SetWindowPos(
+                        mh,
+                        NativeMethods.HWND_TOP,
+                        0, 0, 0, 0,
+                        NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_SHOWWINDOW);
+                    NativeMethods.ForceForeground(mh);
+                }
+                modal.Activate();
+                modal.BringIntoView();
+                modal.Focus();
+                return true;
+            }
+            catch
+            {
+                return true;
+            }
+            finally
+            {
+                _bringingModalToFront = false;
+            }
+        }
+
+        private bool? ShowOwnedModal(Window dlg)
+        {
+            if (dlg == null) return null;
+
+            Window owner = GetTopActiveModal();
+            if (owner == null || owner == dlg)
+            {
+                IntPtr hostH = new WindowInteropHelper(this).Handle;
+                if (hostH != IntPtr.Zero && IsVisible && WindowState != WindowState.Minimized)
+                    owner = this;
+                else
+                    owner = null;
+            }
+
+            if (owner != null && owner != dlg)
+            {
+                try
+                {
+                    IntPtr ownerH = new WindowInteropHelper(owner).Handle;
+                    if (ownerH != IntPtr.Zero)
+                    {
+                        dlg.Owner = owner;
+                        dlg.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                    }
+                    else
+                    {
+                        dlg.ShowInTaskbar = true;
+                        dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                    }
+                }
+                catch
+                {
+                    dlg.ShowInTaskbar = true;
+                    dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                }
+            }
+            else
+            {
+                dlg.ShowInTaskbar = true;
+                dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            }
+
+            _activeModals.Add(dlg);
             EmbeddedPane.ModalOpen = true;
+            CloseSplitPopover();
+            HideHoverRail();
             SyncSplitSwapOverlayVisibilityAndPos();
             try
             {
-                ChatCollectorSettingsDialog dlg = new ChatCollectorSettingsDialog(_manager, appCfg);
-                dlg.ShowDialog();
+                return dlg.ShowDialog();
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
+            finally
+            {
+                _activeModals.Remove(dlg);
+                EmbeddedPane.ModalOpen = (_activeModals.Count > 0);
+                SyncSplitSwapOverlayVisibilityAndPos();
+                if (_activeModals.Count > 0)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        BringActiveModalToFront();
+                    }));
+                }
+            }
+        }
+
+        private void OpenChatCollectorDialog(AppItemConfig appCfg)
+        {
+            if (appCfg == null) return;
+            ChatCollectorSettingsDialog dlg = new ChatCollectorSettingsDialog(_manager, appCfg);
+            ShowOwnedModal(dlg);
         }
 
         private void EnsureCollectorEventsHooked()
@@ -2245,116 +2379,67 @@ namespace WindowDockHub
 
         private void OpenSettingsDialog()
         {
-            _isAnyModalOpen = true;
-            EmbeddedPane.ModalOpen = true;
-            SyncSplitSwapOverlayVisibilityAndPos();
-            try
-            {
-                SettingsDialog dlg = new SettingsDialog(
-                    _manager,
-                    delegate() { OpenManageDialog(); },
-                    delegate() { OpenShortcutsDialog(); },
-                    delegate() { PromptExitDialog(); },
-                    delegate() { OpenUpdateDialog(null); });
-                dlg.ShowDialog();
-            }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
+            SettingsDialog dlg = new SettingsDialog(
+                _manager,
+                delegate() { OpenManageDialog(); },
+                delegate() { OpenShortcutsDialog(); },
+                delegate() { PromptExitDialog(); },
+                delegate() { OpenUpdateDialog(null); });
+            ShowOwnedModal(dlg);
         }
 
         private void OpenUpdateDialog(UpdateCheckResult preloaded)
         {
-            _isAnyModalOpen = true;
-            EmbeddedPane.ModalOpen = true;
-            SyncSplitSwapOverlayVisibilityAndPos();
-            try
+            UpdateDialog dlg = new UpdateDialog(_manager, preloaded, delegate()
             {
-                UpdateDialog dlg = new UpdateDialog(_manager, preloaded, delegate()
-                {
-                    _closeAllOnExit = false;
-                    _exiting = true;
-                    Close();
-                });
-                dlg.ShowDialog();
-            }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
+                _closeAllOnExit = false;
+                _exiting = true;
+                Close();
+            });
+            ShowOwnedModal(dlg);
         }
 
         private void OpenSplitPicker(bool assignLeft)
         {
-            _isAnyModalOpen = true;
-            EmbeddedPane.ModalOpen = true;
-            SyncSplitSwapOverlayVisibilityAndPos();
-            try
-            {
-                SplitPickerDialog dlg = new SplitPickerDialog(_manager, assignLeft);
-                dlg.ShowDialog();
-            }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
+            SplitPickerDialog dlg = new SplitPickerDialog(_manager, assignLeft);
+            ShowOwnedModal(dlg);
         }
 
         private void OpenManageDialog()
         {
-            _isAnyModalOpen = true;
-            EmbeddedPane.ModalOpen = true;
-            SyncSplitSwapOverlayVisibilityAndPos();
-            try
-            {
-                WindowManageDialog dlg = new WindowManageDialog(
-                    _manager,
-                    delegate() { OpenSettingsDialog(); },
-                    delegate() { OpenAddDialog(); });
-                dlg.ShowDialog();
-            }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
+            WindowManageDialog dlg = new WindowManageDialog(
+                _manager,
+                delegate() { OpenSettingsDialog(); },
+                delegate() { OpenAddDialog(); });
+            ShowOwnedModal(dlg);
         }
 
         private void OpenAddDialog()
         {
-            _isAnyModalOpen = true;
-            EmbeddedPane.ModalOpen = true;
-            SyncSplitSwapOverlayVisibilityAndPos();
-            try
-            {
-                AddAppDialog dlg = new AddAppDialog(_manager);
-                dlg.ShowDialog();
-            }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
+            AddAppDialog dlg = new AddAppDialog(_manager);
+            ShowOwnedModal(dlg);
         }
 
         private void OpenShortcutsDialog()
         {
-            _isAnyModalOpen = true;
-            EmbeddedPane.ModalOpen = true;
-            SyncSplitSwapOverlayVisibilityAndPos();
-            try
+            HotkeySettingsDialog dlg = new HotkeySettingsDialog(_manager, delegate()
             {
-                HotkeySettingsDialog dlg = new HotkeySettingsDialog(_manager, delegate()
-                {
-                    IntPtr h = new WindowInteropHelper(this).Handle;
-                    if (h != IntPtr.Zero) RegisterHotKeys(h);
-                });
-                dlg.ShowDialog();
-            }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
+                IntPtr h = new WindowInteropHelper(this).Handle;
+                if (h != IntPtr.Zero) RegisterHotKeys(h);
+            });
+            ShowOwnedModal(dlg);
         }
 
         private void PromptExitDialog()
         {
-            _isAnyModalOpen = true;
-            EmbeddedPane.ModalOpen = true;
-            SyncSplitSwapOverlayVisibilityAndPos();
-            try
+            ConfirmExitDialog dlg = new ConfirmExitDialog(_manager.IsDarkTheme);
+            ShowOwnedModal(dlg);
+            if (dlg.ExitConfirmed)
             {
-                ConfirmExitDialog dlg = new ConfirmExitDialog(_manager.IsDarkTheme);
-                dlg.ShowDialog();
-                if (dlg.ExitConfirmed)
-                {
-                    _closeAllOnExit = dlg.CloseAllApps;
-                    _exiting = true;
-                    Close();
-                }
+                _closeAllOnExit = dlg.CloseAllApps;
+                _exiting = true;
+                Close();
             }
-            finally { _isAnyModalOpen = false; EmbeddedPane.ModalOpen = false; SyncSplitSwapOverlayVisibilityAndPos(); }
         }
 
         private void UpdateWindowChromeBorder()
@@ -3224,15 +3309,25 @@ namespace WindowDockHub
             }
             else if (umsg == NativeMethods.WM_ACTIVATE)
             {
-                if ((wParam.ToInt32() & 0xFFFF) != 0 && !_isAnyModalOpen)
+                if ((wParam.ToInt32() & 0xFFFF) != 0)
                 {
-                    ScheduleGlassRefresh();
-                    Dispatcher.BeginInvoke(new Action(delegate()
+                    if (_isAnyModalOpen)
                     {
-                        _manager.FocusActiveChild();
-                        _manager.HandleHostMoved();
-                        _manager.NotifyHostForegroundActivated();
-                    }));
+                        Dispatcher.BeginInvoke(new Action(delegate()
+                        {
+                            BringActiveModalToFront();
+                        }));
+                    }
+                    else
+                    {
+                        ScheduleGlassRefresh();
+                        Dispatcher.BeginInvoke(new Action(delegate()
+                        {
+                            _manager.FocusActiveChild();
+                            _manager.HandleHostMoved();
+                            _manager.NotifyHostForegroundActivated();
+                        }));
+                    }
                 }
             }
             else if (umsg == NativeMethods.WM_DWMCOMPOSITIONCHANGED)

@@ -91,7 +91,14 @@ namespace WindowDockHub
             _textCollector = new ChatTextCollector(GetHwndForApp, GetWindowNameForApp);
             _textCollector.NewMessagesDetected += OnUiaNewMessages;
 
-            _fileWatcher = new ChatFileWatcher(_textCollector.HasMatchingFileAnchor, _textCollector.ScanWindowNow);
+            _fileWatcher = new ChatFileWatcher(
+                _textCollector.HasMatchingFileAnchor,
+                _textCollector.ScanWindowNow,
+                delegate()
+                {
+                    DockConfig c = _getConfig != null ? _getConfig() : null;
+                    return c != null ? (c.WeChatV2AesKey ?? string.Empty) : string.Empty;
+                });
             _weChatAutoBinder = new WeChatAutoBinder(dispatcher, getConfig, resolveWindowRole, _textCollector, saveAndSyncConfig);
             _weChatAutoBinder.BindingCompleted += delegate(WeChatAutoBindCompletedEventArgs args)
             {

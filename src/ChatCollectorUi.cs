@@ -15,6 +15,16 @@ namespace WindowDockHub
 {
     public static class ChatCollectorUi
     {
+        internal sealed class WpfWin32Window : System.Windows.Forms.IWin32Window
+        {
+            private readonly IntPtr _hwnd;
+            public WpfWin32Window(Window w)
+            {
+                _hwnd = (w != null) ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
+            }
+            public IntPtr Handle { get { return _hwnd; } }
+        }
+
         public static Border BuildGlobalMailAuthSection(WindowDockManager manager, UiPalette palette, Window owner)
         {
             ChatMailAuthConfig auth = manager.Config.ChatMailAuth;
@@ -312,6 +322,56 @@ namespace WindowDockHub
             rebuildBook();
             sp.Children.Add(abList);
 
+            // Optional WeChat 4.x V2 AES key (no process injection)
+            Border sepLine = new Border();
+            sepLine.Height = 1;
+            sepLine.Background = palette.Divider;
+            sepLine.Margin = new Thickness(0, 10, 0, 8);
+            sp.Children.Add(sepLine);
+
+            TextBlock v2Title = new TextBlock();
+            v2Title.Text = L.T("collector.v2_key_title");
+            v2Title.FontSize = 12.2;
+            v2Title.FontWeight = FontWeights.SemiBold;
+            v2Title.Foreground = palette.Ink;
+            sp.Children.Add(v2Title);
+
+            TextBlock v2Desc = new TextBlock();
+            v2Desc.Text = L.T("collector.v2_key_desc");
+            v2Desc.FontSize = 10.6;
+            v2Desc.Foreground = palette.Minor;
+            v2Desc.TextWrapping = TextWrapping.Wrap;
+            v2Desc.Margin = new Thickness(0, 2, 0, 6);
+            sp.Children.Add(v2Desc);
+
+            DockPanel v2Row = new DockPanel();
+            TextBox v2Tb = CreateInput(manager.Config.WeChatV2AesKey ?? string.Empty, palette);
+            v2Tb.ToolTip = L.T("collector.v2_key_placeholder");
+            Button saveV2Btn = UiFactory.PillButton(L.T("common.save"), palette, false, false);
+            saveV2Btn.Height = 28;
+            saveV2Btn.FontSize = 11.2;
+            saveV2Btn.Padding = new Thickness(12, 2, 12, 2);
+            saveV2Btn.Margin = new Thickness(6, 0, 0, 0);
+            DockPanel.SetDock(saveV2Btn, Dock.Right);
+            v2Row.Children.Add(saveV2Btn);
+            v2Row.Children.Add(v2Tb);
+            sp.Children.Add(v2Row);
+
+            TextBlock v2Status = new TextBlock();
+            v2Status.FontSize = 10.8;
+            v2Status.Foreground = palette.Indicator;
+            v2Status.Margin = new Thickness(0, 4, 0, 0);
+            v2Status.Visibility = Visibility.Collapsed;
+            sp.Children.Add(v2Status);
+
+            saveV2Btn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                manager.Config.WeChatV2AesKey = (v2Tb.Text ?? string.Empty).Trim();
+                manager.SaveConfigChanges();
+                v2Status.Text = L.T("collector.v2_key_saved");
+                v2Status.Visibility = Visibility.Visible;
+            };
+
             card.Child = sp;
             return card;
         }
@@ -450,7 +510,9 @@ namespace WindowDockHub
             {
                 using (System.Windows.Forms.FolderBrowserDialog fbd = new System.Windows.Forms.FolderBrowserDialog())
                 {
-                    if (fbd.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrEmpty(fbd.SelectedPath))
+                    ChatCollectorUi.WpfWin32Window winOwner = new ChatCollectorUi.WpfWin32Window(this);
+                    System.Windows.Forms.DialogResult dr = (winOwner.Handle != IntPtr.Zero) ? fbd.ShowDialog(winOwner) : fbd.ShowDialog();
+                    if (dr == System.Windows.Forms.DialogResult.OK && !string.IsNullOrEmpty(fbd.SelectedPath))
                     {
                         if (!_watchDirs.Contains(fbd.SelectedPath))
                         {
@@ -598,7 +660,9 @@ namespace WindowDockHub
             {
                 using (System.Windows.Forms.FolderBrowserDialog fbd = new System.Windows.Forms.FolderBrowserDialog())
                 {
-                    if (fbd.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrEmpty(fbd.SelectedPath))
+                    ChatCollectorUi.WpfWin32Window winOwner = new ChatCollectorUi.WpfWin32Window(this);
+                    System.Windows.Forms.DialogResult dr = (winOwner.Handle != IntPtr.Zero) ? fbd.ShowDialog(winOwner) : fbd.ShowDialog();
+                    if (dr == System.Windows.Forms.DialogResult.OK && !string.IsNullOrEmpty(fbd.SelectedPath))
                     {
                         _archiveTb.Text = fbd.SelectedPath;
                     }
