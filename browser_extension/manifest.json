@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "GravityCore Browser Bridge",
-  "version": "1.2.2",
-  "description": "Optional companion bridge for GravityCore v1.2.2 (by ClariS) to stream exact download progress and tab unread notifications to localhost:47892.",
+  "version": "1.2.4",
+  "description": "Optional companion bridge for GravityCore v1.2.4 (by ClariS) to stream exact download progress, completion events, and tab unread notifications to localhost:47892.",
   "permissions": [
     "downloads",
     "tabs"

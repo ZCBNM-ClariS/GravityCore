@@ -121,15 +121,16 @@ namespace WindowDockHub
                         if (cfg == null || cfg.ChatCollector == null || !cfg.ChatCollector.Enabled) continue;
                         if (cfg.ChatCollector.WatchDirectories == null || cfg.ChatCollector.WatchDirectories.Count == 0) continue;
 
+                        List<string> effectiveDirs = ExpandWeChatWatchDirs(cfg.ChatCollector.WatchDirectories);
                         desired.Add(cfg.Id);
-                        string sig = BuildDirsSignature(cfg.ChatCollector.WatchDirectories);
+                        string sig = BuildDirsSignature(effectiveDirs);
                         AppWatchContext ctx;
                         if (_contexts.TryGetValue(cfg.Id, out ctx))
                         {
                             if (ctx.DirsSignature == sig) continue;
                             DisposeWatchers(ctx);
                             ctx.DirsSignature = sig;
-                            SetupWatchers(ctx, cfg.ChatCollector.WatchDirectories);
+                            SetupWatchers(ctx, effectiveDirs);
                         }
                         else
                         {
@@ -137,7 +138,7 @@ namespace WindowDockHub
                             ctx.AppId = cfg.Id;
                             ctx.DirsSignature = sig;
                             LoadIndex(ctx);
-                            SetupWatchers(ctx, cfg.ChatCollector.WatchDirectories);
+                            SetupWatchers(ctx, effectiveDirs);
                             _contexts[cfg.Id] = ctx;
                         }
                     }
@@ -165,6 +166,31 @@ namespace WindowDockHub
                     _debounceTimer = null;
                 }
             }
+        }
+
+        private static List<string> ExpandWeChatWatchDirs(List<string> configuredDirs)
+        {
+            List<string> result = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (configuredDirs == null) return result;
+            for (int i = 0; i < configuredDirs.Count; i++)
+            {
+                string d = configuredDirs[i];
+                if (string.IsNullOrEmpty(d)) continue;
+                string trimmed = d.Trim();
+                if (seen.Add(trimmed)) result.Add(trimmed);
+
+                string groupRoot;
+                string siblingFile;
+                if (WeChatAutoBinder.TryExtractWeChatGroupRoot(trimmed, out groupRoot, out siblingFile))
+                {
+                    if (!string.IsNullOrEmpty(siblingFile) && Directory.Exists(siblingFile) && seen.Add(siblingFile))
+                    {
+                        result.Add(siblingFile);
+                    }
+                }
+            }
+            return result;
         }
 
         private static string BuildDirsSignature(List<string> dirs)
@@ -341,7 +367,10 @@ namespace WindowDockHub
                             }
                             RequeueForAnchorRetry(item, delayMs);
                         }
-                        // Silent ignore when anchor still does not match
+                        else
+                        {
+                            Logger.Info("ChatFileWatcher: skipped unmatched shared-dir file after retries: " + fileName + " (appId=" + ctx.AppId + ")");
+                        }
                         return;
                     }
                 }

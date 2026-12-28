@@ -286,20 +286,34 @@ namespace WindowDockHub
                     await _preloader.RunPreloadAsync(appId, colCfg.EnableScrollPreload);
                 }
 
-                // Step 2: one last UIA scan & wait briefly for file watcher flush
+                // Step 2: one last UIA/OCR scan & wait briefly for file watcher flush
                 if (_textCollector != null)
                 {
                     await Task.Run(delegate() { _textCollector.ScanWindowNow(appId); });
                 }
                 await Task.Delay(500);
 
-                // Step 3: query items in [rangeStartLocal, rangeEndLocal]
-                List<StagedChatMessage> msgs = ChatTextCollector.QueryMessagesForRange(appId, rangeStartLocal, rangeEndLocal);
-                List<StagedFileRecord> files = ChatFileWatcher.QueryStagedFiles(appId, rangeStartLocal, rangeEndLocal);
+                // Adjust query end time so messages captured during Step 1-2 are included
+                DateTime queryEndLocal = isManual ? DateTime.Now : rangeEndLocal.AddSeconds(15);
+                if (queryEndLocal < rangeEndLocal) queryEndLocal = rangeEndLocal;
+
+                // Step 3: query items in [rangeStartLocal, queryEndLocal]
+                List<StagedChatMessage> msgs = ChatTextCollector.QueryMessagesForRange(appId, rangeStartLocal, queryEndLocal);
+                List<StagedFileRecord> files = ChatFileWatcher.QueryStagedFiles(appId, rangeStartLocal, queryEndLocal);
+
+                Logger.Info(string.Format(
+                    "SchedulePackager: query app={0} ({1:yyyy-MM-dd HH:mm:ss} - {2:HH:mm:ss}) msgs={3} files={4} msgLog={5} idxLog={6}",
+                    windowName,
+                    rangeStartLocal,
+                    queryEndLocal,
+                    msgs.Count,
+                    files.Count,
+                    ChatTextCollector.GetMessagesLogPath(appId),
+                    ChatFileWatcher.GetIndexPath(appId)));
 
                 if (msgs.Count == 0 && files.Count == 0)
                 {
-                    Logger.Info("SchedulePackager: no new data for " + windowName + " (" + rangeStartLocal.ToString("yyyy-MM-dd HH:mm") + " - " + rangeEndLocal.ToString("HH:mm") + ")");
+                    Logger.Info("SchedulePackager: no new data for " + windowName + " (" + rangeStartLocal.ToString("yyyy-MM-dd HH:mm") + " - " + queryEndLocal.ToString("HH:mm") + ")");
                     if (isManual)
                     {
                         RaiseMailToast(appId, windowName, L.F("toast.no_new_data", windowName), false, archiveDir, null);
@@ -311,10 +325,15 @@ namespace WindowDockHub
                 Directory.CreateDirectory(tempWorkDir);
 
                 string stageDir = ChatTextCollector.GetAppStagingDir(appId);
-                string rangeTag = string.Format("{0:yyyy-MM-dd_HHmm}-{1:HHmm}", rangeStartLocal, rangeEndLocal);
+                string rangeTag = string.Format("{0:yyyy-MM-dd_HHmm}-{1:HHmm}", rangeStartLocal, queryEndLocal);
                 string mdFileName = string.Format("chat_log_{0}.md", rangeTag);
                 string mdAbsPath = Path.Combine(tempWorkDir, mdFileName);
-                bool hasMd = ChatTextCollector.ExportMarkdownForRange(appId, windowName, rangeStartLocal, rangeEndLocal, mdAbsPath) > 0;
+                int mdCount = ChatTextCollector.ExportMarkdownForRange(appId, windowName, rangeStartLocal, queryEndLocal, mdAbsPath);
+                bool hasMd = mdCount > 0 && File.Exists(mdAbsPath) && new FileInfo(mdAbsPath).Length > 0;
+                if (msgs.Count > 0 && !hasMd)
+                {
+                    Logger.Info("SchedulePackager warning: msgs>0 but markdown export missing/empty: " + mdAbsPath);
+                }
 
                 int imgCount = 0;
                 int docCount = 0;
@@ -347,7 +366,7 @@ namespace WindowDockHub
 
                 // Step 5: update watermark & cleanup old archives
                 PackagerRuntimeState rt = LoadState(appId);
-                rt.LastPackTicksLocal = rangeEndLocal.Ticks;
+                rt.LastPackTicksLocal = queryEndLocal.Ticks;
                 SaveState(appId, rt);
 
                 CleanupExpiredArchives(archiveDir, safeName, colCfg.RetentionDays <= 0 ? 15 : colCfg.RetentionDays);

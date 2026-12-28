@@ -812,8 +812,8 @@ namespace WindowDockHub
                 _dlRingHost.Visibility = Visibility.Collapsed;
             }
 
-            // Bottom-right unread count badge (hidden when Do Not Disturb is active)
-            bool showUnread = (unreadCount > 0 && !doNotDisturb);
+            // Bottom-right unread count badge (remains visible even when Do Not Disturb mutes tray popups)
+            bool showUnread = (unreadCount > 0);
             bool wasUnread = _unreadVisible;
             _unreadVisible = showUnread;
             if (showUnread)

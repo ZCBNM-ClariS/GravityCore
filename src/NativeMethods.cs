@@ -767,6 +767,20 @@ namespace WindowDockHub
         public const uint WM_DWMSENDICONICTHUMBNAIL = 0x0323;
         public const uint WM_DWMSENDICONICLIVEPREVIEWBITMAP = 0x0326;
         public const uint PW_RENDERFULLCONTENT = 2;
+        public const uint WM_GETOBJECT = 0x003D;
+        public const uint SPI_GETSCREENREADER = 0x0046;
+        public const uint SPI_SETSCREENREADER = 0x0047;
+        public const uint SPIF_SENDCHANGE = 0x0002;
+        public const uint SMTO_ABORTIFHUNG = 0x0002;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, ref bool pvParam, uint fWinIni);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetIconicThumbnail(IntPtr hwnd, IntPtr hbmp, uint dwSITFlags);

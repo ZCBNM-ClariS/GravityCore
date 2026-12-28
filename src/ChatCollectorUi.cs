@@ -1623,12 +1623,14 @@ namespace WindowDockHub
 
             Loaded += delegate(object s, RoutedEventArgs e)
             {
-                Rect wa = SystemParameters.WorkArea;
-                Left = wa.Right - Width - 16;
-                Top = wa.Bottom - ActualHeight - 16;
+                TrayToastManager.RegisterToastWindow(this);
                 Opacity = 0.0;
                 BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180)));
                 timer.Start();
+            };
+            Closed += delegate(object s, EventArgs e)
+            {
+                TrayToastManager.UnregisterToastWindow(this);
             };
         }
 

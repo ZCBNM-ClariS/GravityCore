@@ -96,6 +96,7 @@ namespace WindowDockHub
         private bool _renderHooked;
         private AppStatusMonitor _statusMonitor;
         private BrowserMonitorService _browserMonitor;
+        private AppErrorMonitor _errorMonitor;
         private LinkRedirectRouter _linkRouter;
         private HibernationManager _hibernation;
         private ChatWindowCollector _chatCollector;
@@ -121,6 +122,9 @@ namespace WindowDockHub
         public event Action<bool> ClientDragChanged;
         public event Action<string> StatusMessage;
         public event Action<BrowserNotificationInfo> BrowserNotification;
+        public event Action<string, string> BrowserDownloadCompleted;
+        public event Action<ManagedAppState, AppWorkStatus> AiStatusToastRequested;
+        public event Action<AppErrorToastEventArgs> AppErrorToastRequested;
         public event Action LayoutConfigChanged;
         public event Action BackdropSettingChanged;
         public event Action HostRestoreRequested;
@@ -294,6 +298,7 @@ namespace WindowDockHub
             st.WebPane = wp;
             wp.WorkStatusReported += OnWebViewWorkStatusReported;
             wp.DownloadStateReported += OnWebViewDownloadReported;
+            wp.DownloadCompletedReported += OnWebViewDownloadCompleted;
             wp.ExternalUrlRequested += OpenExternalUrl;
             wp.ExternalUrlFromAppRequested += OnWebViewExternalUrlFromApp;
             wp.CustomProtocolRequested += OnWebViewCustomProtocol;
@@ -308,6 +313,15 @@ namespace WindowDockHub
         {
             if (_browserMonitor != null)
                 _browserMonitor.ReportWebViewDownload(appId, active, progress, count);
+        }
+
+        private void OnWebViewDownloadCompleted(string appId, string fileName)
+        {
+            _dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (!_disposed && BrowserDownloadCompleted != null)
+                    BrowserDownloadCompleted(appId, fileName ?? string.Empty);
+            }));
         }
 
         private void OnWebViewReady(string appId)
@@ -356,6 +370,7 @@ namespace WindowDockHub
             WebViewPane wp = st.WebPane;
             wp.WorkStatusReported -= OnWebViewWorkStatusReported;
             wp.DownloadStateReported -= OnWebViewDownloadReported;
+            wp.DownloadCompletedReported -= OnWebViewDownloadCompleted;
             wp.ExternalUrlRequested -= OpenExternalUrl;
             wp.ExternalUrlFromAppRequested -= OnWebViewExternalUrlFromApp;
             wp.CustomProtocolRequested -= OnWebViewCustomProtocol;
@@ -493,6 +508,14 @@ namespace WindowDockHub
                         if (!_disposed && BrowserNotification != null) BrowserNotification(info);
                     }));
                 };
+                _browserMonitor.DownloadCompleted += delegate(string id, string fileName)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (!_disposed && BrowserDownloadCompleted != null)
+                            BrowserDownloadCompleted(id, fileName ?? string.Empty);
+                    }));
+                };
                 _browserMonitor.BrowserNavigationObserved += delegate(string id, string url, string title, bool tabCreated)
                 {
                     _dispatcher.BeginInvoke(new Action(delegate()
@@ -517,6 +540,23 @@ namespace WindowDockHub
                     }));
                 };
                 _browserMonitor.Start();
+            }
+
+            if (_errorMonitor == null)
+            {
+                _errorMonitor = new AppErrorMonitor(
+                    delegate() { return _config; },
+                    GetAppsSnapshot,
+                    IsAppBeingViewed);
+                _errorMonitor.AppErrorDetected += delegate(AppErrorToastEventArgs errArgs)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (!_disposed && AppErrorToastRequested != null)
+                            AppErrorToastRequested(errArgs);
+                    }));
+                };
+                _errorMonitor.Start();
             }
 
             if (_linkRouter == null)
@@ -614,10 +654,24 @@ namespace WindowDockHub
                     AppWorkStatus next;
                     if (!updates.TryGetValue(st.Config.Id, out next)) continue;
                     if (!st.IsRunning) next = AppWorkStatus.Idle;
-                    if (st.WorkStatus != next)
+                    AppWorkStatus prev = st.WorkStatus;
+                    if (prev != next)
                     {
                         st.WorkStatus = next;
                         changed = true;
+                        if (st.IsRunning &&
+                            !IsAppBeingViewed(st.Config.Id) &&
+                            (next == AppWorkStatus.Done || next == AppWorkStatus.Waiting))
+                        {
+                            AppStatusKind kind = AppStatusHelper.DetectKind(st.Config);
+                            if (kind == AppStatusKind.Antigravity ||
+                                kind == AppStatusKind.Gemini ||
+                                kind == AppStatusKind.AiAssistant)
+                            {
+                                Action<ManagedAppState, AppWorkStatus> aiH = AiStatusToastRequested;
+                                if (aiH != null) aiH(st, next);
+                            }
+                        }
                     }
                 }
                 if (changed) NotifyWorkStatusChanged();
@@ -3476,6 +3530,7 @@ namespace WindowDockHub
             if (_statusMonitor != null) { _statusMonitor.Dispose(); _statusMonitor = null; }
             if (_linkRouter != null) { _linkRouter.Dispose(); _linkRouter = null; }
             if (_browserMonitor != null) { _browserMonitor.Dispose(); _browserMonitor = null; }
+            if (_errorMonitor != null) { _errorMonitor.Dispose(); _errorMonitor = null; }
             if (_hibernation != null) { _hibernation.Dispose(); _hibernation = null; }
             if (_chatCollector != null) { _chatCollector.Dispose(); _chatCollector = null; }
             foreach (KeyValuePair<string, RestartOverlayWindow> kv in _restartOverlays)

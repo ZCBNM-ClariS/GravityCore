@@ -92,7 +92,9 @@ namespace WindowDockHub
         private bool _isHoverRailDragging;
         private Border _addRow;
         private Border _botDivider;
+        private Button _minBtn;
         private Button _splitBtn;
+        private Button _dndBtn;
         private Button _maxBtn;
         private Button _drawerBtn;
         private Button _settingsBtn;
@@ -160,6 +162,9 @@ namespace WindowDockHub
             _manager.ImmersiveChanged += OnImmersiveChanged;
             _manager.ClientDragChanged += OnClientDragChanged;
             _manager.BrowserNotification += OnBrowserNotification;
+            _manager.BrowserDownloadCompleted += OnBrowserDownloadCompleted;
+            _manager.AiStatusToastRequested += OnAiStatusToastRequested;
+            _manager.AppErrorToastRequested += OnAppErrorToastRequested;
             _manager.LayoutConfigChanged += OnLayoutConfigChanged;
             _manager.BackdropSettingChanged += OnBackdropSettingChanged;
             _manager.HostRestoreRequested += OnHostRestoreRequested;
@@ -395,6 +400,10 @@ namespace WindowDockHub
             _foldBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.ToggleCollapse(); };
             _headerGrid.Children.Add(_foldBtn);
 
+            _minBtn = CreateRailActionButton(null, L.T("sidebar.minimize"), 32);
+            _minBtn.Click += delegate(object s, RoutedEventArgs e) { MinimizeHostWindow(); };
+            _headerGrid.Children.Add(_minBtn);
+
             Grid.SetRow(_headerGrid, 0);
             railRoot.Children.Add(_headerGrid);
 
@@ -453,6 +462,10 @@ namespace WindowDockHub
             _splitBtn = CreateRailActionButton(null, L.T("sidebar.dock_side_tip"), 40);
             _splitBtn.Visibility = Visibility.Collapsed; // v1.1.0: removed legacy split button
             bottom.Children.Add(_splitBtn);
+
+            _dndBtn = CreateRailActionButton(null, L.T("sidebar.dnd_off_tip"), 40);
+            _dndBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.SetDoNotDisturb(!_manager.Config.DoNotDisturb); };
+            bottom.Children.Add(_dndBtn);
 
             _maxBtn = CreateRailActionButton(null, "全屏显示 / 还原窗口", 40);
             _maxBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.ToggleImmersiveFullscreen(); };
@@ -760,13 +773,40 @@ namespace WindowDockHub
             _foldBtn.ToolTip = expanded ? L.T("sidebar.collapse") : L.T("sidebar.expand");
             if (expanded)
             {
+                _headerGrid.Height = 58;
+                _brandPanel.Margin = new Thickness(46, 0, 52, 0);
                 _foldBtn.HorizontalAlignment = HorizontalAlignment.Right;
+                _foldBtn.VerticalAlignment = VerticalAlignment.Center;
                 _foldBtn.Margin = new Thickness(0, 0, 10, 0);
+                if (_minBtn != null)
+                {
+                    _minBtn.Template = UiFactory.PillButtonTemplate(16, _palette.RailHover);
+                    _minBtn.Width = 32;
+                    _minBtn.Height = 32;
+                    _minBtn.HorizontalAlignment = HorizontalAlignment.Left;
+                    _minBtn.VerticalAlignment = VerticalAlignment.Center;
+                    _minBtn.Margin = new Thickness(10, 0, 0, 0);
+                    _minBtn.ToolTip = L.T("sidebar.minimize");
+                    _minBtn.Content = VectorIcons.MinimizeIcon(_palette.RailIcon, 15);
+                }
             }
             else
             {
+                _headerGrid.Height = 78;
                 _foldBtn.HorizontalAlignment = HorizontalAlignment.Center;
-                _foldBtn.Margin = new Thickness(0);
+                _foldBtn.VerticalAlignment = VerticalAlignment.Bottom;
+                _foldBtn.Margin = new Thickness(0, 0, 0, 4);
+                if (_minBtn != null)
+                {
+                    _minBtn.Template = UiFactory.PillButtonTemplate(15, _palette.RailHover);
+                    _minBtn.Width = 40;
+                    _minBtn.Height = 30;
+                    _minBtn.HorizontalAlignment = HorizontalAlignment.Center;
+                    _minBtn.VerticalAlignment = VerticalAlignment.Top;
+                    _minBtn.Margin = new Thickness(0, 8, 0, 0);
+                    _minBtn.ToolTip = L.T("sidebar.minimize");
+                    _minBtn.Content = VectorIcons.MinimizeIcon(_palette.RailIcon, 15);
+                }
             }
 
             string rowsSig = BuildRowsSignature(expanded);
@@ -1507,6 +1547,22 @@ namespace WindowDockHub
             bool isVert = (_manager.CurrentSplitOrientation == SplitOrientation.Vertical);
             _splitAnimIcon = new AnimatedSplitIcon(_palette, splitOn, isVert);
             ConfigureBottomButton(_splitBtn, _splitAnimIcon, "并排显示", splitOn ? _palette.Indicator : _palette.Ink, expanded, splitOn);
+
+            bool dndOn = _manager.Config.DoNotDisturb;
+            if (_dndBtn != null)
+            {
+                Brush dndFg = dndOn ? _palette.Indicator : _palette.RailIcon;
+                string dndTip = dndOn ? L.T("sidebar.dnd_on_tip") : L.T("sidebar.dnd_off_tip");
+                string dndLabel = dndOn ? L.T("sidebar.dnd_on_short") : L.T("sidebar.dnd_off_short");
+                _dndBtn.ToolTip = dndTip;
+                ConfigureBottomButton(
+                    _dndBtn,
+                    VectorIcons.BellIcon(dndOn, dndFg, 19),
+                    dndLabel,
+                    dndOn ? _palette.Indicator : _palette.Ink,
+                    expanded,
+                    dndOn);
+            }
 
             _fullAnimIcon = new AnimatedFullscreenIcon(_manager.IsImmersiveFullscreen, _palette);
             ConfigureBottomButton(
@@ -3081,19 +3137,110 @@ namespace WindowDockHub
             menu.Show();
         }
 
+        private void MinimizeHostWindow()
+        {
+            CloseSplitPopover();
+            if (_drawerPopup != null)
+            {
+                _drawerPopup.SafeClose();
+                _drawerPopup = null;
+            }
+            if (_splitSwapOverlay != null) _splitSwapOverlay.SetOverlayVisible(false);
+            WindowState = WindowState.Minimized;
+        }
+
         private void OnBrowserNotification(BrowserNotificationInfo info)
         {
             if (_manager.Config.DoNotDisturb || info == null) return;
-            try
+            string src = !string.IsNullOrEmpty(info.SiteName)
+                ? info.SiteName
+                : (!string.IsNullOrEmpty(info.Domain) ? info.Domain : "Browser");
+            UnifiedTrayToastInfo toast = new UnifiedTrayToastInfo();
+            toast.AppId = info.AppId;
+            toast.Category = TrayToastCategory.BrowserWeb;
+            toast.Title = L.F("tray.notif_count", src, Math.Max(1, info.UnreadCount));
+            if (!string.IsNullOrEmpty(info.PageTitle) &&
+                !string.Equals(info.PageTitle, src, StringComparison.OrdinalIgnoreCase))
             {
-                TrayToastWindow toast = new TrayToastWindow(info, delegate(string appId)
-                {
-                    _manager.RestoreHostToFront();
-                    SwitchWithSlide(appId, false);
-                });
-                toast.Show();
+                toast.Subtitle = info.PageTitle;
             }
-            catch { }
+            toast.FaviconLocalPath = info.FaviconLocalPath;
+            toast.DurationSeconds = 5;
+            toast.ThrottleKey = (info.AppId ?? string.Empty) + "|BrowserWeb|" + src;
+            TrayToastManager.Show(toast, _manager.Config.DoNotDisturb, 6, delegate(string appId)
+            {
+                _manager.RestoreHostToFront();
+                SwitchWithSlide(appId, false);
+            });
+        }
+
+        private void OnBrowserDownloadCompleted(string appId, string fileName)
+        {
+            if (_manager.Config.DoNotDisturb || string.IsNullOrEmpty(appId)) return;
+            ManagedAppState st = _manager.GetAppState(appId);
+            string appName = (st != null && st.Config != null && !string.IsNullOrEmpty(st.Config.Name))
+                ? st.Config.Name
+                : L.T("app.name");
+            UnifiedTrayToastInfo toast = new UnifiedTrayToastInfo();
+            toast.AppId = appId;
+            toast.Category = TrayToastCategory.BrowserDownload;
+            toast.IconSource = st != null ? st.IconSource : null;
+            toast.Title = appName + " · " + L.T("toast.download_done");
+            toast.Subtitle = !string.IsNullOrEmpty(fileName)
+                ? L.F("toast.download_done_file", fileName)
+                : L.T("tray.notif_click_hint");
+            toast.DurationSeconds = 6;
+            toast.ThrottleKey = appId + "|BrowserDownload|" + (fileName ?? string.Empty);
+            TrayToastManager.Show(toast, _manager.Config.DoNotDisturb, 5, delegate(string id)
+            {
+                _manager.RestoreHostToFront();
+                SwitchWithSlide(id, false);
+            });
+        }
+
+        private void OnAiStatusToastRequested(ManagedAppState st, AppWorkStatus status)
+        {
+            if (_manager.Config.DoNotDisturb || st == null || st.Config == null) return;
+            bool isDone = (status == AppWorkStatus.Done);
+            bool isWaiting = (status == AppWorkStatus.Waiting);
+            if (!isDone && !isWaiting) return;
+
+            string appName = !string.IsNullOrEmpty(st.Config.Name) ? st.Config.Name : st.Config.ProcessName;
+            UnifiedTrayToastInfo toast = new UnifiedTrayToastInfo();
+            toast.AppId = st.Config.Id;
+            toast.Category = isDone ? TrayToastCategory.AiDone : TrayToastCategory.AiWaiting;
+            toast.IconSource = st.IconSource;
+            toast.Title = appName;
+            toast.Subtitle = isDone ? L.T("toast.ai_done") : L.T("toast.ai_waiting");
+            toast.DurationSeconds = 6;
+            toast.ThrottleKey = st.Config.Id + "|AI|" + status.ToString();
+            TrayToastManager.Show(toast, _manager.Config.DoNotDisturb, 6, delegate(string id)
+            {
+                _manager.RestoreHostToFront();
+                SwitchWithSlide(id, false);
+            });
+        }
+
+        private void OnAppErrorToastRequested(AppErrorToastEventArgs args)
+        {
+            if (_manager.Config.DoNotDisturb || args == null || string.IsNullOrEmpty(args.AppId)) return;
+            ManagedAppState st = _manager.GetAppState(args.AppId);
+            string appName = !string.IsNullOrEmpty(args.AppName)
+                ? args.AppName
+                : (st != null && st.Config != null ? st.Config.Name : L.T("app.name"));
+            UnifiedTrayToastInfo toast = new UnifiedTrayToastInfo();
+            toast.AppId = args.AppId;
+            toast.Category = TrayToastCategory.AppError;
+            toast.IconSource = st != null ? st.IconSource : null;
+            toast.Title = L.F("toast.app_error_title", appName);
+            toast.Subtitle = !string.IsNullOrEmpty(args.Summary) ? args.Summary : L.T("toast.app_error_fallback");
+            toast.DurationSeconds = 8;
+            toast.ThrottleKey = args.AppId + "|AppError";
+            TrayToastManager.Show(toast, _manager.Config.DoNotDisturb, 8, delegate(string id)
+            {
+                _manager.RestoreHostToFront();
+                SwitchWithSlide(id, false);
+            });
         }
 
         private void OnLayoutConfigChanged()
@@ -3120,6 +3267,13 @@ namespace WindowDockHub
                     WindowState = WindowState.Normal;
                 }
                 Activate();
+                try
+                {
+                    IntPtr h = new WindowInteropHelper(this).Handle;
+                    if (h != IntPtr.Zero) NativeMethods.SetForegroundWindow(h);
+                }
+                catch { }
+                SyncSplitSwapOverlayVisibilityAndPos();
             }));
         }
 
@@ -3552,7 +3706,7 @@ namespace WindowDockHub
             }));
             items.Add(ContextMenuEntry.Item(
                 (_manager.Config.DoNotDisturb ? "✓ " : "") + L.T("tray.dnd"),
-                VectorIcons.MoonIcon(_manager.Config.DoNotDisturb ? _palette.Accent : _palette.RailIcon, 14),
+                VectorIcons.BellIcon(_manager.Config.DoNotDisturb, _manager.Config.DoNotDisturb ? _palette.Indicator : _palette.RailIcon, 14),
                 false,
                 delegate() { _manager.SetDoNotDisturb(!_manager.Config.DoNotDisturb); }));
             if (_manager.Config.SplitPresets != null && _manager.Config.SplitPresets.Count > 0)
@@ -3617,6 +3771,8 @@ namespace WindowDockHub
                 // Item 11: Clicking X minimizes to system tray instead of exiting process
                 e.Cancel = true;
                 SaveHostBounds();
+                CloseSplitPopover();
+                if (_drawerPopup != null) { _drawerPopup.SafeClose(); _drawerPopup = null; }
                 if (_splitSwapOverlay != null) _splitSwapOverlay.SetOverlayVisible(false);
                 Hide();
                 ShowInTaskbar = false;
@@ -3709,6 +3865,7 @@ namespace WindowDockHub
         private bool _isDragging;
         private Grid _dragSourceHost;
         private readonly Button _splitBtn;
+        private readonly Button _dndBtn;
         private readonly Button _restoreBtn;
         private readonly Button _settingsBtn;
         private readonly Button _addBtn;
@@ -3784,6 +3941,10 @@ namespace WindowDockHub
             _splitBtn.MouseEnter += delegate(object s, MouseEventArgs e) { if (_onSplitEnter != null) _onSplitEnter(_splitBtn); };
             _splitBtn.MouseLeave += delegate(object s, MouseEventArgs e) { if (_onSplitLeave != null) _onSplitLeave(); };
             bot.Children.Add(_splitBtn);
+
+            _dndBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 2, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = L.T("sidebar.dnd_off_tip") };
+            _dndBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.SetDoNotDisturb(!_manager.Config.DoNotDisturb); };
+            bot.Children.Add(_dndBtn);
 
             _restoreBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 2, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "退出全屏" };
             _restoreBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.SetImmersiveFullscreen(false); };
@@ -3886,6 +4047,19 @@ namespace WindowDockHub
                     badge.ToolTip = tipName + " · " + tipSt + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty);
                 }
             }
+            UpdateHoverDndButton(manager, p);
+        }
+
+        private void UpdateHoverDndButton(WindowDockManager manager, UiPalette p)
+        {
+            if (_dndBtn == null || manager == null || p == null) return;
+            bool dndOn = manager.Config.DoNotDisturb;
+            _dndBtn.Template = UiFactory.PillButtonTemplate(21, p.RailHover);
+            _dndBtn.BorderBrush = dndOn ? p.Indicator : Brushes.Transparent;
+            _dndBtn.BorderThickness = new Thickness(dndOn ? 1.5 : 0);
+            _dndBtn.Background = dndOn ? p.RailHover : Brushes.Transparent;
+            _dndBtn.ToolTip = dndOn ? L.T("sidebar.dnd_on_tip") : L.T("sidebar.dnd_off_tip");
+            _dndBtn.Content = VectorIcons.BellIcon(dndOn, dndOn ? p.Indicator : p.RailIcon, 19);
         }
 
         private void UpdateHoverActiveRing(WindowDockManager manager, UiPalette p, bool animate)
@@ -4008,6 +4182,8 @@ namespace WindowDockHub
 
             _splitBtn.Template = UiFactory.PillButtonTemplate(21, p.RailHover);
             _splitBtn.Content = new AnimatedSplitIcon(p, manager.IsSplitScreen, manager.CurrentSplitOrientation == SplitOrientation.Vertical);
+
+            UpdateHoverDndButton(manager, p);
 
             _restoreBtn.Template = UiFactory.PillButtonTemplate(21, p.RailHover);
             _restoreBtn.Content = new AnimatedFullscreenIcon(true, p);

@@ -76,6 +76,9 @@ namespace WindowDockHub
 
         [DataMember(Name = "protocolUrl")]
         public string ProtocolUrl { get; set; }
+
+        [DataMember(Name = "completedDownloadFile")]
+        public string CompletedDownloadFile { get; set; }
     }
 
     [DataContract]
@@ -97,6 +100,7 @@ namespace WindowDockHub
         private readonly Dictionary<string, BrowserAppMetrics> _metrics = new Dictionary<string, BrowserAppMetrics>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> _lastTitleUnread = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, long> _crdownloadPrevBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _activeCrdownloadFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _faviconCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         private Timer _pollTimer;
@@ -114,6 +118,7 @@ namespace WindowDockHub
 
         public event Action<string, BrowserAppMetrics> MetricsChanged;
         public event Action<BrowserNotificationInfo> NewNotificationReceived;
+        public event Action<string, string> DownloadCompleted;
         public event Action<string, string, string, bool> BrowserNavigationObserved;
         public event Action<string, string> BrowserProtocolObserved;
         public event Action<string> ExternalOpenRequested;
@@ -387,6 +392,11 @@ namespace WindowDockHub
             if (snap != null) RaiseMetricsChanged(appId, snap);
             if (toastInfo != null) EmitNotificationToast(toastInfo);
 
+            if (!string.IsNullOrEmpty(p.CompletedDownloadFile))
+            {
+                EmitDownloadCompleted(appId, p.CompletedDownloadFile);
+            }
+
             if (!string.IsNullOrEmpty(p.ProtocolUrl))
             {
                 Action<string, string> protoH = BrowserProtocolObserved;
@@ -434,7 +444,19 @@ namespace WindowDockHub
                 double estProgress = -1.0;
                 if (!bridgeFresh)
                 {
-                    ScanDownloadsDirectory(out crCount, out estProgress);
+                    List<string> finishedDownloads;
+                    ScanDownloadsDirectory(out crCount, out estProgress, out finishedDownloads);
+                    if (finishedDownloads != null && finishedDownloads.Count > 0)
+                    {
+                        ManagedAppState targetBrowser = FindMatchingBrowserApp(null);
+                        if (targetBrowser != null && targetBrowser.Config != null)
+                        {
+                            for (int k = 0; k < finishedDownloads.Count; k++)
+                            {
+                                EmitDownloadCompleted(targetBrowser.Config.Id, finishedDownloads[k]);
+                            }
+                        }
+                    }
                 }
 
                 for (int i = 0; i < apps.Count; i++)
@@ -480,57 +502,95 @@ namespace WindowDockHub
             catch { }
         }
 
-        private void ScanDownloadsDirectory(out int activeCount, out double progress)
+        private void ScanDownloadsDirectory(out int activeCount, out double progress, out List<string> finishedFiles)
         {
             activeCount = 0;
             progress = -1.0;
+            finishedFiles = null;
             try
             {
                 string dlDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
                 if (!Directory.Exists(dlDir)) return;
 
                 string[] crFiles = Directory.GetFiles(dlDir, "*.crdownload", SearchOption.TopDirectoryOnly);
-                if (crFiles == null || crFiles.Length == 0)
+                HashSet<string> currentSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                DateTime now = DateTime.UtcNow;
+
+                if (crFiles != null && crFiles.Length > 0)
                 {
-                    lock (_lock) { _crdownloadPrevBytes.Clear(); }
-                    return;
+                    int growing = 0;
+                    double sumRatio = 0.0;
+                    int ratioCount = 0;
+
+                    for (int i = 0; i < crFiles.Length; i++)
+                    {
+                        try
+                        {
+                            FileInfo fi = new FileInfo(crFiles[i]);
+                            if ((now - fi.LastWriteTimeUtc).TotalMinutes > 10.0) continue;
+                            currentSet.Add(crFiles[i]);
+                            activeCount++;
+
+                            long prev = 0;
+                            lock (_lock)
+                            {
+                                _crdownloadPrevBytes.TryGetValue(crFiles[i], out prev);
+                                _crdownloadPrevBytes[crFiles[i]] = fi.Length;
+                            }
+                            if (fi.Length > prev && prev > 0)
+                            {
+                                growing++;
+                                // Smoothly pulsing estimate when History DB lacks total_bytes
+                                double est = Math.Min(0.95, (fi.Length % (50L * 1024L * 1024L)) / (50.0 * 1024.0 * 1024.0));
+                                sumRatio += Math.Max(0.08, est);
+                                ratioCount++;
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (ratioCount > 0)
+                        progress = sumRatio / ratioCount;
+                    else if (activeCount > 0)
+                        progress = -1.0;
                 }
 
-                DateTime now = DateTime.UtcNow;
-                int growing = 0;
-                double sumRatio = 0.0;
-                int ratioCount = 0;
-
-                for (int i = 0; i < crFiles.Length; i++)
+                // Detect completed downloads: previously active *.crdownload that disappeared while target file exists
+                List<string> vanished = null;
+                lock (_lock)
                 {
-                    try
+                    if (_activeCrdownloadFiles.Count > 0)
                     {
-                        FileInfo fi = new FileInfo(crFiles[i]);
-                        if ((now - fi.LastWriteTimeUtc).TotalMinutes > 10.0) continue;
-                        activeCount++;
-
-                        long prev = 0;
-                        lock (_lock)
+                        foreach (string oldPath in _activeCrdownloadFiles)
                         {
-                            _crdownloadPrevBytes.TryGetValue(crFiles[i], out prev);
-                            _crdownloadPrevBytes[crFiles[i]] = fi.Length;
-                        }
-                        if (fi.Length > prev && prev > 0)
-                        {
-                            growing++;
-                            // Smoothly pulsing estimate when History DB lacks total_bytes
-                            double est = Math.Min(0.95, (fi.Length % (50L * 1024L * 1024L)) / (50.0 * 1024.0 * 1024.0));
-                            sumRatio += Math.Max(0.08, est);
-                            ratioCount++;
+                            if (!currentSet.Contains(oldPath))
+                            {
+                                if (vanished == null) vanished = new List<string>();
+                                vanished.Add(oldPath);
+                            }
                         }
                     }
-                    catch { }
+                    _activeCrdownloadFiles.Clear();
+                    foreach (string cur in currentSet) _activeCrdownloadFiles.Add(cur);
+                    if (currentSet.Count == 0) _crdownloadPrevBytes.Clear();
                 }
 
-                if (ratioCount > 0)
-                    progress = sumRatio / ratioCount;
-                else if (activeCount > 0)
-                    progress = -1.0;
+                if (vanished != null)
+                {
+                    for (int i = 0; i < vanished.Count; i++)
+                    {
+                        string oldCr = vanished[i];
+                        if (oldCr.EndsWith(".crdownload", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string finalPath = oldCr.Substring(0, oldCr.Length - ".crdownload".Length);
+                            if (File.Exists(finalPath))
+                            {
+                                if (finishedFiles == null) finishedFiles = new List<string>();
+                                finishedFiles.Add(Path.GetFileName(finalPath));
+                            }
+                        }
+                    }
+                }
             }
             catch { }
         }
@@ -783,6 +843,16 @@ namespace WindowDockHub
 
             Action<BrowserNotificationInfo> h = NewNotificationReceived;
             if (h != null) h(info);
+        }
+
+        private void EmitDownloadCompleted(string appId, string fileName)
+        {
+            if (_disposed || string.IsNullOrEmpty(appId)) return;
+            DockConfig cfg = _getConfig != null ? _getConfig() : null;
+            if (cfg != null && cfg.DoNotDisturb) return;
+
+            Action<string, string> h = DownloadCompleted;
+            if (h != null) h(appId, fileName ?? string.Empty);
         }
 
         private void RaiseMetricsChanged(string appId, BrowserAppMetrics m)

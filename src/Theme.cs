@@ -775,6 +775,66 @@ namespace WindowDockHub
             return c;
         }
 
+        public static UIElement BellIcon(bool muted, Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            double sw = 1.75;
+            c.Children.Add(MkVectorPath("M 18 8 A 6 6 0 0 0 6 8 C 6 15 3 17 3 17 H 21 C 21 17 18 15 18 8 Z", stroke, null, sw));
+            c.Children.Add(MkVectorPath("M 13.73 21 A 2 2 0 0 1 10.27 21", stroke, null, sw));
+            if (muted)
+            {
+                c.Children.Add(MkLine(3.2, 3.2, 20.8, 20.8, 1.9, stroke));
+            }
+            vb.Child = c;
+            return vb;
+        }
+
+        public static UIElement MinimizeIcon(Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            c.Children.Add(MkLine(5, 12, 19, 12, 2.0, stroke));
+            vb.Child = c;
+            return vb;
+        }
+
+        public static UIElement DownloadDoneIcon(Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            double sw = 1.8;
+            c.Children.Add(MkVectorPath("M 12 3 V 15", stroke, null, sw));
+            c.Children.Add(MkVectorPath("M 7 10 L 12 15 L 17 10", stroke, null, sw));
+            c.Children.Add(MkVectorPath("M 4 17 V 19 A 2 2 0 0 0 6 21 H 18 A 2 2 0 0 0 20 19 V 17", stroke, null, sw));
+            vb.Child = c;
+            return vb;
+        }
+
+        public static UIElement ErrorAlertIcon(Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            double sw = 1.8;
+            c.Children.Add(MkVectorPath("M 10.29 3.86 L 1.82 18 A 2 2 0 0 0 3.53 21 H 20.47 A 2 2 0 0 0 22.18 18 L 13.71 3.86 A 2 2 0 0 0 10.29 3.86 Z", stroke, null, sw));
+            c.Children.Add(MkLine(12, 9, 12, 13.2, 1.9, stroke));
+            Ellipse dot = new Ellipse { Width = 2.2, Height = 2.2, Fill = stroke };
+            Canvas.SetLeft(dot, 10.9);
+            Canvas.SetTop(dot, 15.8);
+            c.Children.Add(dot);
+            vb.Child = c;
+            return vb;
+        }
+
+        public static UIElement AiSparkIcon(Brush stroke, double size)
+        {
+            Viewbox vb = new Viewbox { Width = size, Height = size, Stretch = Stretch.Uniform };
+            Canvas c = new Canvas { Width = 24, Height = 24 };
+            c.Children.Add(MkVectorPath("M 12 3 L 14.3 9.7 L 21 12 L 14.3 14.3 L 12 21 L 9.7 14.3 L 3 12 L 9.7 9.7 Z", stroke, null, 1.7));
+            vb.Child = c;
+            return vb;
+        }
+
         public static UIElement UpdateArrowIcon(Brush stroke, double size)
         {
             Canvas c = new Canvas { Width = size, Height = size };

@@ -409,16 +409,6 @@ namespace WindowDockHub
                     _manager.SetConsolidateTrayIcons(val);
                 }));
 
-            // Do Not Disturb (Item 17)
-            stack.Children.Add(BuildSwitchRow(
-                L.T("settings.dnd"),
-                L.T("settings.dnd_desc"),
-                _manager.Config.DoNotDisturb,
-                delegate(bool val)
-                {
-                    _manager.SetDoNotDisturb(val);
-                }));
-
             // Radial Menu (Item 6)
             stack.Children.Add(BuildSwitchRow(
                 L.T("settings.radial_enable"),

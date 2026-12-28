@@ -1,4 +1,4 @@
-// GravityCore v1.2.2 Browser Bridge Extension - Copyright (c) 2026 ClariS
+// GravityCore v1.2.4 Browser Bridge Extension - Copyright (c) 2026 ClariS
 'use strict';
 
 const BRIDGE_URL = 'http://127.0.0.1:47892/state';
@@ -38,7 +38,8 @@ async function pushState(extra) {
       activeUrl: '',
       activeTitle: '',
       tabCreated: false,
-      protocolUrl: ''
+      protocolUrl: '',
+      completedDownloadFile: ''
     }, extra || {});
 
     await fetch(BRIDGE_URL, {
@@ -108,7 +109,21 @@ async function pushActiveTabState(tabObj, tabCreated) {
 }
 
 chrome.downloads.onCreated.addListener(() => pushState());
-chrome.downloads.onChanged.addListener(() => pushState());
+chrome.downloads.onChanged.addListener(async (delta) => {
+  if (delta && delta.state && delta.state.current === 'complete') {
+    let fname = '';
+    try {
+      const found = await chrome.downloads.search({ id: delta.id });
+      if (found && found.length > 0 && found[0].filename) {
+        const parts = found[0].filename.replace(/\\/g, '/').split('/');
+        fname = parts[parts.length - 1] || '';
+      }
+    } catch (e) {}
+    pushState({ completedDownloadFile: fname });
+    return;
+  }
+  pushState();
+});
 chrome.downloads.onErased.addListener(() => pushState());
 
 chrome.tabs.onCreated.addListener((tab) => {

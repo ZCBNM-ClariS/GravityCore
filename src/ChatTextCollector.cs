@@ -21,11 +21,19 @@ namespace WindowDockHub
     public class ChatTextCollector : IDisposable
     {
         private const int ScanIntervalMs = 5000;
-        private const int MaxDepth = 12;
-        private const int MaxNodes = 600;
-        private const int MaxScanMs = 1500;
+        private const int MaxDepth = 18;
+        private const int MaxNodes = 1500;
+        private const int MaxScanMs = 2200;
+        private const int OcrFallbackIntervalSec = 15;
         private const int MaxFingerprintsPerApp = 4000;
         private const int AnchorRetentionHours = 24;
+
+        private static readonly HashSet<string> UiNoiseLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "发送", "发送(S)", "表情", "发送文件", "聊天记录", "截图", "语音", "视频", "图片",
+            "最小化", "最大化", "还原", "关闭", "置顶", "聊天信息", "更多", "搜索",
+            "Minimize", "Maximize", "Restore", "Close", "Send"
+        };
 
         private static readonly HashSet<string> SupportedAnchorExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -77,6 +85,9 @@ namespace WindowDockHub
             public bool BaselineSeeded;
             public bool UnsupportedLogged;
             public bool Scanning;
+            public string LastDiagSignature = string.Empty;
+            public DateTime LastOcrUtc = DateTime.MinValue;
+            public bool A11yWakeAttempted;
             public string LastVisibleSignature = string.Empty;
             public int LastVisibleCount;
             public HashSet<string> SeenHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -96,6 +107,8 @@ namespace WindowDockHub
         private readonly object _tracksLock = new object();
         private Timer _timer;
         private bool _disposed;
+        private bool _enabledScreenReaderFlag;
+        private readonly object _a11yLock = new object();
 
         public event Action<string, List<string>> NewMessagesDetected;
 
@@ -169,7 +182,7 @@ namespace WindowDockHub
             }
             if (st != null)
             {
-                ScanSingleTrack(st);
+                ScanSingleTrack(st, true);
             }
         }
 
@@ -532,11 +545,90 @@ namespace WindowDockHub
             for (int i = 0; i < snapshot.Count; i++)
             {
                 if (_disposed) return;
-                ScanSingleTrack(snapshot[i]);
+                ScanSingleTrack(snapshot[i], false);
             }
         }
 
-        private void ScanSingleTrack(WindowTrackState st)
+        private class ScanDiagnostics
+        {
+            public bool RootOk;
+            public string WindowClass = string.Empty;
+            public string ActualTitle = string.Empty;
+            public bool IsVisible;
+            public bool IsHung;
+            public bool ScreenReaderFlag;
+            public int ListCount;
+            public int ListItemCount;
+            public int TextCount;
+            public int CustomCount;
+            public int PaneCount;
+            public int DocumentCount;
+            public int VisitedNodes;
+            public string WalkerName = "ControlView";
+            public bool A11yWakeTried;
+            public string TopChildrenSummary = string.Empty;
+            public bool UsedOcr;
+            public string OcrNote = string.Empty;
+        }
+
+        private static bool GetScreenReaderFlag()
+        {
+            bool sr = false;
+            try { NativeMethods.SystemParametersInfo(NativeMethods.SPI_GETSCREENREADER, 0, ref sr, 0); } catch { }
+            return sr;
+        }
+
+        private void EnsureScreenReaderFlagEnabled(IntPtr hwnd, ScanDiagnostics diag)
+        {
+            lock (_a11yLock)
+            {
+                bool cur = GetScreenReaderFlag();
+                if (!cur)
+                {
+                    try
+                    {
+                        bool ok = NativeMethods.SystemParametersInfo(NativeMethods.SPI_SETSCREENREADER, 1, IntPtr.Zero, NativeMethods.SPIF_SENDCHANGE);
+                        if (ok)
+                        {
+                            _enabledScreenReaderFlag = true;
+                            diag.ScreenReaderFlag = true;
+                            Logger.Info("ChatTextCollector: enabled SPI_SETSCREENREADER to wake Qt/WeChat 4.x UIA tree.");
+                        }
+                    }
+                    catch { }
+                }
+                else
+                {
+                    diag.ScreenReaderFlag = true;
+                }
+            }
+
+            try
+            {
+                IntPtr res;
+                NativeMethods.SendMessageTimeout(hwnd, NativeMethods.WM_GETOBJECT, IntPtr.Zero, new IntPtr(-4), NativeMethods.SMTO_ABORTIFHUNG, 600, out res);
+                NativeMethods.SendMessageTimeout(hwnd, NativeMethods.WM_GETOBJECT, IntPtr.Zero, new IntPtr(-25), NativeMethods.SMTO_ABORTIFHUNG, 600, out res);
+                NativeMethods.EnumChildWindows(hwnd, delegate(IntPtr ch, IntPtr lParam)
+                {
+                    IntPtr r2;
+                    NativeMethods.SendMessageTimeout(ch, NativeMethods.WM_GETOBJECT, IntPtr.Zero, new IntPtr(-4), NativeMethods.SMTO_ABORTIFHUNG, 250, out r2);
+                    NativeMethods.SendMessageTimeout(ch, NativeMethods.WM_GETOBJECT, IntPtr.Zero, new IntPtr(-25), NativeMethods.SMTO_ABORTIFHUNG, 250, out r2);
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+        }
+
+        private static bool IsQtOrWeChat4Class(string cls)
+        {
+            if (string.IsNullOrEmpty(cls)) return false;
+            return cls.StartsWith("Qt5", StringComparison.OrdinalIgnoreCase) ||
+                   cls.StartsWith("Qt6", StringComparison.OrdinalIgnoreCase) ||
+                   cls.IndexOf("mmui", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   cls.IndexOf("MMUI", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private void ScanSingleTrack(WindowTrackState st, bool forceManualLog)
         {
             if (st == null || _disposed) return;
             lock (st)
@@ -548,47 +640,102 @@ namespace WindowDockHub
             try
             {
                 IntPtr hwnd = _getHwnd != null ? _getHwnd(st.AppId) : IntPtr.Zero;
-                if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd) || NativeMethods.IsHungAppWindow(hwnd))
+                bool isValid = hwnd != IntPtr.Zero && NativeMethods.IsWindow(hwnd);
+                bool isHung = isValid && NativeMethods.IsHungAppWindow(hwnd);
+                if (!isValid || isHung)
+                {
+                    if (forceManualLog || !st.UnsupportedLogged)
+                    {
+                        st.UnsupportedLogged = true;
+                        Logger.Info(string.Format("ChatTextCollector: skip {0} hwnd={1} isWindow={2} isHung={3}", st.WindowName, hwnd, isValid, isHung));
+                    }
                     return;
+                }
 
                 if (st.LastHwnd != hwnd)
                 {
                     st.LastHwnd = hwnd;
                     st.BaselineSeeded = false;
                     st.UnsupportedLogged = false;
+                    st.A11yWakeAttempted = false;
                 }
 
+                string boundTitle = st.WindowName;
                 if (_getWindowName != null)
                 {
                     string nm = _getWindowName(st.AppId);
-                    if (!string.IsNullOrEmpty(nm)) st.WindowName = nm;
+                    if (!string.IsNullOrEmpty(nm)) { st.WindowName = nm; boundTitle = nm; }
                 }
 
-                List<string> lines = ExtractVisibleTextLines(hwnd);
+                ScanDiagnostics diag = new ScanDiagnostics();
+                diag.WindowClass = NativeMethods.GetWindowClassText(hwnd);
+                diag.ActualTitle = NativeMethods.GetWindowTitleText(hwnd);
+                diag.IsVisible = NativeMethods.IsWindowVisible(hwnd);
+                diag.IsHung = isHung;
+                diag.ScreenReaderFlag = GetScreenReaderFlag();
+
+                List<string> lines = ExtractVisibleTextLines(hwnd, TreeWalker.ControlViewWalker, diag);
+                if (lines.Count == 0 && !st.A11yWakeAttempted && IsQtOrWeChat4Class(diag.WindowClass))
+                {
+                    st.A11yWakeAttempted = true;
+                    diag.A11yWakeTried = true;
+                    EnsureScreenReaderFlagEnabled(hwnd, diag);
+                    Thread.Sleep(150);
+                    lines = ExtractVisibleTextLines(hwnd, TreeWalker.ControlViewWalker, diag);
+                }
                 if (lines.Count == 0)
                 {
-                    if (!st.UnsupportedLogged)
+                    diag.WalkerName = "RawView";
+                    lines = ExtractVisibleTextLines(hwnd, TreeWalker.RawViewWalker, diag);
+                }
+
+                // Fallback: Windows built-in WinRT OCR when WeChat 4.x / Qt exposes 0 UIA text nodes
+                if (lines.Count == 0)
+                {
+                    DateTime nowUtcCheck = DateTime.UtcNow;
+                    if (forceManualLog || (nowUtcCheck - st.LastOcrUtc).TotalSeconds >= OcrFallbackIntervalSec)
                     {
+                        st.LastOcrUtc = nowUtcCheck;
+                        string ocrNote;
+                        List<string> ocrLines = WinOcrHelper.TryRecognizeWindowText(hwnd, out ocrNote);
+                        diag.UsedOcr = true;
+                        diag.OcrNote = ocrNote;
+                        if (ocrLines.Count > 0)
+                        {
+                            lines = ocrLines;
+                        }
+                    }
+                }
+
+                string titleMatch = string.Equals(boundTitle, diag.ActualTitle, StringComparison.OrdinalIgnoreCase) ? "match" : "diff";
+                string diagSummary = string.Format(
+                    "app={0} hwnd={1} vis={2} cls={3} title={4}(bound='{5}' actual='{6}') sr={7} uiaRoot={8} walker={9} wake={10} visited={11} nodes[List={12},Item={13},Text={14},Custom={15},Pane={16},Doc={17}] ocr={18}({19}) lines={20}",
+                    st.WindowName, hwnd, diag.IsVisible, diag.WindowClass, titleMatch, boundTitle, diag.ActualTitle,
+                    diag.ScreenReaderFlag, diag.RootOk, diag.WalkerName, diag.A11yWakeTried, diag.VisitedNodes,
+                    diag.ListCount, diag.ListItemCount, diag.TextCount, diag.CustomCount, diag.PaneCount, diag.DocumentCount,
+                    diag.UsedOcr, diag.OcrNote, lines.Count);
+
+                if (lines.Count == 0)
+                {
+                    if (!string.IsNullOrEmpty(diag.TopChildrenSummary))
+                        diagSummary += " topChildren=[" + diag.TopChildrenSummary + "]";
+                    if (forceManualLog || st.LastDiagSignature != diagSummary)
+                    {
+                        st.LastDiagSignature = diagSummary;
                         st.UnsupportedLogged = true;
-                        Logger.Info("ChatTextCollector: UIA returned no readable text nodes for " + st.WindowName + " (hwnd=" + hwnd + "); skipping silently.");
+                        Logger.Info("ChatTextCollector[DEBUG]: " + diagSummary);
                     }
                     return;
                 }
 
                 st.UnsupportedLogged = false;
-
-                if (!st.BaselineSeeded)
+                if (forceManualLog || st.LastDiagSignature != ("OK|" + diag.UsedOcr + "|" + diag.WalkerName))
                 {
-                    for (int i = 0; i < lines.Count; i++)
-                    {
-                        AddFingerprint(st, ComputeTextHash(lines[i]));
-                    }
-                    RecordFileAnchors(st.AppId, lines);
-                    st.LastVisibleCount = lines.Count;
-                    st.LastVisibleSignature = ComputeVisibleSignature(lines);
-                    st.BaselineSeeded = true;
-                    return;
+                    st.LastDiagSignature = "OK|" + diag.UsedOcr + "|" + diag.WalkerName;
+                    Logger.Info("ChatTextCollector[DEBUG]: " + diagSummary);
                 }
+
+                bool isBaselinePass = !st.BaselineSeeded;
 
                 // Always refresh currently visible filename anchors
                 RecordFileAnchors(st.AppId, lines);
@@ -618,7 +765,7 @@ namespace WindowDockHub
                 bool visualChanged = records.Count > 0 ||
                                      !string.Equals(visSig, st.LastVisibleSignature, StringComparison.Ordinal) ||
                                      lines.Count != st.LastVisibleCount;
-                if (visualChanged)
+                if (!isBaselinePass && visualChanged)
                 {
                     _lastVisualActivityUtc[st.AppId] = nowUtc;
                     bool hasImageCue = ContainsImageCue(newlyAdded, 0) ||
@@ -631,20 +778,25 @@ namespace WindowDockHub
                 }
                 st.LastVisibleSignature = visSig;
                 st.LastVisibleCount = lines.Count;
+                st.BaselineSeeded = true;
 
+                // Persist unseen baseline lines to messages.log as well so immediate manual pack never reports empty
                 if (records.Count > 0)
                 {
                     AppendMessages(st, records);
-                    Action<string, List<string>> handler = NewMessagesDetected;
-                    if (handler != null) handler(st.AppId, newlyAdded);
+                    if (!isBaselinePass)
+                    {
+                        Action<string, List<string>> handler = NewMessagesDetected;
+                        if (handler != null) handler(st.AppId, newlyAdded);
+                    }
                 }
             }
             catch (Exception ex)
             {
-                if (!st.UnsupportedLogged)
+                if (forceManualLog || !st.UnsupportedLogged)
                 {
                     st.UnsupportedLogged = true;
-                    Logger.Info("ChatTextCollector: UIA scan skipped for " + st.WindowName + ": " + ex.GetType().Name + " - " + ex.Message);
+                    Logger.Info("ChatTextCollector: scan error for " + st.WindowName + ": " + ex.GetType().Name + " - " + ex.Message);
                 }
             }
             finally
@@ -656,14 +808,18 @@ namespace WindowDockHub
             }
         }
 
-        private List<string> ExtractVisibleTextLines(IntPtr hwnd)
+        private List<string> ExtractVisibleTextLines(IntPtr hwnd, TreeWalker walker, ScanDiagnostics diag)
         {
             List<string> result = new List<string>();
             HashSet<string> batchDedup = new HashSet<string>(StringComparer.Ordinal);
-            AutomationElement root = AutomationElement.FromHandle(hwnd);
+            AutomationElement root = null;
+            try { root = AutomationElement.FromHandle(hwnd); } catch { }
+            diag.RootOk = (root != null);
             if (root == null) return result;
 
-            TreeWalker walker = TreeWalker.ControlViewWalker;
+            StringBuilder topKidsSb = new StringBuilder();
+            int topKidsCount = 0;
+
             Stack<KeyValuePair<AutomationElement, int>> stack = new Stack<KeyValuePair<AutomationElement, int>>();
             stack.Push(new KeyValuePair<AutomationElement, int>(root, 0));
 
@@ -681,17 +837,49 @@ namespace WindowDockHub
 
                 try
                 {
-                    bool offscreen = false;
-                    try { offscreen = el.Current.IsOffscreen; } catch { }
-                    if (offscreen) continue;
-
                     ControlType ct = null;
                     try { ct = el.Current.ControlType; } catch { }
+
+                    if (ct == ControlType.List) diag.ListCount++;
+                    else if (ct == ControlType.ListItem) diag.ListItemCount++;
+                    else if (ct == ControlType.Text) diag.TextCount++;
+                    else if (ct == ControlType.Custom) diag.CustomCount++;
+                    else if (ct == ControlType.Pane) diag.PaneCount++;
+                    else if (ct == ControlType.Document) diag.DocumentCount++;
+
+                    if (depth == 1 && topKidsCount < 15)
+                    {
+                        string ctName = ct != null ? ct.ProgrammaticName : "null";
+                        string elCls = string.Empty;
+                        string elName = string.Empty;
+                        try { elCls = el.Current.ClassName ?? string.Empty; } catch { }
+                        try { elName = el.Current.Name ?? string.Empty; } catch { }
+                        if (elName.Length > 28) elName = elName.Substring(0, 28) + "…";
+                        if (topKidsSb.Length > 0) topKidsSb.Append("; ");
+                        topKidsSb.Append(ctName).Append("(").Append(elCls).Append(")='").Append(elName).Append("'");
+                        topKidsCount++;
+                    }
 
                     // Skip editable chat composer input box to avoid recording unsent drafts
                     if (ct == ControlType.Edit) continue;
 
-                    if (ct == ControlType.Text || ct == ControlType.ListItem || ct == ControlType.Document || ct == ControlType.DataItem || ct == ControlType.Hyperlink)
+                    // Only skip offscreen nodes when the top-level window is currently visible
+                    if (depth > 0 && diag.IsVisible)
+                    {
+                        bool offscreen = false;
+                        try { offscreen = el.Current.IsOffscreen; } catch { }
+                        if (offscreen) continue;
+                    }
+
+                    bool isTextBearing = (ct == ControlType.Text ||
+                                          ct == ControlType.ListItem ||
+                                          ct == ControlType.Document ||
+                                          ct == ControlType.DataItem ||
+                                          ct == ControlType.Hyperlink ||
+                                          ct == ControlType.Custom ||
+                                          ct == ControlType.Group);
+
+                    if (depth > 0 && isTextBearing)
                     {
                         string name = null;
                         try { name = el.Current.Name; } catch { }
@@ -703,6 +891,48 @@ namespace WindowDockHub
                                 result.Add(normalized);
                             }
                         }
+
+                        // Extra fallback for article share cards / rich text blocks
+                        if (ct == ControlType.Document || ct == ControlType.Custom || ct == ControlType.ListItem)
+                        {
+                            object patObj;
+                            try
+                            {
+                                if (el.TryGetCurrentPattern(ValuePattern.Pattern, out patObj))
+                                {
+                                    ValuePattern vp = patObj as ValuePattern;
+                                    if (vp != null)
+                                    {
+                                        string val = vp.Current.Value;
+                                        if (!string.IsNullOrEmpty(val))
+                                        {
+                                            string normVal = NormalizeLine(val);
+                                            if (IsMeaningfulMessageLine(normVal) && batchDedup.Add(normVal))
+                                                result.Add(normVal);
+                                        }
+                                    }
+                                }
+                            }
+                            catch { }
+                            try
+                            {
+                                if (el.TryGetCurrentPattern(TextPattern.Pattern, out patObj))
+                                {
+                                    TextPattern tp = patObj as TextPattern;
+                                    if (tp != null && tp.DocumentRange != null)
+                                    {
+                                        string docText = tp.DocumentRange.GetText(400);
+                                        if (!string.IsNullOrEmpty(docText))
+                                        {
+                                            string normDoc = NormalizeLine(docText);
+                                            if (IsMeaningfulMessageLine(normDoc) && batchDedup.Add(normDoc))
+                                                result.Add(normDoc);
+                                        }
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
                     }
 
                     if (depth < MaxDepth)
@@ -710,7 +940,7 @@ namespace WindowDockHub
                         AutomationElement child = null;
                         try { child = walker.GetFirstChild(el); } catch { }
                         List<AutomationElement> children = new List<AutomationElement>();
-                        while (child != null && children.Count < 120)
+                        while (child != null && children.Count < 140)
                         {
                             children.Add(child);
                             try { child = walker.GetNextSibling(child); } catch { break; }
@@ -724,6 +954,8 @@ namespace WindowDockHub
                 catch { }
             }
 
+            diag.VisitedNodes = visited;
+            if (topKidsSb.Length > 0) diag.TopChildrenSummary = topKidsSb.ToString();
             return result;
         }
 
@@ -742,6 +974,7 @@ namespace WindowDockHub
         private static bool IsMeaningfulMessageLine(string s)
         {
             if (string.IsNullOrEmpty(s) || s.Length < 2) return false;
+            if (UiNoiseLabels.Contains(s)) return false;
             return true;
         }
 
@@ -883,7 +1116,7 @@ namespace WindowDockHub
             }
             string dir = Path.GetDirectoryName(outputMdPath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(outputMdPath, sb.ToString(), Encoding.UTF8);
+            File.WriteAllText(outputMdPath, sb.ToString(), new UTF8Encoding(true));
             return msgs.Count;
         }
 
@@ -909,6 +1142,18 @@ namespace WindowDockHub
         public void Dispose()
         {
             _disposed = true;
+            lock (_a11yLock)
+            {
+                if (_enabledScreenReaderFlag)
+                {
+                    try
+                    {
+                        NativeMethods.SystemParametersInfo(NativeMethods.SPI_SETSCREENREADER, 0, IntPtr.Zero, NativeMethods.SPIF_SENDCHANGE);
+                    }
+                    catch { }
+                    _enabledScreenReaderFlag = false;
+                }
+            }
             lock (_tracksLock)
             {
                 if (_timer != null)

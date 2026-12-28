@@ -153,6 +153,10 @@ namespace WindowDockHub
             Add("sidebar.restore", "还原窗口", "Restore window");
             Add("sidebar.minimize", "最小化", "Minimize");
             Add("sidebar.hide_to_tray", "最小化到系统托盘", "Minimize to tray");
+            Add("sidebar.dnd_off_tip", "开启免打扰", "Enable Do Not Disturb");
+            Add("sidebar.dnd_on_tip", "已开启免打扰，点击关闭", "Do Not Disturb is on — click to disable");
+            Add("sidebar.dnd_off_short", "免打扰", "Mute Alerts");
+            Add("sidebar.dnd_on_short", "已免打扰", "Muted");
             Add("sidebar.drop_left", "释放到左侧分屏", "Drop to left pane");
             Add("sidebar.drop_right", "释放到右侧分屏", "Drop to right pane");
             Add("sidebar.split_left", "分屏到左", "Split Left");
@@ -442,6 +446,15 @@ namespace WindowDockHub
             Add("toast.wechat_autobind_title", "微信图片目录已自动绑定", "WeChat Image Folder Bound");
             Add("toast.wechat_autobind_ok", "已自动识别并绑定「{0}」的图片缓存目录", "Auto-detected and bound image cache folder for \"{0}\"");
             Add("toast.wechat_autobind_ok_with_file", "已自动绑定「{0}」的图片缓存与同账号文件目录", "Auto-bound image cache & account file folder for \"{0}\"");
+
+            // Unified tray notifications (v1.2.4)
+            Add("toast.ai_done", "完成任务", "Task completed");
+            Add("toast.ai_waiting", "等待你的回答", "Waiting for your reply");
+            Add("toast.download_done", "下载完成", "Download complete");
+            Add("toast.download_done_file", "下载完成：{0}", "Downloaded: {0}");
+            Add("toast.app_error_title", "{0} 异常提醒", "{0} Error Alert");
+            Add("toast.app_not_responding", "窗口未响应，请切换查看", "Window is not responding — click to inspect");
+            Add("toast.app_error_fallback", "检测到错误弹窗或异常提示", "Error dialog or alert detected");
         }
 
         private static void InitEn()

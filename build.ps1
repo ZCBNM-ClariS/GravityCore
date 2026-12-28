@@ -104,9 +104,11 @@ $sources = @(
     (Join-Path $root 'src\Theme.cs'),
     (Join-Path $root 'src\AppAvatarBadge.cs'),
     (Join-Path $root 'src\AppStatusMonitor.cs'),
+    (Join-Path $root 'src\AppErrorMonitor.cs'),
     (Join-Path $root 'src\BrowserMonitorService.cs'),
     (Join-Path $root 'src\LinkRedirectRouter.cs'),
     (Join-Path $root 'src\TrayToastWindow.cs'),
+    (Join-Path $root 'src\WinOcrHelper.cs'),
     (Join-Path $root 'src\ChatImageDecoder.cs'),
     (Join-Path $root 'src\ChatTextCollector.cs'),
     (Join-Path $root 'src\WeChatAutoBinder.cs'),
@@ -157,6 +159,14 @@ $cscArgs = @(
     "/r:$wpfDir\UIAutomationClient.dll",
     "/r:$wpfDir\UIAutomationTypes.dll",
     "/r:$fwDir\System.Xml.dll",
+    "/r:$fwDir\System.Runtime.dll",
+    "/r:$fwDir\System.Runtime.InteropServices.WindowsRuntime.dll",
+    "/r:$fwDir\System.Runtime.WindowsRuntime.dll",
+    '/r:C:\Windows\System32\WinMetadata\Windows.Foundation.winmd',
+    '/r:C:\Windows\System32\WinMetadata\Windows.Globalization.winmd',
+    '/r:C:\Windows\System32\WinMetadata\Windows.Graphics.winmd',
+    '/r:C:\Windows\System32\WinMetadata\Windows.Media.winmd',
+    '/r:C:\Windows\System32\WinMetadata\Windows.Storage.winmd',
     "/r:$wv2Core",
     "/r:$wv2Wpf"
 ) + $sources
@@ -179,7 +189,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.2.3 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.2.4 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

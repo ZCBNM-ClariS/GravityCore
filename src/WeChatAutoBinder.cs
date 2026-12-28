@@ -212,6 +212,18 @@ namespace WindowDockHub
                 if (seenBase.Add(wcSub)) baseDirs.Add(wcSub);
                 string xwSub = Path.Combine(cleaned, "xwechat_files");
                 if (seenBase.Add(xwSub)) baseDirs.Add(xwSub);
+                try
+                {
+                    DirectoryInfo parent = Directory.GetParent(cleaned);
+                    if (parent != null && parent.Exists)
+                    {
+                        string sibWc = Path.Combine(parent.FullName, "WeChat Files");
+                        if (Directory.Exists(sibWc) && seenBase.Add(sibWc)) baseDirs.Add(sibWc);
+                        string sibXw = Path.Combine(parent.FullName, "xwechat_files");
+                        if (Directory.Exists(sibXw) && seenBase.Add(sibXw)) baseDirs.Add(sibXw);
+                    }
+                }
+                catch { }
             };
 
             // 1. Registry HKCU\Software\Tencent\WeChat\FileSavePath
