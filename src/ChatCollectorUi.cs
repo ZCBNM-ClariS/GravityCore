@@ -39,9 +39,9 @@ namespace WindowDockHub
             card.Background = palette.Muted;
             card.BorderBrush = palette.Divider;
             card.BorderThickness = new Thickness(1);
-            card.CornerRadius = new CornerRadius(14);
-            card.Padding = new Thickness(12, 11, 12, 11);
-            card.Margin = new Thickness(0, 6, 0, 8);
+            card.CornerRadius = new CornerRadius(12);
+            card.Padding = new Thickness(14, 12, 14, 12);
+            card.Margin = new Thickness(0, 0, 0, 12);
 
             StackPanel sp = new StackPanel();
 
@@ -360,9 +360,9 @@ namespace WindowDockHub
             card.Background = palette.Muted;
             card.BorderBrush = palette.Divider;
             card.BorderThickness = new Thickness(1);
-            card.CornerRadius = new CornerRadius(14);
-            card.Padding = new Thickness(12, 11, 12, 11);
-            card.Margin = new Thickness(0, 0, 0, 10);
+            card.CornerRadius = new CornerRadius(12);
+            card.Padding = new Thickness(14, 12, 14, 12);
+            card.Margin = new Thickness(0, 0, 0, 12);
 
             StackPanel sp = new StackPanel();
 
@@ -408,89 +408,6 @@ namespace WindowDockHub
             masterDp.Children.Add(masterTextSp);
             masterRow.Child = masterDp;
             sp.Children.Add(masterRow);
-
-            // Built-in agent-wechat service & QR login card (always accessible directly in GravityCore)
-            Border awQuickCard = new Border();
-            awQuickCard.Background = palette.Paper;
-            awQuickCard.BorderBrush = palette.Divider;
-            awQuickCard.BorderThickness = new Thickness(1);
-            awQuickCard.CornerRadius = new CornerRadius(10);
-            awQuickCard.Padding = new Thickness(10, 9, 10, 9);
-            awQuickCard.Margin = new Thickness(0, 0, 0, 8);
-            StackPanel awQuickSp = new StackPanel();
-
-            TextBlock awQuickHdr = new TextBlock();
-            awQuickHdr.Text = L.T("cc.aw_card_title");
-            awQuickHdr.FontSize = 12.2;
-            awQuickHdr.FontWeight = FontWeights.SemiBold;
-            awQuickHdr.Foreground = palette.Ink;
-            awQuickSp.Children.Add(awQuickHdr);
-
-            TextBlock awQuickStatus = new TextBlock();
-            awQuickStatus.Text = "正在检测 agent-wechat 状态…";
-            awQuickStatus.FontSize = 11.0;
-            awQuickStatus.Foreground = palette.Minor;
-            awQuickStatus.TextWrapping = TextWrapping.Wrap;
-            awQuickStatus.Margin = new Thickness(0, 3, 0, 7);
-            awQuickSp.Children.Add(awQuickStatus);
-
-            Action refreshAwQuickStatus = delegate()
-            {
-                awQuickStatus.Foreground = palette.Minor;
-                awQuickStatus.Text = "正在检测 agent-wechat 状态…";
-                AgentWeChatClient.GetQuickStatusAsync(cfg.AgentWeChatBaseUrl, cfg.AgentWeChatApiToken)
-                    .ContinueWith(delegate(Task<AgentWeChatQuickStatus> t)
-                    {
-                        owner.Dispatcher.BeginInvoke(new Action(delegate()
-                        {
-                            AgentWeChatQuickStatus qs = (!t.IsFaulted && t.Result != null) ? t.Result : null;
-                            if (qs == null)
-                            {
-                                awQuickStatus.Foreground = palette.Danger;
-                                awQuickStatus.Text = "状态检测失败";
-                                return;
-                            }
-                            if (qs.ServiceOnline && !string.IsNullOrEmpty(qs.SignedInAccountId))
-                                awQuickStatus.Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
-                            else if (qs.ServiceOnline)
-                                awQuickStatus.Foreground = palette.Indicator;
-                            else
-                                awQuickStatus.Foreground = palette.Minor;
-                            awQuickStatus.Text = qs.StatusSummary ?? string.Empty;
-                        }));
-                    });
-            };
-
-            WrapPanel awQuickBtns = new WrapPanel();
-            Button openLoginBtn = UiFactory.PillButton(L.T("cc.aw_open_login"), palette, true, false);
-            openLoginBtn.Height = 28;
-            openLoginBtn.FontSize = 11.4;
-            openLoginBtn.Padding = new Thickness(12, 2, 12, 2);
-            openLoginBtn.Margin = new Thickness(0, 0, 8, 2);
-            openLoginBtn.Click += delegate(object s, RoutedEventArgs e)
-            {
-                AgentWeChatLoginDialog loginDlg = new AgentWeChatLoginDialog(manager, cfg.AgentWeChatBaseUrl, cfg.AgentWeChatApiToken, cfg.AgentWeChatAccountId);
-                loginDlg.Owner = owner;
-                loginDlg.ShowDialog();
-                refreshAwQuickStatus();
-            };
-            awQuickBtns.Children.Add(openLoginBtn);
-
-            Button refreshAwBtn = UiFactory.PillButton(L.T("cc.aw_refresh_status"), palette, false, false);
-            refreshAwBtn.Height = 28;
-            refreshAwBtn.FontSize = 11.4;
-            refreshAwBtn.Padding = new Thickness(12, 2, 12, 2);
-            refreshAwBtn.Margin = new Thickness(0, 0, 0, 2);
-            refreshAwBtn.Click += delegate(object s, RoutedEventArgs e)
-            {
-                refreshAwQuickStatus();
-            };
-            awQuickBtns.Children.Add(refreshAwBtn);
-
-            awQuickSp.Children.Add(awQuickBtns);
-            awQuickCard.Child = awQuickSp;
-            sp.Children.Add(awQuickCard);
-            refreshAwQuickStatus();
 
             // Dependent container for heartbeat & remote IMAP controls
             StackPanel subContainer = new StackPanel();
@@ -1054,25 +971,13 @@ namespace WindowDockHub
             StackPanel awSp = new StackPanel();
 
             DockPanel awHdr = new DockPanel();
-            StackPanel awHdrBtns = new StackPanel { Orientation = Orientation.Horizontal };
-
-            Button loginQrBtn = UiFactory.PillButton(L.T("collector.aw_login_btn"), Palette, true, false);
-            loginQrBtn.Height = 26;
-            loginQrBtn.FontSize = 11.2;
-            loginQrBtn.Padding = new Thickness(10, 2, 10, 2);
-            loginQrBtn.Margin = new Thickness(0, 0, 6, 0);
-            loginQrBtn.Click += OnOpenWeChatLogin;
-            awHdrBtns.Children.Add(loginQrBtn);
-
             _testGroupsBtn = UiFactory.PillButton(L.T("collector.aw_test_btn"), Palette, false, false);
             _testGroupsBtn.Height = 26;
             _testGroupsBtn.FontSize = 11.2;
             _testGroupsBtn.Padding = new Thickness(10, 2, 10, 2);
             _testGroupsBtn.Click += OnTestAndFetchGroups;
-            awHdrBtns.Children.Add(_testGroupsBtn);
-
-            DockPanel.SetDock(awHdrBtns, Dock.Right);
-            awHdr.Children.Add(awHdrBtns);
+            DockPanel.SetDock(_testGroupsBtn, Dock.Right);
+            awHdr.Children.Add(_testGroupsBtn);
 
             TextBlock awTitle = new TextBlock();
             awTitle.Text = L.T("collector.aw_sec_title");
@@ -1460,24 +1365,6 @@ namespace WindowDockHub
                 _connStatusTb.Foreground = Palette.Minor;
             }
             _connStatusTb.Text = text ?? string.Empty;
-        }
-
-        private void OnOpenWeChatLogin(object sender, RoutedEventArgs e)
-        {
-            string baseUrl = AgentWeChatClient.NormalizeBaseUrl(_baseUrlTb.Text);
-            string token = (_tokenTb.Text ?? string.Empty).Trim();
-            string acctHint = _manager.Config.AgentWeChatAccountId ?? string.Empty;
-
-            _manager.Config.AgentWeChatBaseUrl = baseUrl;
-            _manager.Config.AgentWeChatApiToken = token;
-
-            AgentWeChatLoginDialog dlg = new AgentWeChatLoginDialog(_manager, baseUrl, token, acctHint);
-            dlg.Owner = this;
-            dlg.ShowDialog();
-            if (dlg.LoginSucceeded)
-            {
-                OnTestAndFetchGroups(sender, e);
-            }
         }
 
         private void OnTestAndFetchGroups(object sender, RoutedEventArgs e)
@@ -2239,325 +2126,6 @@ namespace WindowDockHub
                 try { Close(); } catch { }
             };
             BeginAnimation(OpacityProperty, anim);
-        }
-    }
-
-    public class AgentWeChatLoginDialog : ChatDialogBase
-    {
-        private readonly WindowDockManager _manager;
-        private readonly string _baseUrl;
-        private readonly string _apiToken;
-        private readonly string _accountIdHint;
-
-        private readonly Image _qrImage;
-        private readonly TextBlock _qrPlaceholder;
-        private readonly Border _statusBanner;
-        private readonly TextBlock _statusTb;
-        private readonly Button _refreshBtn;
-
-        private DispatcherTimer _pollTimer;
-        private string _activeAccountId;
-        private string _activeOperationId;
-        private string _lastQrHash;
-        private bool _pollBusy;
-        private bool _finished;
-        private bool _closed;
-
-        public bool LoginSucceeded { get; private set; }
-        public string LoggedInAccountId { get; private set; }
-
-        public AgentWeChatLoginDialog(WindowDockManager manager, string baseUrl, string apiToken, string accountIdHint)
-            : base(L.T("collector.aw_login_title"), 390, 485, manager.IsDarkTheme, !manager.IsLowOverheadMode)
-        {
-            _manager = manager;
-            _baseUrl = AgentWeChatClient.NormalizeBaseUrl(baseUrl);
-            _apiToken = (apiToken ?? string.Empty).Trim();
-            _accountIdHint = (accountIdHint ?? string.Empty).Trim();
-
-            Grid root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            TextBlock tip = new TextBlock();
-            tip.Text = L.T("collector.aw_login_tip");
-            tip.FontSize = 12;
-            tip.Foreground = Palette.Minor;
-            tip.TextWrapping = TextWrapping.Wrap;
-            tip.TextAlignment = TextAlignment.Center;
-            tip.Margin = new Thickness(4, 0, 4, 12);
-            Grid.SetRow(tip, 0);
-            root.Children.Add(tip);
-
-            // Always use a crisp white padded card so QR codes scan cleanly on dark theme
-            Border qrCard = new Border();
-            qrCard.Width = 248;
-            qrCard.Height = 248;
-            qrCard.CornerRadius = new CornerRadius(14);
-            qrCard.Background = Brushes.White;
-            qrCard.BorderBrush = Palette.Divider;
-            qrCard.BorderThickness = new Thickness(1);
-            qrCard.Padding = new Thickness(12);
-            qrCard.HorizontalAlignment = HorizontalAlignment.Center;
-            qrCard.VerticalAlignment = VerticalAlignment.Center;
-
-            Grid qrInner = new Grid();
-            _qrPlaceholder = new TextBlock();
-            _qrPlaceholder.Text = L.T("collector.aw_login_loading");
-            _qrPlaceholder.FontSize = 11.5;
-            _qrPlaceholder.Foreground = new SolidColorBrush(Color.FromRgb(0x4B, 0x55, 0x63));
-            _qrPlaceholder.TextWrapping = TextWrapping.Wrap;
-            _qrPlaceholder.TextAlignment = TextAlignment.Center;
-            _qrPlaceholder.HorizontalAlignment = HorizontalAlignment.Center;
-            _qrPlaceholder.VerticalAlignment = VerticalAlignment.Center;
-            qrInner.Children.Add(_qrPlaceholder);
-
-            _qrImage = new Image();
-            _qrImage.Stretch = Stretch.Uniform;
-            _qrImage.Visibility = Visibility.Collapsed;
-            RenderOptions.SetBitmapScalingMode(_qrImage, BitmapScalingMode.NearestNeighbor);
-            qrInner.Children.Add(_qrImage);
-
-            qrCard.Child = qrInner;
-            Grid.SetRow(qrCard, 1);
-            root.Children.Add(qrCard);
-
-            _statusBanner = new Border();
-            _statusBanner.CornerRadius = new CornerRadius(10);
-            _statusBanner.BorderThickness = new Thickness(1);
-            _statusBanner.Padding = new Thickness(10, 8, 10, 8);
-            _statusBanner.Margin = new Thickness(0, 14, 0, 12);
-            _statusTb = new TextBlock();
-            _statusTb.FontSize = 11.8;
-            _statusTb.TextWrapping = TextWrapping.Wrap;
-            _statusTb.TextAlignment = TextAlignment.Center;
-            _statusBanner.Child = _statusTb;
-            Grid.SetRow(_statusBanner, 2);
-            root.Children.Add(_statusBanner);
-
-            StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            _refreshBtn = UiFactory.PillButton(L.T("collector.aw_login_refresh"), Palette, false, false);
-            _refreshBtn.Height = 32;
-            _refreshBtn.Padding = new Thickness(14, 4, 14, 4);
-            _refreshBtn.Margin = new Thickness(0, 0, 8, 0);
-            _refreshBtn.Click += delegate(object s, RoutedEventArgs e)
-            {
-                StartOrRestartLogin();
-            };
-            btns.Children.Add(_refreshBtn);
-
-            Button closeBtn = UiFactory.PillButton(L.T("collector.cancel"), Palette, false, false);
-            closeBtn.Height = 32;
-            closeBtn.Width = 76;
-            closeBtn.Click += delegate(object s, RoutedEventArgs e) { Close(); };
-            btns.Children.Add(closeBtn);
-
-            Grid.SetRow(btns, 3);
-            root.Children.Add(btns);
-
-            BodyPresenter.Content = root;
-
-            _pollTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
-            _pollTimer.Interval = TimeSpan.FromMilliseconds(1200);
-            _pollTimer.Tick += OnPollTick;
-
-            Loaded += delegate(object s, RoutedEventArgs e)
-            {
-                StartOrRestartLogin();
-            };
-            Closed += delegate(object s, EventArgs e)
-            {
-                _closed = true;
-                if (_pollTimer != null) _pollTimer.Stop();
-                if (!_finished && !string.IsNullOrEmpty(_activeAccountId) && !string.IsNullOrEmpty(_activeOperationId))
-                {
-                    AgentWeChatClient.CancelLoginOperationBestEffort(_baseUrl, _apiToken, _activeAccountId, _activeOperationId);
-                }
-            };
-        }
-
-        private void StartOrRestartLogin()
-        {
-            if (_closed) return;
-            _finished = false;
-            _pollBusy = false;
-            _lastQrHash = null;
-            if (_pollTimer != null) _pollTimer.Stop();
-
-            if (!string.IsNullOrEmpty(_activeAccountId) && !string.IsNullOrEmpty(_activeOperationId))
-            {
-                AgentWeChatClient.CancelLoginOperationBestEffort(_baseUrl, _apiToken, _activeAccountId, _activeOperationId);
-                _activeOperationId = null;
-            }
-
-            _refreshBtn.IsEnabled = false;
-            _qrImage.Visibility = Visibility.Collapsed;
-            _qrPlaceholder.Visibility = Visibility.Visible;
-            _qrPlaceholder.Text = L.T("collector.aw_login_loading");
-            SetStatusStyle(false, false, true, L.T("collector.aw_login_loading"));
-
-            AgentWeChatClient.StartQrLoginAsync(_baseUrl, _apiToken, _accountIdHint).ContinueWith(delegate(Task<AgentWeChatLoginSession> t)
-            {
-                Dispatcher.BeginInvoke(new Action(delegate()
-                {
-                    if (_closed) return;
-                    _refreshBtn.IsEnabled = true;
-
-                    AgentWeChatLoginSession ses = (!t.IsFaulted && t.Result != null) ? t.Result : null;
-                    if (ses == null || !ses.Success)
-                    {
-                        string err = ses != null ? ses.ErrorMessage : (t.Exception != null ? t.Exception.Message : "Unknown error");
-                        _qrPlaceholder.Text = err;
-                        SetStatusStyle(false, true, false, err);
-                        return;
-                    }
-
-                    _activeAccountId = ses.AccountId;
-                    _activeOperationId = ses.OperationId;
-                    _pollTimer.Start();
-                    OnPollTick(null, EventArgs.Empty);
-                }));
-            });
-        }
-
-        private void OnPollTick(object sender, EventArgs e)
-        {
-            if (_closed || _finished || _pollBusy) return;
-            if (string.IsNullOrEmpty(_activeAccountId) || string.IsNullOrEmpty(_activeOperationId)) return;
-
-            _pollBusy = true;
-            string acctId = _activeAccountId;
-            string opId = _activeOperationId;
-
-            AgentWeChatClient.PollLoginOperationAsync(_baseUrl, _apiToken, acctId, opId, true)
-                .ContinueWith(delegate(Task<AgentWeChatLoginPollResult> t)
-                {
-                    Dispatcher.BeginInvoke(new Action(delegate()
-                    {
-                        _pollBusy = false;
-                        if (_closed || _finished) return;
-                        if (!string.Equals(opId, _activeOperationId, StringComparison.Ordinal)) return;
-
-                        AgentWeChatLoginPollResult res = (!t.IsFaulted && t.Result != null) ? t.Result : null;
-                        if (res == null) return;
-
-                        if (res.QrPngBytes != null && res.QrPngBytes.Length > 100)
-                        {
-                            string sig = res.QrPngBytes.Length.ToString() + ":" + ComputeShortHash(res.QrPngBytes);
-                            if (!string.Equals(sig, _lastQrHash, StringComparison.Ordinal))
-                            {
-                                _lastQrHash = sig;
-                                try
-                                {
-                                    System.Windows.Media.Imaging.BitmapImage bmp = new System.Windows.Media.Imaging.BitmapImage();
-                                    using (MemoryStream ms = new MemoryStream(res.QrPngBytes))
-                                    {
-                                        bmp.BeginInit();
-                                        bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                                        bmp.StreamSource = ms;
-                                        bmp.EndInit();
-                                    }
-                                    bmp.Freeze();
-                                    _qrImage.Source = bmp;
-                                    _qrImage.Visibility = Visibility.Visible;
-                                    _qrPlaceholder.Visibility = Visibility.Collapsed;
-                                }
-                                catch { }
-                            }
-                        }
-
-                        if (res.Succeeded)
-                        {
-                            _finished = true;
-                            _pollTimer.Stop();
-                            LoginSucceeded = true;
-                            LoggedInAccountId = acctId;
-                            if (_manager.Config != null)
-                            {
-                                _manager.Config.AgentWeChatAccountId = acctId;
-                                _manager.SaveConfigChanges();
-                            }
-                            SetStatusStyle(true, false, false, L.F("collector.aw_login_success", acctId));
-                            DispatcherTimer closeDelay = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
-                            closeDelay.Interval = TimeSpan.FromMilliseconds(950);
-                            closeDelay.Tick += delegate(object cs, EventArgs ce)
-                            {
-                                closeDelay.Stop();
-                                if (!_closed) Close();
-                            };
-                            closeDelay.Start();
-                            return;
-                        }
-
-                        if (res.IsTerminal)
-                        {
-                            _finished = true;
-                            _pollTimer.Stop();
-                            SetStatusStyle(false, true, false, res.ErrorMessage ?? "登录失败，请刷新二维码重试");
-                            return;
-                        }
-
-                        if (string.Equals(res.State, "awaiting_approval", StringComparison.OrdinalIgnoreCase))
-                        {
-                            SetStatusStyle(false, false, true, L.T("collector.aw_login_await_approve"));
-                        }
-                        else if (string.Equals(res.State, "awaiting_scan", StringComparison.OrdinalIgnoreCase))
-                        {
-                            SetStatusStyle(false, false, true, L.T("collector.aw_login_await_scan"));
-                        }
-                    }));
-                });
-        }
-
-        private void SetStatusStyle(bool ok, bool warn, bool info, string text)
-        {
-            if (ok)
-            {
-                _statusBanner.Background = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromArgb(42, 34, 197, 94))
-                    : new SolidColorBrush(Color.FromArgb(26, 22, 163, 74));
-                _statusBanner.BorderBrush = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromArgb(110, 34, 197, 94))
-                    : new SolidColorBrush(Color.FromArgb(90, 22, 163, 74));
-                _statusTb.Foreground = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromRgb(0x86, 0xEF, 0xAC))
-                    : new SolidColorBrush(Color.FromRgb(0x15, 0x80, 0x3D));
-            }
-            else if (warn)
-            {
-                _statusBanner.Background = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromArgb(36, 245, 158, 11))
-                    : new SolidColorBrush(Color.FromArgb(26, 217, 119, 6));
-                _statusBanner.BorderBrush = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromArgb(100, 245, 158, 11))
-                    : new SolidColorBrush(Color.FromArgb(80, 217, 119, 6));
-                _statusTb.Foreground = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromRgb(0xFC, 0xD3, 0x4D))
-                    : new SolidColorBrush(Color.FromRgb(0xB4, 0x53, 0x09));
-            }
-            else
-            {
-                _statusBanner.Background = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromArgb(40, 59, 130, 246))
-                    : new SolidColorBrush(Color.FromArgb(24, 37, 99, 235));
-                _statusBanner.BorderBrush = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromArgb(110, 96, 165, 250))
-                    : new SolidColorBrush(Color.FromArgb(85, 59, 130, 246));
-                _statusTb.Foreground = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD))
-                    : new SolidColorBrush(Color.FromRgb(0x1D, 0x4E, 0xD8));
-            }
-            _statusTb.Text = text ?? string.Empty;
-        }
-
-        private static string ComputeShortHash(byte[] data)
-        {
-            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
-            {
-                byte[] h = sha.ComputeHash(data);
-                return BitConverter.ToString(h, 0, 8).Replace("-", "");
-            }
         }
     }
 }

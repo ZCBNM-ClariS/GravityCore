@@ -42,19 +42,29 @@ namespace WindowDockHub
         public long SizeBytes { get; set; }
     }
 
+    public class AgentWeChatPreviewMessage
+    {
+        public string Id { get; set; }
+        public DateTime TimestampLocal { get; set; }
+        public string Sender { get; set; }
+        public string Body { get; set; }
+        public bool IsOutgoing { get; set; }
+    }
+
     public class AgentWeChatGroupInfo
     {
         public string Id { get; set; }
         public string DisplayName { get; set; }
-        public string Kind { get; set; }
+        public string Kind { get; set; } // "group" or "direct"
         public int UnreadCount { get; set; }
 
         public override string ToString()
         {
-            if (string.IsNullOrEmpty(DisplayName)) return Id ?? string.Empty;
+            string tag = string.Equals(Kind, "direct", StringComparison.OrdinalIgnoreCase) ? "[私聊] " : "[群聊] ";
+            if (string.IsNullOrEmpty(DisplayName)) return tag + (Id ?? string.Empty);
             if (string.IsNullOrEmpty(Id) || string.Equals(DisplayName, Id, StringComparison.OrdinalIgnoreCase))
-                return DisplayName;
-            return DisplayName + " (" + Id + ")";
+                return tag + DisplayName;
+            return tag + DisplayName + " (" + Id + ")";
         }
     }
 
@@ -159,6 +169,7 @@ namespace WindowDockHub
         private bool _disposed;
 
         public event Action<string, string> MessageCaptured; // (appId, summary)
+        public event Action<string, AgentWeChatPreviewMessage> LiveMessageReceived;
         public event Action<AgentWeChatStatusSnapshot> ConnectionStateChanged;
         public event Action<string, string> ErrorOccurred; // (appIdOrGlobal, err)
         public event Action<string> Recovered; // (appIdOrGlobal)
@@ -759,6 +770,18 @@ namespace WindowDockHub
                         if (summary.Length > 60) summary = summary.Substring(0, 60) + "…";
                         Action<string, string> h = MessageCaptured;
                         if (h != null) h(sub.AppId, summary);
+
+                        Action<string, AgentWeChatPreviewMessage> lh = LiveMessageReceived;
+                        if (lh != null)
+                        {
+                            AgentWeChatPreviewMessage pm = new AgentWeChatPreviewMessage();
+                            pm.Id = dedupId;
+                            pm.TimestampLocal = tsLocal;
+                            pm.Sender = senderName;
+                            pm.Body = textContent;
+                            pm.IsOutgoing = string.Equals(direction, "outgoing", StringComparison.OrdinalIgnoreCase);
+                            lh(sub.AppId, pm);
+                        }
                     }
                     else if (saveMedia)
                     {
@@ -1675,6 +1698,145 @@ namespace WindowDockHub
             }
         }
 
+        public static Task<List<AgentWeChatPreviewMessage>> FetchRecentMessagesAsync(
+            string baseUrl,
+            string configuredToken,
+            string accountIdHint,
+            string threadId,
+            int limit)
+        {
+            return Task.Run(delegate()
+            {
+                List<AgentWeChatPreviewMessage> list = new List<AgentWeChatPreviewMessage>();
+                if (string.IsNullOrEmpty(threadId)) return list;
+                string normBase = NormalizeBaseUrl(baseUrl);
+                bool usedLocal;
+                string token = ResolveApiToken(configuredToken, out usedLocal);
+                if (string.IsNullOrEmpty(token)) return list;
+
+                CancellationToken ct = CancellationToken.None;
+                using (HttpClient client = CreateHttpClient(token, TimeSpan.FromSeconds(15)))
+                {
+                    string acctErr;
+                    string acctId = ResolveAccountId(client, normBase, accountIdHint, ct, out acctErr);
+                    if (string.IsNullOrEmpty(acctId)) return list;
+
+                    Dictionary<string, string> localNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    int take = limit <= 0 ? 40 : Math.Min(100, limit);
+                    string url = string.Format("{0}/v1/accounts/{1}/threads/{2}/messages?limit={3}",
+                        normBase,
+                        Uri.EscapeDataString(acctId),
+                        Uri.EscapeDataString(threadId),
+                        take);
+                    Dictionary<string, object> root = GetJsonDict(client, url, ct);
+                    object[] items = root != null ? GetArray(root, "items") : null;
+                    if (items == null) return list;
+
+                    bool isGroup = threadId.EndsWith("@chatroom", StringComparison.OrdinalIgnoreCase);
+                    for (int i = 0; i < items.Length; i++)
+                    {
+                        Dictionary<string, object> m = items[i] as Dictionary<string, object>;
+                        if (m == null) continue;
+                        int mType = GetInt(m, "type", 0);
+                        int appType = GetInt(m, "appMessageType", 0);
+                        string dir = GetStr(m, "direction");
+                        bool isOut = string.Equals(dir, "outgoing", StringComparison.OrdinalIgnoreCase);
+                        string senderId = GetStr(m, "senderId");
+                        string body = GetStr(m, "body");
+                        bool isRecalled = GetDict(m, "recall") != null;
+                        string text = FormatMessageText(m, mType, appType, body, isRecalled);
+                        if (string.IsNullOrEmpty(text)) continue;
+
+                        string senderName = isOut ? "我" : senderId;
+                        if (!string.IsNullOrEmpty(senderId))
+                        {
+                            string cached;
+                            if (localNames.TryGetValue(senderId, out cached))
+                            {
+                                senderName = cached;
+                            }
+                            else
+                            {
+                                string resolved = string.Empty;
+                                if (isGroup)
+                                {
+                                    Dictionary<string, object> mem = GetJsonDict(client,
+                                        string.Format("{0}/v1/accounts/{1}/groups/{2}/members/{3}",
+                                            normBase, Uri.EscapeDataString(acctId), Uri.EscapeDataString(threadId), Uri.EscapeDataString(senderId)),
+                                        ct);
+                                    if (mem != null)
+                                    {
+                                        resolved = GetStr(mem, "displayName");
+                                        if (string.IsNullOrEmpty(resolved)) resolved = GetStr(mem, "nickname");
+                                    }
+                                }
+                                if (string.IsNullOrEmpty(resolved))
+                                {
+                                    Dictionary<string, object> ctObj = GetJsonDict(client,
+                                        string.Format("{0}/v1/accounts/{1}/contacts/{2}",
+                                            normBase, Uri.EscapeDataString(acctId), Uri.EscapeDataString(senderId)),
+                                        ct);
+                                    if (ctObj != null)
+                                    {
+                                        resolved = GetStr(ctObj, "displayName");
+                                        if (string.IsNullOrEmpty(resolved)) resolved = GetStr(ctObj, "remark");
+                                        if (string.IsNullOrEmpty(resolved)) resolved = GetStr(ctObj, "nickname");
+                                    }
+                                }
+                                senderName = !string.IsNullOrEmpty(resolved) ? resolved : (isOut ? "我" : senderId);
+                                localNames[senderId] = senderName;
+                            }
+                        }
+
+                        AgentWeChatPreviewMessage pm = new AgentWeChatPreviewMessage();
+                        pm.Id = GetStr(m, "id");
+                        pm.TimestampLocal = ParseCreatedAtLocal(GetStr(m, "createdAt"));
+                        pm.Sender = senderName;
+                        pm.Body = text;
+                        pm.IsOutgoing = isOut;
+                        list.Add(pm);
+                    }
+                }
+
+                list.Sort(delegate(AgentWeChatPreviewMessage a, AgentWeChatPreviewMessage b)
+                {
+                    return DateTime.Compare(a.TimestampLocal, b.TimestampLocal);
+                });
+                return list;
+            });
+        }
+
+        public static void GetCapturedCountsForApp(string appId, out int msgCount, out int imgCount, out int fileCount)
+        {
+            msgCount = 0;
+            imgCount = 0;
+            fileCount = 0;
+            if (string.IsNullOrEmpty(appId)) return;
+            try
+            {
+                DateTime now = DateTime.Now;
+                PackagerRuntimeState rt = SchedulePackager.LoadRuntimeState(appId);
+                DateTime start = (rt != null && rt.LastPackTicksLocal > 0)
+                    ? new DateTime(rt.LastPackTicksLocal)
+                    : now.AddHours(-24);
+                if (start >= now) start = now.AddMinutes(-5);
+                List<StagedChatMessage> msgs = QueryMessagesForRange(appId, start, now);
+                msgCount = msgs != null ? msgs.Count : 0;
+                List<StagedFileRecord> files = QueryStagedFiles(appId, start, now);
+                if (files != null)
+                {
+                    for (int i = 0; i < files.Count; i++)
+                    {
+                        if (files[i] != null && string.Equals(files[i].Category, "images", StringComparison.OrdinalIgnoreCase))
+                            imgCount++;
+                        else
+                            fileCount++;
+                    }
+                }
+            }
+            catch { }
+        }
+
         private static List<AgentWeChatGroupInfo> FetchGroupsInternal(HttpClient client, string baseUrl, string accountId, CancellationToken ct)
         {
             Dictionary<string, AgentWeChatGroupInfo> map = new Dictionary<string, AgentWeChatGroupInfo>(StringComparer.OrdinalIgnoreCase);
@@ -1700,7 +1862,7 @@ namespace WindowDockHub
                     map[id] = info;
                 });
 
-            // 2. Threads endpoint (captures recent/unsaved group chats too)
+            // 2. Threads endpoint (captures ALL chats: groups + direct private chats + recent unsaved groups)
             FetchPagedItems(client,
                 string.Format("{0}/v1/accounts/{1}/threads?limit=200", baseUrl, Uri.EscapeDataString(accountId)),
                 ct,
@@ -1709,7 +1871,10 @@ namespace WindowDockHub
                     string kind = (GetStr(th, "kind") ?? string.Empty).ToLowerInvariant();
                     string id = GetStr(th, "id");
                     if (string.IsNullOrEmpty(id)) return;
-                    if (kind != "group" && !id.EndsWith("@chatroom", StringComparison.OrdinalIgnoreCase)) return;
+                    bool isGroup = (kind == "group") || id.EndsWith("@chatroom", StringComparison.OrdinalIgnoreCase);
+                    bool isDirect = (kind == "direct") || (!isGroup && kind != "system");
+                    if (!isGroup && !isDirect && !string.Equals(id, "filehelper", StringComparison.OrdinalIgnoreCase))
+                        return;
 
                     string dn = GetStr(th, "displayName");
                     if (string.IsNullOrEmpty(dn)) dn = id;
@@ -1727,7 +1892,7 @@ namespace WindowDockHub
                         AgentWeChatGroupInfo info = new AgentWeChatGroupInfo();
                         info.Id = id;
                         info.DisplayName = dn;
-                        info.Kind = "group";
+                        info.Kind = isGroup ? "group" : "direct";
                         info.UnreadCount = unread;
                         map[id] = info;
                     }
@@ -1736,6 +1901,9 @@ namespace WindowDockHub
             List<AgentWeChatGroupInfo> list = new List<AgentWeChatGroupInfo>(map.Values);
             list.Sort(delegate(AgentWeChatGroupInfo a, AgentWeChatGroupInfo b)
             {
+                int ka = string.Equals(a.Kind, "group", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+                int kb = string.Equals(b.Kind, "group", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+                if (ka != kb) return ka - kb;
                 return string.Compare(a.DisplayName ?? a.Id, b.DisplayName ?? b.Id, StringComparison.OrdinalIgnoreCase);
             });
             return list;

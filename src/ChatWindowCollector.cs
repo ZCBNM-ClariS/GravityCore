@@ -44,6 +44,7 @@ namespace WindowDockHub
         public event Action<SchedulePromptEventArgs> SchedulePromptRequested;
         public event Action<MailToastEventArgs> MailResultToastRequested;
         public event Action<AgentWeChatStatusSnapshot> AgentWeChatStatusChanged;
+        public event Action<string, AgentWeChatPreviewMessage> LiveMessageReceived;
         public event Action UnreadStateChanged;
 
         public ChatWindowCollector(
@@ -67,6 +68,11 @@ namespace WindowDockHub
 
             _agentClient = new AgentWeChatClient(getConfig);
             _agentClient.MessageCaptured += OnAgentMessageCaptured;
+            _agentClient.LiveMessageReceived += delegate(string appId, AgentWeChatPreviewMessage pm)
+            {
+                Action<string, AgentWeChatPreviewMessage> h = LiveMessageReceived;
+                if (h != null) h(appId, pm);
+            };
             _agentClient.ConnectionStateChanged += delegate(AgentWeChatStatusSnapshot snap)
             {
                 Action<AgentWeChatStatusSnapshot> h = AgentWeChatStatusChanged;

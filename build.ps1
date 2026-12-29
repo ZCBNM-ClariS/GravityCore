@@ -108,6 +108,7 @@ $sources = @(
     (Join-Path $root 'src\LinkRedirectRouter.cs'),
     (Join-Path $root 'src\TrayToastWindow.cs'),
     (Join-Path $root 'src\AgentWeChatClient.cs'),
+    (Join-Path $root 'src\AgentWeChatPane.cs'),
     (Join-Path $root 'src\GroupMailSender.cs'),
     (Join-Path $root 'src\SchedulePackager.cs'),
     (Join-Path $root 'src\StatusHeartbeatMailer.cs'),
@@ -177,7 +178,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.3.1 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.3.2 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

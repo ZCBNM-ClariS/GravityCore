@@ -1925,6 +1925,7 @@ namespace WindowDockHub
         {
             List<ContextMenuEntry> items = new List<ContextMenuEntry>();
             bool isWeb = st.Config.IsWebView;
+            bool isAgentWx = st.Config.IsAgentWeChat;
             string statusText;
             if (st.IsRestarting) statusText = L.T("status.restarting");
             else if (st.IsEmbedded) statusText = L.T("status.embedded");
@@ -1933,11 +1934,60 @@ namespace WindowDockHub
 
             string sub = isWeb
                 ? (st.IsEmbedded ? (st.Config.WebUrl ?? "内置网页容器") : L.T("status.unconnected"))
-                : (st.Config.Name + " · " + statusText);
+                : (isAgentWx ? L.T("wxpane.readonly_short") : (st.Config.Name + " · " + statusText));
             items.Add(ContextMenuEntry.Header(st.Config.Name, sub));
             items.Add(ContextMenuEntry.Divider());
 
-            if (isWeb)
+            if (isAgentWx)
+            {
+                bool masterChatColOn = _manager.Config != null && _manager.Config.ChatCollectionFeatureEnabled;
+                bool collectorOn = masterChatColOn && st.Config.ChatCollector != null && st.Config.ChatCollector.Enabled;
+
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.chat_collector"),
+                    VectorIcons.ArchiveIcon(_palette.Accent, 14),
+                    false,
+                    false,
+                    delegate() { OpenChatCollectorDialog(st.Config); }));
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.pack_now"),
+                    VectorIcons.MailSendIcon(_palette.RailIcon, 14),
+                    false,
+                    !collectorOn,
+                    delegate()
+                    {
+                        if (_manager.ChatCollector != null)
+                        {
+                            System.Threading.Tasks.Task unused = _manager.ChatCollector.TriggerManualPackAsync(st.Config.Id);
+                        }
+                    }));
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.split_left"),
+                    VectorIcons.SplitLeftIcon(_palette.RailIcon, 14),
+                    false,
+                    false,
+                    delegate() { _manager.AssignToSplitSide(st.Config.Id, true); }));
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.split_right"),
+                    VectorIcons.SplitRightIcon(_palette.RailIcon, 14),
+                    false,
+                    false,
+                    delegate() { _manager.AssignToSplitSide(st.Config.Id, false); }));
+                items.Add(ContextMenuEntry.Item(
+                    st.Config.IsHiddenFromSidebar ? L.T("menu.restore_sidebar") : L.T("menu.hide_sidebar"),
+                    st.Config.IsHiddenFromSidebar ? VectorIcons.RestoreSidebarIcon(_palette.Accent, 14) : VectorIcons.EyeOffIcon(_palette.RailIcon, 14),
+                    false,
+                    false,
+                    delegate() { _manager.SetHiddenFromSidebar(st.Config.Id, !st.Config.IsHiddenFromSidebar); }));
+                items.Add(ContextMenuEntry.Divider());
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.remove_sidebar"),
+                    VectorIcons.CloseIcon(_palette.Danger),
+                    true,
+                    false,
+                    delegate() { _manager.RemoveAppConfig(st.Config.Id); }));
+            }
+            else if (isWeb)
             {
                 if (st.IsRunning)
                 {
@@ -2352,6 +2402,14 @@ namespace WindowDockHub
         {
             if (_collectorEventsHooked || _manager.ChatCollector == null) return;
             _collectorEventsHooked = true;
+
+            _manager.CollectorSettingsRequested += delegate(AppItemConfig cfg)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    OpenChatCollectorDialog(cfg);
+                }));
+            };
 
             _manager.ChatCollector.UnreadStateChanged += delegate()
             {
@@ -3484,7 +3542,7 @@ namespace WindowDockHub
                     _hoverTrayCard = false;
                     CloseTrayHoverCard();
                     ManagedAppState st = _manager.GetAppState(appId);
-                    if (st != null && !st.Config.IsWebView && !st.IsRunning)
+                    if (st != null && !st.Config.IsWebView && !st.Config.IsAgentWeChat && !st.IsRunning)
                     {
                         _manager.RestoreHostToFront();
                         _manager.SwitchToApp(appId);
@@ -3506,7 +3564,7 @@ namespace WindowDockHub
                     CloseTrayHoverCard();
                     ManagedAppState st = _manager.GetAppState(appId);
                     if (st == null) return;
-                    if (!st.Config.IsWebView && _manager.HasNativeTrayMenu(appId))
+                    if (!st.Config.IsWebView && !st.Config.IsAgentWeChat && _manager.HasNativeTrayMenu(appId))
                     {
                         bool ok = _manager.TriggerEmbeddedAppNativeTrayMenu(
                             appId,

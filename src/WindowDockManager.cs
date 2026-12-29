@@ -28,6 +28,7 @@ namespace WindowDockHub
         public AppItemConfig Config { get; set; }
         public EmbeddedPane Pane { get; set; }
         public WebViewPane WebPane { get; set; }
+        public AgentWeChatPane WeChatPane { get; set; }
         public IntPtr LooseHwnd { get; set; }
         public bool IsLaunching { get; set; }
         public bool IsRestarting { get; set; }
@@ -40,9 +41,14 @@ namespace WindowDockHub
             get { return Config != null && Config.IsWebView; }
         }
 
+        public bool IsAgentWeChat
+        {
+            get { return Config != null && Config.IsAgentWeChat; }
+        }
+
         public bool IsEmbedded
         {
-            get { return (Pane != null && Pane.IsValid) || (WebPane != null && WebPane.IsValid); }
+            get { return (Pane != null && Pane.IsValid) || (WebPane != null && WebPane.IsValid) || (WeChatPane != null && WeChatPane.IsValid); }
         }
 
         public bool IsRunning
@@ -277,6 +283,36 @@ namespace WindowDockHub
                 if (s > 0.01) return s;
             }
             return NativeMethods.GetDpiScaleForWindow(_hostHwnd);
+        }
+
+        public event Action<AppItemConfig> CollectorSettingsRequested;
+
+        private AgentWeChatPane EnsureWeChatPane(ManagedAppState st)
+        {
+            if (st == null || st.Config == null || !st.Config.IsAgentWeChat) return null;
+            if (st.WeChatPane != null && st.WeChatPane.IsValid) return st.WeChatPane;
+
+            AgentWeChatPane wp = new AgentWeChatPane(this, st.Config, IsDarkTheme, delegate(AppItemConfig cfg)
+            {
+                Action<AppItemConfig> h = CollectorSettingsRequested;
+                if (h != null) h(cfg);
+            });
+            st.WeChatPane = wp;
+            if (_attachWebElement != null)
+                _attachWebElement(wp.RootElement);
+            return wp;
+        }
+
+        private void DisposeWeChatPane(ManagedAppState st)
+        {
+            if (st == null || st.WeChatPane == null) return;
+            AgentWeChatPane wp = st.WeChatPane;
+            st.WeChatPane = null;
+            if (_detachWebElement != null)
+            {
+                try { _detachWebElement(wp.RootElement); } catch { }
+            }
+            try { wp.Dispose(); } catch { }
         }
 
         private WebViewPane EnsureWebPane(ManagedAppState st)
@@ -559,6 +595,28 @@ namespace WindowDockHub
                     delegate() { LayoutEmbeddedPanes(false); },
                     ResolveEffectiveRole,
                     SaveConfigChanges);
+                _chatCollector.LiveMessageReceived += delegate(string appId, AgentWeChatPreviewMessage pm)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (_disposed) return;
+                        ManagedAppState st = GetState(appId);
+                        if (st != null && st.WeChatPane != null && st.WeChatPane.IsValid)
+                            st.WeChatPane.AppendLiveMessage(pm);
+                    }));
+                };
+                _chatCollector.AgentWeChatStatusChanged += delegate(AgentWeChatStatusSnapshot snap)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (_disposed) return;
+                        for (int i = 0; i < _apps.Count; i++)
+                        {
+                            if (_apps[i].WeChatPane != null && _apps[i].WeChatPane.IsValid)
+                                _apps[i].WeChatPane.UpdateConnectionStatus(snap);
+                        }
+                    }));
+                };
                 _chatCollector.Start();
             }
         }
@@ -867,7 +925,7 @@ namespace WindowDockHub
             for (int i = 0; i < _apps.Count; i++)
             {
                 ManagedAppState st = _apps[i];
-                if (st.Config.IsWebView) continue;
+                if (st.Config.IsWebView || st.Config.IsAgentWeChat) continue;
                 if (st.Config.IsDetached) continue; // Respect free detached standalone windows
                 if (st.IsRestarting || DateTime.UtcNow < st.SuppressWatchdogUntilUtc) continue;
                 if (st.Pane != null && !st.Pane.IsValid)
@@ -1023,7 +1081,7 @@ namespace WindowDockHub
 
         private bool EmbedIntoHost(ManagedAppState st, IntPtr targetHwnd)
         {
-            if (st == null || st.Config.IsWebView || _hostHwnd == IntPtr.Zero || targetHwnd == IntPtr.Zero) return false;
+            if (st == null || st.Config.IsWebView || st.Config.IsAgentWeChat || _hostHwnd == IntPtr.Zero || targetHwnd == IntPtr.Zero) return false;
             if (st.Pane != null && st.Pane.IsValid && st.Pane.ChildHwnd == targetHwnd) return true;
             if (NativeMethods.GetAncestor(targetHwnd, NativeMethods.GA_ROOT) == _hostHwnd) return true;
 
@@ -1187,6 +1245,10 @@ namespace WindowDockHub
                 {
                     st.WebPane.Place(targetRect, dpiScale, visible, isActivePane);
                 }
+                else if (st.Config.IsAgentWeChat && st.WeChatPane != null && st.WeChatPane.IsValid)
+                {
+                    st.WeChatPane.Place(targetRect, dpiScale, visible, isActivePane);
+                }
                 else if (st.Pane != null && st.Pane.IsValid)
                 {
                     if (!st.Pane.Place(targetRect, visible, isActivePane, resizing) && isActivePane)
@@ -1314,6 +1376,11 @@ namespace WindowDockHub
             {
                 WebViewPane wp = EnsureWebPane(target);
                 if (wp != null) wp.EnsureInitializedAsync();
+            }
+            else if (target.Config.IsAgentWeChat)
+            {
+                AgentWeChatPane cp = EnsureWeChatPane(target);
+                if (cp != null) cp.UpdateConnectionStatus(null);
             }
             else if (!target.IsEmbedded)
             {
@@ -1499,6 +1566,10 @@ namespace WindowDockHub
             {
                 WebViewPane wp = EnsureWebPane(st);
                 if (wp != null) wp.EnsureInitializedAsync();
+            }
+            else if (st.Config.IsAgentWeChat)
+            {
+                EnsureWeChatPane(st);
             }
             else if (!st.IsEmbedded)
             {
@@ -2097,6 +2168,7 @@ namespace WindowDockHub
             {
                 if (_apps[i].Pane != null && _apps[i].Pane.IsValid) _apps[i].Pane.RefreshTheme();
                 if (_apps[i].WebPane != null && _apps[i].WebPane.IsValid) _apps[i].WebPane.RefreshTheme(IsDarkTheme);
+                if (_apps[i].WeChatPane != null && _apps[i].WeChatPane.IsValid) _apps[i].WeChatPane.ApplyTheme(IsDarkTheme);
             }
             Action h = ThemeChanged;
             if (h != null) h();
@@ -3292,6 +3364,10 @@ namespace WindowDockHub
             {
                 DisposeWebPane(st);
             }
+            if (st.WeChatPane != null)
+            {
+                DisposeWeChatPane(st);
+            }
             TrayConsolidator.RestoreByAppId(appId);
             if (_isSplitScreen && (_splitSecondaryAppId == appId || _splitLeftAppId == appId || _activeAppId == appId))
             {
@@ -3336,6 +3412,17 @@ namespace WindowDockHub
                     _activeAppId = newItem.Id;
                 }
             }
+            else if (newItem.IsAgentWeChat)
+            {
+                ManagedAppState st = GetState(newItem.Id);
+                if (st != null)
+                {
+                    AgentWeChatPane cp = EnsureWeChatPane(st);
+                    if (cp != null) cp.RefreshMessagesAsync();
+                    _activeAppId = newItem.Id;
+                }
+                if (_chatCollector != null) _chatCollector.SyncWithConfig();
+            }
             LayoutEmbeddedPanes(false);
             ConsolidateTrayIconsNow();
             NotifyStateChanged();
@@ -3374,6 +3461,10 @@ namespace WindowDockHub
                 {
                     DisposeWebPane(st);
                 }
+                if (st.WeChatPane != null)
+                {
+                    DisposeWeChatPane(st);
+                }
                 if (st.LooseHwnd != IntPtr.Zero && NativeMethods.IsWindow(st.LooseHwnd))
                 {
                     NativeMethods.ShowWindow(st.LooseHwnd, NativeMethods.SW_SHOW);
@@ -3403,6 +3494,10 @@ namespace WindowDockHub
                 if (st.WebPane != null)
                 {
                     DisposeWebPane(st);
+                }
+                if (st.WeChatPane != null)
+                {
+                    DisposeWeChatPane(st);
                 }
                 if (st.Config.IsWebView || string.IsNullOrEmpty(st.Config.ProcessName)) continue;
                 List<WindowInfo> wins = EnumerateAppWindows(st.Config.ProcessName);
@@ -3499,6 +3594,7 @@ namespace WindowDockHub
                     _apps[i].Pane = null;
                 }
                 if (_apps[i].WebPane != null) DisposeWebPane(_apps[i]);
+                if (_apps[i].WeChatPane != null) DisposeWeChatPane(_apps[i]);
             }
             try { TrayConsolidator.RestoreAll(); } catch { }
         }

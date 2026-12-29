@@ -614,6 +614,11 @@ namespace WindowDockHub
             get { return string.Equals(Kind, "webview", StringComparison.OrdinalIgnoreCase); }
         }
 
+        public bool IsAgentWeChat
+        {
+            get { return string.Equals(Kind, "agentwechat", StringComparison.OrdinalIgnoreCase); }
+        }
+
         public bool ShouldApplyGeminiWidescreen()
         {
             // v1.1.0: Gemini widescreen patch disabled by design
@@ -1217,7 +1222,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.3.1";
+        public const string AppVersion = "1.3.2";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
