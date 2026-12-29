@@ -436,6 +436,9 @@ namespace WindowDockHub
             // Global SMTP mail auth & recipient address book (ChatWindowCollector)
             stack.Children.Add(ChatCollectorUi.BuildGlobalMailAuthSection(_manager, Palette, this));
 
+            // Global chat collection master switch, heartbeat mailer & IMAP remote commands
+            stack.Children.Add(ChatCollectorUi.BuildChatCollectionControlSection(_manager, Palette, this));
+
             // GitHub Updates card (Item 4)
             stack.Children.Add(BuildUpdateSection());
 

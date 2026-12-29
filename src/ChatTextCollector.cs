@@ -87,6 +87,8 @@ namespace WindowDockHub
             public bool Scanning;
             public string LastDiagSignature = string.Empty;
             public DateTime LastOcrUtc = DateTime.MinValue;
+            public DateTime LastScanLocal = DateTime.MinValue;
+            public int ConsecutiveErrorCount;
             public bool A11yWakeAttempted;
             public string LastVisibleSignature = string.Empty;
             public int LastVisibleCount;
@@ -112,6 +114,20 @@ namespace WindowDockHub
         private readonly object _a11yLock = new object();
 
         public event Action<string, List<string>> NewMessagesDetected;
+        public event Action<string, string> ScanErrorOccurred;
+        public event Action<string> ScanSucceeded;
+
+        public DateTime GetLastScanLocal(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return DateTime.MinValue;
+            lock (_tracksLock)
+            {
+                WindowTrackState st;
+                if (_tracks.TryGetValue(appId, out st) && st != null)
+                    return st.LastScanLocal;
+            }
+            return DateTime.MinValue;
+        }
 
         public ChatTextCollector(Func<string, IntPtr> getHwnd, Func<string, string> getWindowName)
             : this(getHwnd, getWindowName, null)
@@ -738,6 +754,10 @@ namespace WindowDockHub
                         st.UnsupportedLogged = true;
                         Logger.Info("ChatTextCollector[DEBUG]: " + diagSummary);
                     }
+                    st.LastScanLocal = DateTime.Now;
+                    st.ConsecutiveErrorCount = 0;
+                    Action<string> okEmpty = ScanSucceeded;
+                    if (okEmpty != null) okEmpty(st.AppId);
                     return;
                 }
 
@@ -803,13 +823,24 @@ namespace WindowDockHub
                         if (handler != null) handler(st.AppId, newlyAdded);
                     }
                 }
+
+                st.LastScanLocal = DateTime.Now;
+                st.ConsecutiveErrorCount = 0;
+                Action<string> okHandler = ScanSucceeded;
+                if (okHandler != null) okHandler(st.AppId);
             }
             catch (Exception ex)
             {
+                st.ConsecutiveErrorCount++;
                 if (forceManualLog || !st.UnsupportedLogged)
                 {
                     st.UnsupportedLogged = true;
                     Logger.Info("ChatTextCollector: scan error for " + st.WindowName + ": " + ex.GetType().Name + " - " + ex.Message);
+                }
+                if (st.ConsecutiveErrorCount >= 2)
+                {
+                    Action<string, string> errHandler = ScanErrorOccurred;
+                    if (errHandler != null) errHandler(st.AppId, "文字扫描异常: " + ex.Message);
                 }
             }
             finally

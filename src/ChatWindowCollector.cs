@@ -34,6 +34,8 @@ namespace WindowDockHub
         private readonly WeChatAutoBinder _weChatAutoBinder;
         private readonly ChatImagePreloader _preloader;
         private readonly SchedulePackager _packager;
+        private readonly StatusHeartbeatMailer _heartbeatMailer;
+        private readonly MailCommandListener _mailCommandListener;
 
         private readonly object _lock = new object();
         private readonly Dictionary<string, int> _unreadCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -90,6 +92,39 @@ namespace WindowDockHub
             };
             _preloader = new ChatImagePreloader(dispatcher, getState, getActiveAppId, switchToApp, layoutPanes);
             _packager = new SchedulePackager(getConfig, getState, _textCollector, _preloader);
+            _heartbeatMailer = new StatusHeartbeatMailer(getConfig, getState, _textCollector.GetLastScanLocal);
+            _mailCommandListener = new MailCommandListener(
+                getConfig,
+                _heartbeatMailer,
+                delegate(string appId, string fallbackRecipient, bool suppressToasts)
+                {
+                    return _packager.TriggerManualPackAsync(appId, fallbackRecipient, suppressToasts);
+                });
+
+            _textCollector.ScanErrorOccurred += delegate(string appId, string err)
+            {
+                _heartbeatMailer.NotifyError(GetWindowNameForApp(appId), err);
+            };
+            _textCollector.ScanSucceeded += delegate(string appId)
+            {
+                _heartbeatMailer.ClearError(GetWindowNameForApp(appId));
+            };
+            _fileWatcher.WatchErrorOccurred += delegate(string appId, string err)
+            {
+                _heartbeatMailer.NotifyError(GetWindowNameForApp(appId), err);
+            };
+            _fileWatcher.WatchHealthy += delegate(string appId)
+            {
+                _heartbeatMailer.ClearError(GetWindowNameForApp(appId));
+            };
+            _packager.PackOrMailErrorOccurred += delegate(string appId, string err)
+            {
+                _heartbeatMailer.NotifyError(GetWindowNameForApp(appId), err);
+            };
+            _packager.PackOrMailSucceeded += delegate(string appId)
+            {
+                _heartbeatMailer.ClearError(GetWindowNameForApp(appId));
+            };
 
             _packager.SchedulePromptRequested += delegate(SchedulePromptEventArgs args)
             {
@@ -112,6 +147,7 @@ namespace WindowDockHub
         {
             if (_disposed) return;
             DockConfig cfg = _getConfig != null ? _getConfig() : null;
+            bool masterOn = cfg != null && cfg.ChatCollectionFeatureEnabled;
             List<AppItemConfig> apps = (cfg != null && cfg.Apps != null) ? cfg.Apps : new List<AppItemConfig>();
 
             List<string> collectorEnabledIds = new List<string>();
@@ -122,7 +158,7 @@ namespace WindowDockHub
             {
                 AppItemConfig a = apps[i];
                 if (a == null) continue;
-                bool colOn = a.ChatCollector != null && a.ChatCollector.Enabled;
+                bool colOn = masterOn && a.ChatCollector != null && a.ChatCollector.Enabled;
                 if (colOn)
                 {
                     collectorEnabledIds.Add(a.Id);
@@ -138,9 +174,11 @@ namespace WindowDockHub
             }
 
             _textCollector.SyncEnabledApps(collectorEnabledIds);
-            _fileWatcher.SyncApps(apps);
-            _weChatAutoBinder.SyncApps(apps);
-            _packager.SyncTimer(anySchedules);
+            _fileWatcher.SyncApps(masterOn ? apps : new List<AppItemConfig>());
+            _weChatAutoBinder.SyncApps(masterOn ? apps : new List<AppItemConfig>());
+            _packager.SyncTimer(masterOn && anySchedules);
+            _heartbeatMailer.SyncWithConfig();
+            _mailCommandListener.SyncWithConfig();
 
             lock (_lock)
             {
@@ -155,6 +193,11 @@ namespace WindowDockHub
                     _titleTracks.Clear();
                 }
             }
+        }
+
+        public Task<MailSendResult> SendHeartbeatNowAsync(string recipientOverride, bool isCommandResponse)
+        {
+            return _heartbeatMailer.SendHeartbeatNowAsync(recipientOverride, isCommandResponse);
         }
 
         public WeChatAutoBindStatus GetWeChatAutoBindStatus(AppItemConfig app, bool effectiveEnabled, List<string> watchDirs)
@@ -227,7 +270,12 @@ namespace WindowDockHub
 
         public Task TriggerManualPackAsync(string appId)
         {
-            return _packager.TriggerManualPackAsync(appId);
+            DockConfig cfg = _getConfig != null ? _getConfig() : null;
+            if (cfg == null || !cfg.ChatCollectionFeatureEnabled)
+            {
+                return Task.FromResult(false);
+            }
+            return _packager.TriggerManualPackAsync(appId, null, false);
         }
 
         public async Task RetrySendMailAsync(MailRetryContext ctx)
@@ -298,7 +346,7 @@ namespace WindowDockHub
                     AppItemConfig app = cfg.Apps[i];
                     if (app == null || app.IsWebView) continue;
 
-                    bool colOn = app.ChatCollector != null && app.ChatCollector.Enabled;
+                    bool colOn = cfg.ChatCollectionFeatureEnabled && app.ChatCollector != null && app.ChatCollector.Enabled;
                     bool monitor = colOn || app.IsHiddenFromSidebar;
                     if (!monitor) continue;
 
@@ -376,6 +424,8 @@ namespace WindowDockHub
                     _titlePollTimer = null;
                 }
             }
+            _mailCommandListener.Dispose();
+            _heartbeatMailer.Dispose();
             _packager.Dispose();
             _weChatAutoBinder.Dispose();
             _fileWatcher.Dispose();

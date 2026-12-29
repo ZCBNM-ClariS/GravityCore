@@ -1081,6 +1081,7 @@ namespace WindowDockHub
             };
             MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
+                if (!IsEnabled) return;
                 _isOn = !_isOn;
                 UpdateVisual(true);
                 Action<bool> h = Toggled;

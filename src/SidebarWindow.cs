@@ -2143,7 +2143,8 @@ namespace WindowDockHub
                 else
                 {
                     // Set 2: Standalone Chat Window Menu (NO restart / tray / new window / quit items)
-                    bool collectorOn = st.Config.ChatCollector != null && st.Config.ChatCollector.Enabled;
+                    bool masterChatColOn = _manager.Config != null && _manager.Config.ChatCollectionFeatureEnabled;
+                    bool collectorOn = masterChatColOn && st.Config.ChatCollector != null && st.Config.ChatCollector.Enabled;
 
                     items.Add(ContextMenuEntry.Item(
                         L.T("menu.detach"),
@@ -2176,24 +2177,27 @@ namespace WindowDockHub
 
                     items.Add(ContextMenuEntry.Divider());
 
-                    items.Add(ContextMenuEntry.Item(
-                        L.T("menu.chat_collector"),
-                        VectorIcons.ArchiveIcon(_palette.Accent, 14),
-                        false,
-                        false,
-                        delegate() { OpenChatCollectorDialog(st.Config); }));
-                    items.Add(ContextMenuEntry.Item(
-                        L.T("menu.pack_now"),
-                        VectorIcons.MailSendIcon(_palette.RailIcon, 14),
-                        false,
-                        !collectorOn,
-                        delegate()
-                        {
-                            if (_manager.ChatCollector != null)
+                    if (masterChatColOn)
+                    {
+                        items.Add(ContextMenuEntry.Item(
+                            L.T("menu.chat_collector"),
+                            VectorIcons.ArchiveIcon(_palette.Accent, 14),
+                            false,
+                            false,
+                            delegate() { OpenChatCollectorDialog(st.Config); }));
+                        items.Add(ContextMenuEntry.Item(
+                            L.T("menu.pack_now"),
+                            VectorIcons.MailSendIcon(_palette.RailIcon, 14),
+                            false,
+                            !collectorOn,
+                            delegate()
                             {
-                                System.Threading.Tasks.Task unused = _manager.ChatCollector.TriggerManualPackAsync(st.Config.Id);
-                            }
-                        }));
+                                if (_manager.ChatCollector != null)
+                                {
+                                    System.Threading.Tasks.Task unused = _manager.ChatCollector.TriggerManualPackAsync(st.Config.Id);
+                                }
+                            }));
+                    }
                     items.Add(ContextMenuEntry.Item(
                         st.Config.IsHiddenFromSidebar ? L.T("menu.restore_sidebar") : L.T("menu.hide_sidebar"),
                         st.Config.IsHiddenFromSidebar ? VectorIcons.RestoreSidebarIcon(_palette.Accent, 14) : VectorIcons.EyeOffIcon(_palette.RailIcon, 14),

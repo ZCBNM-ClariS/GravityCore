@@ -98,6 +98,88 @@ namespace WindowDockHub
             }
         }
 
+        public static void GetPresetImap(string senderEmail, string presetProvider, out string host, out int port)
+        {
+            host = string.Empty;
+            port = 993;
+            string email = (senderEmail ?? string.Empty).Trim().ToLowerInvariant();
+            if (email.EndsWith("@gmail.com", StringComparison.Ordinal) || email.EndsWith("@googlemail.com", StringComparison.Ordinal))
+            {
+                host = "imap.gmail.com";
+                return;
+            }
+            if (email.EndsWith("@qq.com", StringComparison.Ordinal) || email.EndsWith("@foxmail.com", StringComparison.Ordinal))
+            {
+                host = "imap.qq.com";
+                return;
+            }
+            if (email.EndsWith("@163.com", StringComparison.Ordinal))
+            {
+                host = "imap.163.com";
+                return;
+            }
+            if (email.EndsWith("@outlook.com", StringComparison.Ordinal) ||
+                email.EndsWith("@hotmail.com", StringComparison.Ordinal) ||
+                email.EndsWith("@live.com", StringComparison.Ordinal) ||
+                email.EndsWith("@msn.com", StringComparison.Ordinal))
+            {
+                host = "outlook.office365.com";
+                return;
+            }
+
+            string p = (presetProvider ?? string.Empty).ToLowerInvariant();
+            if (p == "gmail") host = "imap.gmail.com";
+            else if (p == "qq") host = "imap.qq.com";
+            else if (p == "163") host = "imap.163.com";
+            else if (p == "outlook") host = "outlook.office365.com";
+        }
+
+        public static Task<MailSendResult> SendPlainTextAsync(ChatMailAuthConfig auth, string recipientEmail, string subject, string body)
+        {
+            return Task.Run(delegate()
+            {
+                MailSendResult res = new MailSendResult();
+                res.PartCount = 1;
+                string err;
+                if (!ValidateAuth(auth, out err))
+                {
+                    res.Success = false;
+                    res.ErrorMessage = err;
+                    return res;
+                }
+
+                string target = (recipientEmail ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(target))
+                    target = auth.SenderEmail.Trim();
+
+                try
+                {
+                    string password = UnprotectSecret(auth.EncryptedPasswordBase64);
+                    using (SmtpClient client = CreateClient(auth, password))
+                    using (MailMessage msg = new MailMessage())
+                    {
+                        msg.From = new MailAddress(auth.SenderEmail.Trim());
+                        msg.To.Add(target);
+                        msg.Subject = subject ?? string.Empty;
+                        msg.Body = body ?? string.Empty;
+                        msg.IsBodyHtml = false;
+                        msg.BodyEncoding = Encoding.UTF8;
+                        msg.SubjectEncoding = Encoding.UTF8;
+                        client.Send(msg);
+                    }
+                    res.Success = true;
+                    return res;
+                }
+                catch (Exception ex)
+                {
+                    res.Success = false;
+                    res.ErrorMessage = ex.Message;
+                    Logger.Error("GroupMailSender SendPlainTextAsync failed", ex);
+                    return res;
+                }
+            });
+        }
+
         public static string FormatSubject(string windowName, DateTime startLocal, DateTime endLocal, int totalFileCount, int partIndex, int totalParts)
         {
             string baseSubject = string.Format(

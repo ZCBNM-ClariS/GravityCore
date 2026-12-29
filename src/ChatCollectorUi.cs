@@ -132,6 +132,16 @@ namespace WindowDockHub
                         hostTb.Text = h;
                         portTb.Text = pt.ToString();
                         sslCb.IsChecked = ssl;
+
+                        string imapH;
+                        int imapP;
+                        GroupMailSender.GetPresetImap(senderTb.Text, val, out imapH, out imapP);
+                        if (!string.IsNullOrEmpty(imapH) && IsEmptyOrKnownPresetImap(manager.Config.ImapServer))
+                        {
+                            manager.Config.ImapServer = imapH;
+                            if (manager.Config.ImapPort <= 0 || manager.Config.ImapPort > 65535)
+                                manager.Config.ImapPort = imapP;
+                        }
                     }
                     refreshPresetStyles();
                 };
@@ -191,6 +201,15 @@ namespace WindowDockHub
                 if (!int.TryParse(portTb.Text, out portVal) || portVal <= 0 || portVal > 65535) portVal = 587;
                 auth.SmtpPort = portVal;
                 auth.EnableSsl = sslCb.IsChecked == true;
+                string autoImapHost;
+                int autoImapPort;
+                GroupMailSender.GetPresetImap(auth.SenderEmail, auth.PresetProvider, out autoImapHost, out autoImapPort);
+                if (!string.IsNullOrEmpty(autoImapHost) && IsEmptyOrKnownPresetImap(manager.Config.ImapServer))
+                {
+                    manager.Config.ImapServer = autoImapHost;
+                    if (manager.Config.ImapPort <= 0 || manager.Config.ImapPort > 65535)
+                        manager.Config.ImapPort = autoImapPort;
+                }
                 manager.SaveConfigChanges();
             };
 
@@ -372,6 +391,494 @@ namespace WindowDockHub
                 v2Status.Visibility = Visibility.Visible;
             };
 
+            card.Child = sp;
+            return card;
+        }
+
+        private static bool IsEmptyOrKnownPresetImap(string host)
+        {
+            string h = (host ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(h)) return true;
+            return h == "imap.gmail.com" || h == "imap.qq.com" || h == "imap.163.com" || h == "outlook.office365.com";
+        }
+
+        public static Border BuildChatCollectionControlSection(WindowDockManager manager, UiPalette palette, Window owner)
+        {
+            DockConfig cfg = manager.Config;
+
+            Border card = new Border();
+            card.Background = palette.Muted;
+            card.BorderBrush = palette.Divider;
+            card.BorderThickness = new Thickness(1);
+            card.CornerRadius = new CornerRadius(14);
+            card.Padding = new Thickness(12, 11, 12, 11);
+            card.Margin = new Thickness(0, 0, 0, 10);
+
+            StackPanel sp = new StackPanel();
+
+            TextBlock header = new TextBlock();
+            header.Text = L.T("cc.sec_title");
+            header.FontSize = 13.5;
+            header.FontWeight = FontWeights.SemiBold;
+            header.Foreground = palette.Accent;
+            header.Margin = new Thickness(0, 0, 0, 8);
+            sp.Children.Add(header);
+
+            // Top master switch row
+            Border masterRow = new Border();
+            masterRow.CornerRadius = new CornerRadius(10);
+            masterRow.Background = palette.Paper;
+            masterRow.BorderBrush = palette.Divider;
+            masterRow.BorderThickness = new Thickness(1);
+            masterRow.Padding = new Thickness(10, 9, 10, 9);
+            masterRow.Margin = new Thickness(0, 0, 0, 8);
+
+            DockPanel masterDp = new DockPanel();
+            ChatSwitch masterSw = new ChatSwitch(cfg.ChatCollectionFeatureEnabled, palette);
+            masterSw.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(masterSw, Dock.Right);
+            masterDp.Children.Add(masterSw);
+
+            StackPanel masterTextSp = new StackPanel();
+            masterTextSp.Margin = new Thickness(0, 0, 10, 0);
+            TextBlock masterTitle = new TextBlock();
+            masterTitle.Text = L.T("cc.master_enable");
+            masterTitle.FontSize = 12.8;
+            masterTitle.FontWeight = FontWeights.SemiBold;
+            masterTitle.Foreground = palette.Ink;
+            masterTextSp.Children.Add(masterTitle);
+
+            TextBlock masterDesc = new TextBlock();
+            masterDesc.Text = L.T("cc.master_desc");
+            masterDesc.FontSize = 10.8;
+            masterDesc.Foreground = palette.Minor;
+            masterDesc.TextWrapping = TextWrapping.Wrap;
+            masterDesc.Margin = new Thickness(0, 2, 0, 0);
+            masterTextSp.Children.Add(masterDesc);
+            masterDp.Children.Add(masterTextSp);
+            masterRow.Child = masterDp;
+            sp.Children.Add(masterRow);
+
+            // Dependent container for heartbeat & remote IMAP controls
+            StackPanel subContainer = new StackPanel();
+
+            // --- Sub-group 1: Scheduled Status Heartbeat ---
+            Border hbCard = new Border();
+            hbCard.Background = palette.Paper;
+            hbCard.BorderBrush = palette.Divider;
+            hbCard.BorderThickness = new Thickness(1);
+            hbCard.CornerRadius = new CornerRadius(10);
+            hbCard.Padding = new Thickness(10, 9, 10, 9);
+            hbCard.Margin = new Thickness(0, 0, 0, 8);
+            StackPanel hbSp = new StackPanel();
+
+            TextBlock hbHdr = new TextBlock();
+            hbHdr.Text = L.T("cc.hb_title");
+            hbHdr.FontSize = 12.2;
+            hbHdr.FontWeight = FontWeights.SemiBold;
+            hbHdr.Foreground = palette.Ink;
+            hbHdr.Margin = new Thickness(0, 0, 0, 6);
+            hbSp.Children.Add(hbHdr);
+
+            DockPanel hbSwRow = new DockPanel();
+            hbSwRow.Margin = new Thickness(0, 0, 0, 6);
+            ChatSwitch hbSw = new ChatSwitch(cfg.HeartbeatEnabled, palette);
+            hbSw.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(hbSw, Dock.Right);
+            hbSwRow.Children.Add(hbSw);
+            TextBlock hbSwLbl = new TextBlock();
+            hbSwLbl.Text = L.T("cc.hb_enable");
+            hbSwLbl.FontSize = 12;
+            hbSwLbl.Foreground = palette.Ink;
+            hbSwLbl.VerticalAlignment = VerticalAlignment.Center;
+            hbSwRow.Children.Add(hbSwLbl);
+            hbSp.Children.Add(hbSwRow);
+
+            // Time range row
+            Grid timeGrid = new Grid();
+            timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            StackPanel startSp = new StackPanel();
+            startSp.Children.Add(CreateMiniLabel(L.T("cc.hb_start"), palette));
+            TextBox hbStartTb = CreateInput(string.IsNullOrEmpty(cfg.HeartbeatStartTime) ? "22:00" : cfg.HeartbeatStartTime, palette);
+            startSp.Children.Add(hbStartTb);
+            Grid.SetColumn(startSp, 0);
+            timeGrid.Children.Add(startSp);
+
+            TextBlock tilde = new TextBlock();
+            tilde.Text = "～";
+            tilde.FontSize = 13;
+            tilde.Foreground = palette.Minor;
+            tilde.VerticalAlignment = VerticalAlignment.Bottom;
+            tilde.Margin = new Thickness(8, 0, 8, 5);
+            Grid.SetColumn(tilde, 1);
+            timeGrid.Children.Add(tilde);
+
+            StackPanel endSp = new StackPanel();
+            endSp.Children.Add(CreateMiniLabel(L.T("cc.hb_end"), palette));
+            TextBox hbEndTb = CreateInput(string.IsNullOrEmpty(cfg.HeartbeatEndTime) ? "08:00" : cfg.HeartbeatEndTime, palette);
+            endSp.Children.Add(hbEndTb);
+            Grid.SetColumn(endSp, 2);
+            timeGrid.Children.Add(endSp);
+            hbSp.Children.Add(timeGrid);
+
+            TextBlock crossHint = new TextBlock();
+            crossHint.Text = L.T("cc.hb_cross_hint");
+            crossHint.FontSize = 10.4;
+            crossHint.Foreground = palette.Minor;
+            crossHint.TextWrapping = TextWrapping.Wrap;
+            crossHint.Margin = new Thickness(0, 3, 0, 6);
+            hbSp.Children.Add(crossHint);
+
+            // Interval quick pills + custom box
+            hbSp.Children.Add(CreateMiniLabel(L.T("cc.hb_interval"), palette));
+            WrapPanel intervalRow = new WrapPanel();
+            intervalRow.Margin = new Thickness(0, 2, 0, 6);
+            int curInterval = cfg.HeartbeatIntervalMinutes < 5 ? 60 : cfg.HeartbeatIntervalMinutes;
+            TextBox intervalTb = CreateInput(curInterval.ToString(), palette);
+            intervalTb.Width = 58;
+            intervalTb.Height = 26;
+            intervalTb.Margin = new Thickness(2, 0, 0, 4);
+
+            int[] presetMins = new int[] { 15, 30, 60, 120 };
+            List<Button> intBtns = new List<Button>();
+            Action refreshIntPills = delegate()
+            {
+                int parsed;
+                bool ok = int.TryParse(intervalTb.Text, out parsed);
+                for (int i = 0; i < intBtns.Count; i++)
+                {
+                    int v = (int)intBtns[i].Tag;
+                    bool act = ok && parsed == v;
+                    Button pb = intBtns[i];
+                    if (act)
+                    {
+                        pb.Background = palette.PrimaryBtnBg;
+                        pb.Foreground = palette.PrimaryBtnFg;
+                        pb.BorderBrush = palette.PrimaryBtnBorder;
+                        pb.Template = UiFactory.PillButtonTemplate(12, palette.PrimaryBtnHoverBg, palette.PrimaryBtnPressedBg, null, true);
+                        pb.Effect = palette.EnableGlow ? palette.CreateBlueGlow(palette.IsDark ? 0.30 : 0.20, 7) : null;
+                    }
+                    else
+                    {
+                        pb.Background = palette.SecondaryBtnBg;
+                        pb.Foreground = palette.Ink;
+                        pb.BorderBrush = palette.SecondaryBtnBorder;
+                        pb.Template = UiFactory.PillButtonTemplate(12, palette.SecondaryBtnHoverBg, palette.SecondaryBtnPressedBg, palette.InputHoverBorder, true);
+                        pb.Effect = null;
+                    }
+                }
+            };
+            for (int i = 0; i < presetMins.Length; i++)
+            {
+                int val = presetMins[i];
+                Button pb = new Button();
+                pb.Content = val + "m";
+                pb.Tag = val;
+                pb.Height = 26;
+                pb.FontSize = 11;
+                pb.FontWeight = FontWeights.SemiBold;
+                pb.Padding = new Thickness(10, 2, 10, 2);
+                pb.Margin = new Thickness(0, 0, 6, 4);
+                pb.BorderThickness = new Thickness(1);
+                pb.Cursor = Cursors.Hand;
+                pb.Click += delegate(object s, RoutedEventArgs e)
+                {
+                    intervalTb.Text = val.ToString();
+                    refreshIntPills();
+                };
+                intBtns.Add(pb);
+                intervalRow.Children.Add(pb);
+            }
+            intervalTb.TextChanged += delegate(object s, TextChangedEventArgs e) { refreshIntPills(); };
+            intervalRow.Children.Add(intervalTb);
+            refreshIntPills();
+            hbSp.Children.Add(intervalRow);
+
+            // Recipient email dropdown
+            hbSp.Children.Add(CreateMiniLabel(L.T("cc.hb_recipient"), palette));
+            ComboBox hbRecipCb = new ComboBox();
+            hbRecipCb.IsEditable = true;
+            hbRecipCb.Height = 28;
+            hbRecipCb.FontSize = 12;
+            hbRecipCb.VerticalContentAlignment = VerticalAlignment.Center;
+            if (cfg.ChatMailAuth != null && cfg.ChatMailAuth.AddressBook != null)
+            {
+                for (int i = 0; i < cfg.ChatMailAuth.AddressBook.Count; i++)
+                {
+                    string addr = cfg.ChatMailAuth.AddressBook[i];
+                    if (!string.IsNullOrEmpty(addr)) hbRecipCb.Items.Add(addr);
+                }
+            }
+            hbRecipCb.Text = cfg.HeartbeatRecipientEmail ?? string.Empty;
+            hbSp.Children.Add(hbRecipCb);
+
+            CheckBox onErrCb = new CheckBox();
+            onErrCb.Content = L.T("cc.hb_on_error");
+            onErrCb.IsChecked = cfg.HeartbeatOnErrorImmediate;
+            onErrCb.Foreground = palette.Ink;
+            onErrCb.FontSize = 11.4;
+            onErrCb.Margin = new Thickness(0, 8, 0, 3);
+            hbSp.Children.Add(onErrCb);
+
+            CheckBox onlyChangeCb = new CheckBox();
+            onlyChangeCb.Content = L.T("cc.hb_only_change");
+            onlyChangeCb.IsChecked = cfg.HeartbeatOnlyOnChangeOrError;
+            onlyChangeCb.Foreground = palette.Ink;
+            onlyChangeCb.FontSize = 11.4;
+            onlyChangeCb.Margin = new Thickness(0, 2, 0, 8);
+            hbSp.Children.Add(onlyChangeCb);
+
+            TextBlock hbStatusTb = new TextBlock();
+            hbStatusTb.FontSize = 11;
+            hbStatusTb.Foreground = palette.Minor;
+            hbStatusTb.TextWrapping = TextWrapping.Wrap;
+            hbStatusTb.Margin = new Thickness(0, 0, 0, 5);
+
+            Button testHbBtn = UiFactory.PillButton(L.T("cc.hb_test_btn"), palette, false, false);
+            testHbBtn.Height = 28;
+            testHbBtn.FontSize = 11.4;
+            testHbBtn.Padding = new Thickness(12, 2, 12, 2);
+            testHbBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            hbSp.Children.Add(testHbBtn);
+            hbSp.Children.Add(hbStatusTb);
+            hbCard.Child = hbSp;
+            subContainer.Children.Add(hbCard);
+
+            // --- Sub-group 2: Remote Mail Command Listener (IMAP) ---
+            Border cmdCard = new Border();
+            cmdCard.Background = palette.Paper;
+            cmdCard.BorderBrush = palette.Divider;
+            cmdCard.BorderThickness = new Thickness(1);
+            cmdCard.CornerRadius = new CornerRadius(10);
+            cmdCard.Padding = new Thickness(10, 9, 10, 9);
+            cmdCard.Margin = new Thickness(0, 0, 0, 8);
+            StackPanel cmdSp = new StackPanel();
+
+            TextBlock cmdHdr = new TextBlock();
+            cmdHdr.Text = L.T("cc.cmd_title");
+            cmdHdr.FontSize = 12.2;
+            cmdHdr.FontWeight = FontWeights.SemiBold;
+            cmdHdr.Foreground = palette.Ink;
+            cmdHdr.Margin = new Thickness(0, 0, 0, 6);
+            cmdSp.Children.Add(cmdHdr);
+
+            DockPanel cmdSwRow = new DockPanel();
+            cmdSwRow.Margin = new Thickness(0, 0, 0, 4);
+            ChatSwitch cmdSw = new ChatSwitch(cfg.MailCommandEnabled, palette);
+            cmdSw.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(cmdSw, Dock.Right);
+            cmdSwRow.Children.Add(cmdSw);
+            TextBlock cmdSwLbl = new TextBlock();
+            cmdSwLbl.Text = L.T("cc.cmd_enable");
+            cmdSwLbl.FontSize = 11.8;
+            cmdSwLbl.Foreground = palette.Ink;
+            cmdSwLbl.TextWrapping = TextWrapping.Wrap;
+            cmdSwLbl.Margin = new Thickness(0, 0, 8, 0);
+            cmdSwLbl.VerticalAlignment = VerticalAlignment.Center;
+            cmdSwRow.Children.Add(cmdSwLbl);
+            cmdSp.Children.Add(cmdSwRow);
+
+            TextBlock cmdDesc = new TextBlock();
+            cmdDesc.Text = L.T("cc.cmd_desc");
+            cmdDesc.FontSize = 10.6;
+            cmdDesc.Foreground = palette.Minor;
+            cmdDesc.TextWrapping = TextWrapping.Wrap;
+            cmdDesc.Margin = new Thickness(0, 0, 0, 6);
+            cmdSp.Children.Add(cmdDesc);
+
+            // Collapsible IMAP settings panel
+            Button imapToggleBtn = UiFactory.LinkPillButton("▸ " + L.T("cc.imap_toggle_show"), palette);
+            imapToggleBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            imapToggleBtn.FontSize = 11.2;
+            imapToggleBtn.Padding = new Thickness(4, 2, 8, 2);
+            cmdSp.Children.Add(imapToggleBtn);
+
+            StackPanel imapPanel = new StackPanel();
+            imapPanel.Visibility = Visibility.Collapsed;
+            imapPanel.Margin = new Thickness(0, 4, 0, 2);
+
+            string defaultImapHost = (cfg.ImapServer ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(defaultImapHost) && cfg.ChatMailAuth != null)
+            {
+                int unusedP;
+                GroupMailSender.GetPresetImap(cfg.ChatMailAuth.SenderEmail, cfg.ChatMailAuth.PresetProvider, out defaultImapHost, out unusedP);
+            }
+            TextBox imapHostTb = CreateInput(defaultImapHost ?? string.Empty, palette);
+            TextBox imapPortTb = CreateInput((cfg.ImapPort > 0 && cfg.ImapPort <= 65535 ? cfg.ImapPort : 993).ToString(), palette);
+
+            Grid imapGrid = new Grid();
+            imapGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            imapGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            imapGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+
+            StackPanel ihSp = new StackPanel();
+            ihSp.Children.Add(CreateMiniLabel(L.T("cc.imap_server"), palette));
+            ihSp.Children.Add(imapHostTb);
+            Grid.SetColumn(ihSp, 0);
+            imapGrid.Children.Add(ihSp);
+
+            StackPanel ipSp = new StackPanel();
+            ipSp.Children.Add(CreateMiniLabel(L.T("cc.imap_port"), palette));
+            ipSp.Children.Add(imapPortTb);
+            Grid.SetColumn(ipSp, 2);
+            imapGrid.Children.Add(ipSp);
+
+            imapPanel.Children.Add(imapGrid);
+            cmdSp.Children.Add(imapPanel);
+
+            bool imapExpanded = false;
+            imapToggleBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                imapExpanded = !imapExpanded;
+                imapPanel.Visibility = imapExpanded ? Visibility.Visible : Visibility.Collapsed;
+                imapToggleBtn.Content = (imapExpanded ? "▾ " + L.T("cc.imap_toggle_hide") : "▸ " + L.T("cc.imap_toggle_show"));
+            };
+
+            cmdCard.Child = cmdSp;
+            subContainer.Children.Add(cmdCard);
+
+            // Save button + status feedback
+            TextBlock ctrlStatusTb = new TextBlock();
+            ctrlStatusTb.FontSize = 11;
+            ctrlStatusTb.Foreground = palette.Indicator;
+            ctrlStatusTb.Margin = new Thickness(0, 4, 0, 0);
+            ctrlStatusTb.TextWrapping = TextWrapping.Wrap;
+
+            Button saveCtrlBtn = UiFactory.PillButton(L.T("cc.save_btn"), palette, true, false);
+            saveCtrlBtn.Height = 28;
+            saveCtrlBtn.FontSize = 11.5;
+            saveCtrlBtn.Padding = new Thickness(12, 3, 12, 3);
+            saveCtrlBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            subContainer.Children.Add(saveCtrlBtn);
+            subContainer.Children.Add(ctrlStatusTb);
+
+            Action saveAll = delegate()
+            {
+                bool timeAdjusted = false;
+                TimeSpan parsedTs;
+                string sText = (hbStartTb.Text ?? string.Empty).Trim();
+                if (!SchedulePackager.TryParseTimeOfDay(sText, out parsedTs))
+                {
+                    sText = "22:00";
+                    hbStartTb.Text = sText;
+                    timeAdjusted = true;
+                }
+                string eText = (hbEndTb.Text ?? string.Empty).Trim();
+                if (!SchedulePackager.TryParseTimeOfDay(eText, out parsedTs))
+                {
+                    eText = "08:00";
+                    hbEndTb.Text = eText;
+                    timeAdjusted = true;
+                }
+
+                int intervalVal;
+                if (!int.TryParse((intervalTb.Text ?? string.Empty).Trim(), out intervalVal))
+                    intervalVal = 60;
+                if (intervalVal < 5) intervalVal = 5;
+                intervalTb.Text = intervalVal.ToString();
+
+                int imapPortVal;
+                if (!int.TryParse((imapPortTb.Text ?? string.Empty).Trim(), out imapPortVal) || imapPortVal <= 0 || imapPortVal > 65535)
+                    imapPortVal = 993;
+                imapPortTb.Text = imapPortVal.ToString();
+
+                string imapHostVal = (imapHostTb.Text ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(imapHostVal) && cfg.ChatMailAuth != null)
+                {
+                    int unusedPort;
+                    GroupMailSender.GetPresetImap(cfg.ChatMailAuth.SenderEmail, cfg.ChatMailAuth.PresetProvider, out imapHostVal, out unusedPort);
+                    if (!string.IsNullOrEmpty(imapHostVal)) imapHostTb.Text = imapHostVal;
+                }
+
+                cfg.ChatCollectionFeatureEnabled = masterSw.IsOn;
+                cfg.ChatCollectionFeatureInitialized = true;
+                cfg.HeartbeatEnabled = hbSw.IsOn;
+                cfg.HeartbeatStartTime = sText;
+                cfg.HeartbeatEndTime = eText;
+                cfg.HeartbeatIntervalMinutes = intervalVal;
+                cfg.HeartbeatRecipientEmail = (hbRecipCb.Text ?? string.Empty).Trim();
+                cfg.HeartbeatOnErrorImmediate = onErrCb.IsChecked == true;
+                cfg.HeartbeatOnErrorImmediateInitialized = true;
+                cfg.HeartbeatOnlyOnChangeOrError = onlyChangeCb.IsChecked == true;
+                cfg.MailCommandEnabled = cmdSw.IsOn;
+                cfg.ImapServer = imapHostVal ?? string.Empty;
+                cfg.ImapPort = imapPortVal;
+                manager.SaveConfigChanges();
+
+                ctrlStatusTb.Foreground = timeAdjusted ? palette.Danger : palette.Indicator;
+                ctrlStatusTb.Text = timeAdjusted ? L.T("cc.invalid_time") : L.T("cc.saved");
+            };
+
+            Action applySubEnabled = delegate()
+            {
+                bool on = masterSw.IsOn;
+                subContainer.IsEnabled = on;
+                subContainer.Opacity = on ? 1.0 : 0.45;
+            };
+            applySubEnabled();
+
+            masterSw.Toggled += delegate(bool on)
+            {
+                cfg.ChatCollectionFeatureEnabled = on;
+                cfg.ChatCollectionFeatureInitialized = true;
+                applySubEnabled();
+                manager.SaveConfigChanges();
+            };
+
+            hbSw.Toggled += delegate(bool on)
+            {
+                cfg.HeartbeatEnabled = on;
+                manager.SaveConfigChanges();
+            };
+
+            cmdSw.Toggled += delegate(bool on)
+            {
+                cfg.MailCommandEnabled = on;
+                manager.SaveConfigChanges();
+            };
+
+            saveCtrlBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                saveAll();
+            };
+
+            testHbBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                saveAll();
+                if (manager.ChatCollector == null)
+                {
+                    hbStatusTb.Foreground = palette.Danger;
+                    hbStatusTb.Text = L.F("cc.hb_test_fail", "Collector not initialized");
+                    return;
+                }
+                testHbBtn.IsEnabled = false;
+                hbStatusTb.Foreground = palette.Minor;
+                hbStatusTb.Text = L.T("cc.hb_testing");
+                manager.ChatCollector.SendHeartbeatNowAsync(null, false).ContinueWith(delegate(Task<MailSendResult> t)
+                {
+                    owner.Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        testHbBtn.IsEnabled = true;
+                        MailSendResult res = (!t.IsFaulted && t.Result != null) ? t.Result : null;
+                        if (res != null && res.Success)
+                        {
+                            hbStatusTb.Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
+                            hbStatusTb.Text = L.T("cc.hb_test_ok");
+                        }
+                        else
+                        {
+                            string err = res != null ? res.ErrorMessage : (t.Exception != null ? t.Exception.Message : "Unknown error");
+                            hbStatusTb.Foreground = palette.Danger;
+                            hbStatusTb.Text = L.F("cc.hb_test_fail", err);
+                        }
+                    }));
+                });
+            };
+
+            sp.Children.Add(subContainer);
             card.Child = sp;
             return card;
         }

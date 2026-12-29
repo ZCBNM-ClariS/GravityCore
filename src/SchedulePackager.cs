@@ -48,6 +48,23 @@ namespace WindowDockHub
         public MailRetryContext RetryContext { get; set; }
     }
 
+    public class PackRunSummary
+    {
+        public string AppId { get; set; }
+        public string WindowName { get; set; }
+        public bool SkippedNoNewData { get; set; }
+        public bool ArchiveSaved { get; set; }
+        public bool MailSent { get; set; }
+        public bool AlreadyRunning { get; set; }
+        public int MessageCount { get; set; }
+        public int ImageCount { get; set; }
+        public int DocCount { get; set; }
+        public int TotalFileCount { get; set; }
+        public int ZipPartCount { get; set; }
+        public string RecipientUsed { get; set; }
+        public string ErrorMessage { get; set; }
+    }
+
     public class SchedulePackager : IDisposable
     {
         public const long MaxSingleZipBytes = 20L * 1024L * 1024L;
@@ -66,6 +83,44 @@ namespace WindowDockHub
 
         public event Action<SchedulePromptEventArgs> SchedulePromptRequested;
         public event Action<MailToastEventArgs> MailResultToastRequested;
+        public event Action<string, string> PackOrMailErrorOccurred;
+        public event Action<string> PackOrMailSucceeded;
+
+        public static PackagerRuntimeState LoadRuntimeState(string appId)
+        {
+            return LoadState(appId);
+        }
+
+        public static DateTime? GetNextScheduleTimeLocal(AppItemConfig app, DateTime nowLocal)
+        {
+            if (app == null || app.ChatCollector == null || app.ChatCollector.Schedules == null)
+                return null;
+
+            DateTime? earliest = null;
+            for (int i = 0; i < app.ChatCollector.Schedules.Count; i++)
+            {
+                ChatScheduleSlotConfig slot = app.ChatCollector.Schedules[i];
+                if (slot == null || !slot.Enabled) continue;
+
+                TimeSpan startTs;
+                TimeSpan endTs;
+                if (!TryParseTimeOfDay(slot.StartTime, out startTs) || !TryParseTimeOfDay(slot.EndTime, out endTs))
+                    continue;
+
+                DateTime winStart;
+                DateTime winEnd;
+                ResolveOccurrenceWindow(nowLocal, startTs, endTs, out winStart, out winEnd);
+                if (winEnd <= nowLocal)
+                {
+                    winEnd = winEnd.AddDays(1);
+                }
+                if (!earliest.HasValue || winEnd < earliest.Value)
+                {
+                    earliest = winEnd;
+                }
+            }
+            return earliest;
+        }
 
         public SchedulePackager(
             Func<DockConfig> getConfig,
@@ -148,7 +203,7 @@ namespace WindowDockHub
         {
             if (_disposed) return;
             DockConfig cfg = _getConfig != null ? _getConfig() : null;
-            if (cfg == null || cfg.Apps == null) return;
+            if (cfg == null || !cfg.ChatCollectionFeatureEnabled || cfg.Apps == null) return;
 
             DateTime now = DateTime.Now;
             for (int i = 0; i < cfg.Apps.Count; i++)
@@ -247,20 +302,44 @@ namespace WindowDockHub
 
         public Task TriggerManualPackAsync(string appId)
         {
+            return TriggerManualPackAsync(appId, null, false);
+        }
+
+        public Task<PackRunSummary> TriggerManualPackAsync(string appId, string fallbackRecipientEmail, bool suppressToasts)
+        {
             DateTime now = DateTime.Now;
             PackagerRuntimeState rt = LoadState(appId);
             DateTime start = rt.LastPackTicksLocal > 0
                 ? new DateTime(rt.LastPackTicksLocal)
                 : now.AddHours(-24);
             if (start >= now) start = now.AddMinutes(-5);
-            return ExecutePackageAndSendAsync(appId, start, now, true);
+            return ExecutePackageAndSendAsync(appId, start, now, true, fallbackRecipientEmail, suppressToasts);
         }
 
-        public async Task ExecutePackageAndSendAsync(string appId, DateTime rangeStartLocal, DateTime rangeEndLocal, bool isManual)
+        public Task<PackRunSummary> ExecutePackageAndSendAsync(string appId, DateTime rangeStartLocal, DateTime rangeEndLocal, bool isManual)
         {
+            return ExecutePackageAndSendAsync(appId, rangeStartLocal, rangeEndLocal, isManual, null, false);
+        }
+
+        public async Task<PackRunSummary> ExecutePackageAndSendAsync(
+            string appId,
+            DateTime rangeStartLocal,
+            DateTime rangeEndLocal,
+            bool isManual,
+            string fallbackRecipientEmail,
+            bool suppressToasts)
+        {
+            PackRunSummary summary = new PackRunSummary();
+            summary.AppId = appId;
+            summary.WindowName = appId;
+
             lock (_lock)
             {
-                if (!_runningApps.Add(appId)) return;
+                if (!_runningApps.Add(appId))
+                {
+                    summary.AlreadyRunning = true;
+                    return summary;
+                }
             }
 
             string tempWorkDir = null;
@@ -268,14 +347,19 @@ namespace WindowDockHub
             {
                 DockConfig cfg = _getConfig != null ? _getConfig() : null;
                 ManagedAppState st = _getState != null ? _getState(appId) : null;
-                if (cfg == null || st == null || st.Config == null) return;
+                if (cfg == null || st == null || st.Config == null)
+                {
+                    summary.ErrorMessage = "未找到窗口状态或配置";
+                    return summary;
+                }
 
                 ChatCollectorAppConfig colCfg = st.Config.ChatCollector ?? new ChatCollectorAppConfig();
                 string windowName = string.IsNullOrEmpty(st.Config.Name) ? st.Config.ProcessName : st.Config.Name;
+                summary.WindowName = windowName;
                 string safeName = ChatTextCollector.SanitizeFolderName(windowName);
                 string archiveDir = ResolveArchiveDirectory(colCfg);
 
-                if (isManual)
+                if (isManual && !suppressToasts)
                 {
                     RaiseMailToast(appId, windowName, L.F("toast.pack_started", windowName), false, archiveDir, null);
                 }
@@ -300,6 +384,7 @@ namespace WindowDockHub
                 // Step 3: query items in [rangeStartLocal, queryEndLocal]
                 List<StagedChatMessage> msgs = ChatTextCollector.QueryMessagesForRange(appId, rangeStartLocal, queryEndLocal);
                 List<StagedFileRecord> files = ChatFileWatcher.QueryStagedFiles(appId, rangeStartLocal, queryEndLocal);
+                summary.MessageCount = msgs.Count;
 
                 Logger.Info(string.Format(
                     "SchedulePackager: query app={0} ({1:yyyy-MM-dd HH:mm:ss} - {2:HH:mm:ss}) msgs={3} files={4} msgLog={5} idxLog={6}",
@@ -313,12 +398,13 @@ namespace WindowDockHub
 
                 if (msgs.Count == 0 && files.Count == 0)
                 {
+                    summary.SkippedNoNewData = true;
                     Logger.Info("SchedulePackager: no new data for " + windowName + " (" + rangeStartLocal.ToString("yyyy-MM-dd HH:mm") + " - " + queryEndLocal.ToString("HH:mm") + ")");
-                    if (isManual)
+                    if (isManual && !suppressToasts)
                     {
                         RaiseMailToast(appId, windowName, L.F("toast.no_new_data", windowName), false, archiveDir, null);
                     }
-                    return;
+                    return summary;
                 }
 
                 tempWorkDir = Path.Combine(Path.GetTempPath(), "GravityCorePack_" + Guid.NewGuid().ToString("N"));
@@ -349,7 +435,11 @@ namespace WindowDockHub
                     else docCount++;
                 }
 
+                summary.ImageCount = imgCount;
+                summary.DocCount = docCount;
                 int totalFileCount = payloadEntries.Count + (hasMd ? 1 : 0);
+                summary.TotalFileCount = totalFileCount;
+
                 string manifestPath = Path.Combine(tempWorkDir, "manifest.txt");
                 WriteManifest(manifestPath, windowName, rangeStartLocal, rangeEndLocal, msgs.Count, imgCount, docCount, payloadEntries, hasMd ? mdFileName : null);
 
@@ -363,6 +453,8 @@ namespace WindowDockHub
                     manifestPath,
                     payloadEntries,
                     MaxSingleZipBytes);
+                summary.ArchiveSaved = true;
+                summary.ZipPartCount = savedZips.Count;
 
                 // Step 5: update watermark & cleanup old archives
                 PackagerRuntimeState rt = LoadState(appId);
@@ -373,14 +465,23 @@ namespace WindowDockHub
 
                 // Step 6: send email if configured
                 string recipient = (colCfg.RecipientEmail ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(recipient) && !string.IsNullOrEmpty(fallbackRecipientEmail))
+                {
+                    recipient = fallbackRecipientEmail.Trim();
+                }
+                summary.RecipientUsed = recipient;
+
                 bool hasAuth = cfg.ChatMailAuth != null &&
                                !string.IsNullOrEmpty(cfg.ChatMailAuth.SenderEmail) &&
                                !string.IsNullOrEmpty(cfg.ChatMailAuth.EncryptedPasswordBase64);
 
                 if (string.IsNullOrEmpty(recipient) || !hasAuth)
                 {
-                    RaiseMailToast(appId, windowName, L.F("toast.archive_saved_no_mail", windowName), false, archiveDir, null);
-                    return;
+                    if (!suppressToasts)
+                    {
+                        RaiseMailToast(appId, windowName, L.F("toast.archive_saved_no_mail", windowName), false, archiveDir, null);
+                    }
+                    return summary;
                 }
 
                 MailRetryContext retryCtx = new MailRetryContext();
@@ -396,16 +497,33 @@ namespace WindowDockHub
                 MailSendResult mailRes = await GroupMailSender.SendPackageAsync(cfg.ChatMailAuth, retryCtx);
                 if (mailRes.Success)
                 {
-                    RaiseMailToast(appId, windowName, L.F("toast.mail_sent", windowName, savedZips.Count), false, archiveDir, null);
+                    summary.MailSent = true;
+                    Action<string> okH = PackOrMailSucceeded;
+                    if (okH != null) okH(appId);
+                    if (!suppressToasts)
+                    {
+                        RaiseMailToast(appId, windowName, L.F("toast.mail_sent", windowName, savedZips.Count), false, archiveDir, null);
+                    }
                 }
                 else
                 {
-                    RaiseMailToast(appId, windowName, L.F("toast.mail_failed", windowName) + " (" + mailRes.ErrorMessage + ")", true, archiveDir, retryCtx);
+                    summary.ErrorMessage = mailRes.ErrorMessage;
+                    Action<string, string> errH = PackOrMailErrorOccurred;
+                    if (errH != null) errH(appId, "邮件发送失败: " + mailRes.ErrorMessage);
+                    if (!suppressToasts)
+                    {
+                        RaiseMailToast(appId, windowName, L.F("toast.mail_failed", windowName) + " (" + mailRes.ErrorMessage + ")", true, archiveDir, retryCtx);
+                    }
                 }
+                return summary;
             }
             catch (Exception ex)
             {
                 Logger.Error("SchedulePackager ExecutePackageAndSendAsync failed for " + appId, ex);
+                summary.ErrorMessage = ex.Message;
+                Action<string, string> errH = PackOrMailErrorOccurred;
+                if (errH != null) errH(appId, "打包异常: " + ex.Message);
+                return summary;
             }
             finally
             {

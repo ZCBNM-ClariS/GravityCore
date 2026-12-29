@@ -68,6 +68,9 @@ namespace WindowDockHub
         private Timer _debounceTimer;
         private bool _disposed;
 
+        public event Action<string, string> WatchErrorOccurred;
+        public event Action<string> WatchHealthy;
+
         public ChatFileWatcher()
             : this(null, null, null)
         {
@@ -209,10 +212,20 @@ namespace WindowDockHub
 
         private void SetupWatchers(AppWatchContext ctx, List<string> dirs)
         {
+            bool anyError = false;
+            string firstError = string.Empty;
             for (int i = 0; i < dirs.Count; i++)
             {
                 string dir = dirs[i];
-                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                if (string.IsNullOrEmpty(dir)) continue;
+                if (!Directory.Exists(dir))
+                {
+                    anyError = true;
+                    string msg = "监听目录不存在: " + dir;
+                    if (string.IsNullOrEmpty(firstError)) firstError = msg;
+                    Logger.Error("ChatFileWatcher " + msg, null);
+                    continue;
+                }
                 try
                 {
                     FileSystemWatcher fsw = new FileSystemWatcher(dir);
@@ -220,17 +233,40 @@ namespace WindowDockHub
                     fsw.InternalBufferSize = 65536;
                     fsw.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime;
                     string capAppId = ctx.AppId;
+                    string capDir = dir;
                     fsw.Created += delegate(object s, FileSystemEventArgs e) { EnqueuePath(capAppId, e.FullPath); };
                     fsw.Changed += delegate(object s, FileSystemEventArgs e) { EnqueuePath(capAppId, e.FullPath); };
                     fsw.Renamed += delegate(object s, RenamedEventArgs e) { EnqueuePath(capAppId, e.FullPath); };
+                    fsw.Error += delegate(object s, ErrorEventArgs e)
+                    {
+                        Exception fswEx = e != null ? e.GetException() : null;
+                        string errDetail = fswEx != null ? fswEx.Message : "Unknown FileSystemWatcher error";
+                        Logger.Error("ChatFileWatcher error on " + capDir + ": " + errDetail, fswEx);
+                        Action<string, string> eh = WatchErrorOccurred;
+                        if (eh != null) eh(capAppId, "目录监听异常: " + errDetail);
+                    };
                     fsw.EnableRaisingEvents = true;
                     ctx.Watchers.Add(fsw);
                     Logger.Info("ChatFileWatcher watching dir for " + ctx.AppId + ": " + dir);
                 }
                 catch (Exception ex)
                 {
+                    anyError = true;
+                    string msg = "目录监听失败: " + ex.Message;
+                    if (string.IsNullOrEmpty(firstError)) firstError = msg;
                     Logger.Error("ChatFileWatcher failed to watch " + dir, ex);
                 }
+            }
+
+            if (anyError)
+            {
+                Action<string, string> eh = WatchErrorOccurred;
+                if (eh != null) eh(ctx.AppId, firstError);
+            }
+            else if (ctx.Watchers.Count > 0)
+            {
+                Action<string> hh = WatchHealthy;
+                if (hh != null) hh(ctx.AppId);
             }
         }
 

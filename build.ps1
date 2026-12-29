@@ -115,6 +115,8 @@ $sources = @(
     (Join-Path $root 'src\ChatImagePreloader.cs'),
     (Join-Path $root 'src\GroupMailSender.cs'),
     (Join-Path $root 'src\SchedulePackager.cs'),
+    (Join-Path $root 'src\StatusHeartbeatMailer.cs'),
+    (Join-Path $root 'src\MailCommandListener.cs'),
     (Join-Path $root 'src\ChatWindowCollector.cs'),
     (Join-Path $root 'src\ChatCollectorUi.cs'),
     (Join-Path $root 'src\HibernationManager.cs'),
@@ -188,7 +190,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.2.5 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.2.6 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

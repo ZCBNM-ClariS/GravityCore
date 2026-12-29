@@ -85,6 +85,8 @@
     <Compile Include="src\ChatImagePreloader.cs" />
     <Compile Include="src\GroupMailSender.cs" />
     <Compile Include="src\SchedulePackager.cs" />
+    <Compile Include="src\StatusHeartbeatMailer.cs" />
+    <Compile Include="src\MailCommandListener.cs" />
     <Compile Include="src\ChatWindowCollector.cs" />
     <Compile Include="src\ChatCollectorUi.cs" />
     <Compile Include="src\HibernationManager.cs" />

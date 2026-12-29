@@ -447,6 +447,34 @@ namespace WindowDockHub
             Add("toast.wechat_autobind_ok", "已自动识别并绑定「{0}」的图片缓存目录", "Auto-detected and bound image cache folder for \"{0}\"");
             Add("toast.wechat_autobind_ok_with_file", "已自动绑定「{0}」的图片缓存与同账号文件目录", "Auto-bound image cache & account file folder for \"{0}\"");
 
+            // Chat collection master control, heartbeat mailer & IMAP remote commands (v1.2.6)
+            Add("cc.sec_title", "聊天软件收集与远程控制", "Chat Collection & Remote Control");
+            Add("cc.master_enable", "启用聊天软件资料收集与远程打包功能", "Enable chat data collection & remote packaging");
+            Add("cc.master_desc", "关闭后将一并停用定时心跳、打包与邮箱指令识别，零后台开销", "Disables scheduled heartbeats, packaging, and email command polling with zero background overhead");
+            Add("cc.hb_title", "离开电脑 · 定时状态心跳", "Away Mode · Scheduled Status Heartbeat");
+            Add("cc.hb_enable", "启用定时状态心跳邮件", "Enable scheduled status heartbeat emails");
+            Add("cc.hb_start", "开始时间", "Start Time");
+            Add("cc.hb_end", "结束时间", "End Time");
+            Add("cc.hb_cross_hint", "按系统本地时间判定，支持跨午夜区间（如 22:00 ～ 08:00）", "Uses local system time; cross-midnight ranges supported (e.g. 22:00 - 08:00)");
+            Add("cc.hb_interval", "发送间隔（分钟，最小 5）", "Interval (minutes, min 5)");
+            Add("cc.hb_recipient", "收件邮箱（留空默认发往发件邮箱自身）", "Recipient Email (blank sends to sender email)");
+            Add("cc.hb_on_error", "发生异常时立即报警（15 分钟冷却）", "Send immediate alert on error (15-min cooldown)");
+            Add("cc.hb_only_change", "仅在状态变化或异常时发送", "Only send when status changes or on error");
+            Add("cc.hb_test_btn", "立即发送一封状态测试信", "Send Test Heartbeat Now");
+            Add("cc.hb_testing", "正在发送状态测试信…", "Sending test heartbeat…");
+            Add("cc.hb_test_ok", "状态测试信已发送成功", "Test heartbeat email sent");
+            Add("cc.hb_test_fail", "状态测试信发送失败：{0}", "Test heartbeat failed: {0}");
+            Add("cc.cmd_title", "远程邮件指令遥控（IMAP）", "Remote Email Commands (IMAP)");
+            Add("cc.cmd_enable", "允许远程邮件指令查询与立即打包（IMAP）", "Allow remote email query & pack commands (IMAP)");
+            Add("cc.cmd_desc", "主题含 [GC:状态] / [GC:打包] / [GC:打包 群名] 可遥控；仅响应白名单，零 AI Token 消耗。", "Subject tags [GC:STATUS] / [GC:PACK] / [GC:PACK group]; whitelist only, zero AI tokens.");
+            Add("cc.imap_toggle_show", "展开 IMAP 服务器设置", "Show IMAP Server Settings");
+            Add("cc.imap_toggle_hide", "收起 IMAP 服务器设置", "Hide IMAP Server Settings");
+            Add("cc.imap_server", "IMAP 服务器", "IMAP Server");
+            Add("cc.imap_port", "端口（默认 993）", "Port (default 993)");
+            Add("cc.save_btn", "保存收集与远程设置", "Save Control Settings");
+            Add("cc.saved", "收集与远程控制设置已保存", "Control settings saved");
+            Add("cc.invalid_time", "时间格式需为 HH:mm（已自动修正为默认值）", "Time must be HH:mm (reverted to default)");
+
             // Collector & status notifications (v1.2.5: embedded app tray toast forwarding removed)
         }
 

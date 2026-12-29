@@ -533,7 +533,8 @@ namespace WindowDockHub
                     {
                         if (_browserMonitor != null && _browserMonitor.HasActiveTask(id)) return true;
                         ManagedAppState hs = GetState(id);
-                        return hs != null && hs.Config != null && hs.Config.ChatCollector != null && hs.Config.ChatCollector.Enabled;
+                        return _config != null && _config.ChatCollectionFeatureEnabled &&
+                               hs != null && hs.Config != null && hs.Config.ChatCollector != null && hs.Config.ChatCollector.Enabled;
                     },
                     delegate(string msg) { _dispatcher.BeginInvoke(new Action(delegate() { EmitStatus(msg); })); });
                 _hibernation.HibernationStateChanged += delegate()

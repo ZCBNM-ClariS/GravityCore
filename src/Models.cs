@@ -815,6 +815,46 @@ namespace WindowDockHub
         [DataMember]
         public string WeChatV2AesKey { get; set; }
 
+        // v1.2.6: Chat collection master switch, status heartbeat mailer & IMAP remote commands
+        [DataMember]
+        public bool ChatCollectionFeatureEnabled { get; set; }
+
+        [DataMember]
+        public bool ChatCollectionFeatureInitialized { get; set; }
+
+        [DataMember]
+        public bool HeartbeatEnabled { get; set; }
+
+        [DataMember]
+        public string HeartbeatStartTime { get; set; }
+
+        [DataMember]
+        public string HeartbeatEndTime { get; set; }
+
+        [DataMember]
+        public int HeartbeatIntervalMinutes { get; set; }
+
+        [DataMember]
+        public string HeartbeatRecipientEmail { get; set; }
+
+        [DataMember]
+        public bool HeartbeatOnErrorImmediate { get; set; }
+
+        [DataMember]
+        public bool HeartbeatOnErrorImmediateInitialized { get; set; }
+
+        [DataMember]
+        public bool HeartbeatOnlyOnChangeOrError { get; set; }
+
+        [DataMember]
+        public bool MailCommandEnabled { get; set; }
+
+        [DataMember]
+        public string ImapServer { get; set; }
+
+        [DataMember]
+        public int ImapPort { get; set; }
+
         public DockConfig()
         {
             Apps = new List<AppItemConfig>();
@@ -866,6 +906,19 @@ namespace WindowDockHub
             AiStatusRules = AppStatusRegistry.CreateDefaultRules();
             ChatMailAuth = new ChatMailAuthConfig();
             WeChatV2AesKey = string.Empty;
+            ChatCollectionFeatureEnabled = false;
+            ChatCollectionFeatureInitialized = true;
+            HeartbeatEnabled = false;
+            HeartbeatStartTime = "22:00";
+            HeartbeatEndTime = "08:00";
+            HeartbeatIntervalMinutes = 60;
+            HeartbeatRecipientEmail = string.Empty;
+            HeartbeatOnErrorImmediate = true;
+            HeartbeatOnErrorImmediateInitialized = true;
+            HeartbeatOnlyOnChangeOrError = false;
+            MailCommandEnabled = false;
+            ImapServer = string.Empty;
+            ImapPort = 993;
         }
 
         public static List<HotkeyBindingConfig> CreateDefaultHotkeys()
@@ -1151,7 +1204,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.2.5";
+        public const string AppVersion = "1.2.6";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
@@ -1410,6 +1463,64 @@ namespace WindowDockHub
             if (cfg.WeChatV2AesKey == null)
             {
                 cfg.WeChatV2AesKey = string.Empty;
+                changed = true;
+            }
+            if (!cfg.ChatCollectionFeatureInitialized)
+            {
+                bool hasLegacyEnabledCollector = false;
+                for (int i = 0; i < cfg.Apps.Count; i++)
+                {
+                    AppItemConfig legacyApp = cfg.Apps[i];
+                    if (legacyApp != null && legacyApp.ChatCollector != null && legacyApp.ChatCollector.Enabled)
+                    {
+                        hasLegacyEnabledCollector = true;
+                        break;
+                    }
+                }
+                cfg.ChatCollectionFeatureEnabled = hasLegacyEnabledCollector;
+                cfg.ChatCollectionFeatureInitialized = true;
+                changed = true;
+            }
+            if (!cfg.HeartbeatOnErrorImmediateInitialized)
+            {
+                cfg.HeartbeatOnErrorImmediate = true;
+                cfg.HeartbeatOnErrorImmediateInitialized = true;
+                changed = true;
+            }
+            TimeSpan parsedHbTime;
+            if (string.IsNullOrEmpty(cfg.HeartbeatStartTime) || !SchedulePackager.TryParseTimeOfDay(cfg.HeartbeatStartTime, out parsedHbTime))
+            {
+                cfg.HeartbeatStartTime = "22:00";
+                changed = true;
+            }
+            if (string.IsNullOrEmpty(cfg.HeartbeatEndTime) || !SchedulePackager.TryParseTimeOfDay(cfg.HeartbeatEndTime, out parsedHbTime))
+            {
+                cfg.HeartbeatEndTime = "08:00";
+                changed = true;
+            }
+            if (cfg.HeartbeatIntervalMinutes <= 0)
+            {
+                cfg.HeartbeatIntervalMinutes = 60;
+                changed = true;
+            }
+            else if (cfg.HeartbeatIntervalMinutes < 5)
+            {
+                cfg.HeartbeatIntervalMinutes = 5;
+                changed = true;
+            }
+            if (cfg.HeartbeatRecipientEmail == null)
+            {
+                cfg.HeartbeatRecipientEmail = string.Empty;
+                changed = true;
+            }
+            if (cfg.ImapServer == null)
+            {
+                cfg.ImapServer = string.Empty;
+                changed = true;
+            }
+            if (cfg.ImapPort <= 0 || cfg.ImapPort > 65535)
+            {
+                cfg.ImapPort = 993;
                 changed = true;
             }
             AppStatusRegistry.LoadRules(cfg.AiStatusRules);
