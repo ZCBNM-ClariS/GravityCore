@@ -424,6 +424,17 @@ namespace WindowDockHub
             Add("collector.aw_status_auth_err", "鉴权失败，请检查 API Token", "Auth failed — check API Token");
             Add("collector.aw_testing", "正在测试连接并拉取群列表…", "Testing connection & fetching groups…");
             Add("collector.aw_test_ok", "已连接账号 {0} · 拉取到 {1} 个群", "Connected ({0}) · {1} group(s) found");
+            Add("collector.aw_login_btn", "微信扫码登录", "WeChat QR Login");
+            Add("collector.aw_login_title", "微信扫码登录 · agent-wechat", "WeChat QR Login · agent-wechat");
+            Add("collector.aw_login_tip", "请使用微信小号扫描下方二维码登录本地 agent-wechat 服务", "Scan with your WeChat account to sign in to local agent-wechat");
+            Add("collector.aw_login_loading", "正在连接服务并生成登录二维码…", "Connecting and generating login QR code…");
+            Add("collector.aw_login_await_scan", "请用手机微信扫描二维码", "Scan the QR code with WeChat on your phone");
+            Add("collector.aw_login_await_approve", "已扫码，请在手机微信上点击「确认登录」", "Scanned — tap Confirm Login on your phone");
+            Add("collector.aw_login_success", "登录成功！账号：{0}", "Signed in! Account: {0}");
+            Add("collector.aw_login_refresh", "刷新二维码", "Refresh QR");
+            Add("cc.aw_card_title", "agent-wechat 微信服务与登录", "agent-wechat Service & Sign-in");
+            Add("cc.aw_open_login", "打开微信登录窗口", "Open WeChat Login");
+            Add("cc.aw_refresh_status", "刷新状态", "Refresh Status");
             Add("collector.schedules", "打包时间段（按系统本地时间，初始为空）", "Schedule Slots (local time, empty by default)");
             Add("collector.add_slot", "+ 添加时段", "+ Add Slot");
             Add("collector.edit_slot", "保存修改", "Update");

@@ -81,6 +81,34 @@ namespace WindowDockHub
         public DateTime LastEventLocal { get; set; }
     }
 
+    public class AgentWeChatQuickStatus
+    {
+        public bool ServiceOnline { get; set; }
+        public bool HasToken { get; set; }
+        public int AccountCount { get; set; }
+        public string SignedInAccountId { get; set; }
+        public string StatusSummary { get; set; }
+    }
+
+    public class AgentWeChatLoginSession
+    {
+        public bool Success { get; set; }
+        public string AccountId { get; set; }
+        public string OperationId { get; set; }
+        public string State { get; set; }
+        public string ErrorMessage { get; set; }
+    }
+
+    public class AgentWeChatLoginPollResult
+    {
+        public string State { get; set; }
+        public byte[] QrPngBytes { get; set; }
+        public string AccountId { get; set; }
+        public string ErrorMessage { get; set; }
+        public bool IsTerminal { get; set; }
+        public bool Succeeded { get; set; }
+    }
+
     public class AgentWeChatClient : IDisposable
     {
         // ============================================================
@@ -294,8 +322,16 @@ namespace WindowDockHub
 
                     using (HttpClient apiClient = CreateHttpClient(token, TimeSpan.FromSeconds(20)))
                     {
-                        // 1. Check /health first
+                        // 1. Check /health first (and auto-start local wx.exe daemon if offline on loopback)
                         bool healthy = CheckHealth(apiClient, baseUrl, ct);
+                        if (!healthy)
+                        {
+                            string startErr;
+                            if (EnsureLocalDaemonRunning(baseUrl, out startErr))
+                            {
+                                healthy = CheckHealth(apiClient, baseUrl, ct);
+                            }
+                        }
                         if (!healthy)
                         {
                             SetState(AgentWeChatConnectionState.WaitingService, string.Empty, "等待连接 agent-wechat");
@@ -1132,6 +1168,384 @@ namespace WindowDockHub
         }
 
         // ============================================================
+        // Local daemon auto-start & built-in QR login API (v1.3.1)
+        // ============================================================
+        private static bool IsLoopbackBaseUrl(string baseUrl)
+        {
+            if (string.IsNullOrEmpty(baseUrl)) return false;
+            try
+            {
+                Uri u = new Uri(baseUrl);
+                string h = (u.Host ?? string.Empty).ToLowerInvariant();
+                return h == "127.0.0.1" || h == "localhost" || h == "::1";
+            }
+            catch
+            {
+                return baseUrl.IndexOf("127.0.0.1", StringComparison.Ordinal) >= 0 ||
+                       baseUrl.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+
+        public static bool EnsureLocalDaemonRunning(string baseUrl, out string errorMsg)
+        {
+            errorMsg = null;
+            string normBase = NormalizeBaseUrl(baseUrl);
+            try
+            {
+                using (HttpClient probe = CreateHttpClient(string.Empty, TimeSpan.FromSeconds(2)))
+                {
+                    if (CheckHealth(probe, normBase, CancellationToken.None))
+                        return true;
+                }
+            }
+            catch { }
+
+            if (!IsLoopbackBaseUrl(normBase))
+            {
+                errorMsg = "无法连接到远程服务: " + normBase;
+                return false;
+            }
+
+            string wxDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "agent-wechat");
+            string wxExe = Path.Combine(wxDir, "wx.exe");
+            string dataDir = Path.Combine(wxDir, "data");
+            if (!File.Exists(wxExe))
+            {
+                errorMsg = "未找到本地 agent-wechat 程序：" + wxExe;
+                return false;
+            }
+
+            string listen = "127.0.0.1:6174";
+            try
+            {
+                Uri u = new Uri(normBase);
+                listen = string.Format("{0}:{1}", u.Host, u.Port > 0 ? u.Port : 6174);
+            }
+            catch { }
+
+            try
+            {
+                if (!Directory.Exists(dataDir)) Directory.CreateDirectory(dataDir);
+                System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo();
+                psi.FileName = wxExe;
+                psi.Arguments = string.Format("daemon start --data-dir \"{0}\" --listen \"{1}\"", dataDir, listen);
+                psi.WorkingDirectory = wxDir;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+
+                using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(psi))
+                {
+                    if (p != null)
+                    {
+                        p.WaitForExit(10000);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMsg = "启动 agent-wechat 服务失败: " + ex.Message;
+                return false;
+            }
+
+            using (HttpClient poll = CreateHttpClient(string.Empty, TimeSpan.FromSeconds(2)))
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    if (CheckHealth(poll, normBase, CancellationToken.None))
+                        return true;
+                    Thread.Sleep(500);
+                }
+            }
+
+            errorMsg = "agent-wechat 服务启动超时，请检查端口 " + listen;
+            return false;
+        }
+
+        public static Task<AgentWeChatQuickStatus> GetQuickStatusAsync(string baseUrl, string configuredToken)
+        {
+            return Task.Run(delegate()
+            {
+                AgentWeChatQuickStatus st = new AgentWeChatQuickStatus();
+                string normBase = NormalizeBaseUrl(baseUrl);
+                bool usedLocal;
+                string token = ResolveApiToken(configuredToken, out usedLocal);
+                st.HasToken = !string.IsNullOrEmpty(token);
+
+                try
+                {
+                    using (HttpClient client = CreateHttpClient(token, TimeSpan.FromSeconds(5)))
+                    {
+                        if (!CheckHealth(client, normBase, CancellationToken.None))
+                        {
+                            st.ServiceOnline = false;
+                            st.StatusSummary = "服务未启动（点击登录将自动拉起）";
+                            return st;
+                        }
+                        st.ServiceOnline = true;
+
+                        if (!st.HasToken)
+                        {
+                            st.StatusSummary = "服务运行中 · 未找到 API Token";
+                            return st;
+                        }
+
+                        Dictionary<string, object> root = GetJsonDict(client, normBase + RouteAccounts, CancellationToken.None);
+                        if (root == null)
+                        {
+                            st.StatusSummary = "服务运行中 · 无法读取账号列表（请检查 Token）";
+                            return st;
+                        }
+
+                        object[] items = GetArray(root, "items");
+                        st.AccountCount = items != null ? items.Length : 0;
+                        if (items != null)
+                        {
+                            for (int i = 0; i < items.Length; i++)
+                            {
+                                Dictionary<string, object> a = items[i] as Dictionary<string, object>;
+                                if (a == null) continue;
+                                if (GetBool(a, "authenticated"))
+                                {
+                                    string id = GetStr(a, "id");
+                                    string alias = GetStr(a, "alias");
+                                    string own = GetStr(a, "ownUsername");
+                                    st.SignedInAccountId = id;
+                                    string label = !string.IsNullOrEmpty(alias) ? alias : (!string.IsNullOrEmpty(own) ? own : id);
+                                    st.StatusSummary = "服务运行中 · 已登录：" + label;
+                                    return st;
+                                }
+                            }
+                        }
+
+                        st.StatusSummary = "服务运行中 · 尚未登录微信账号";
+                        return st;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    st.ServiceOnline = false;
+                    st.StatusSummary = "检测失败：" + ex.Message;
+                    return st;
+                }
+            });
+        }
+
+        public static Task<AgentWeChatLoginSession> StartQrLoginAsync(string baseUrl, string configuredToken, string accountIdHint)
+        {
+            return Task.Run(delegate()
+            {
+                AgentWeChatLoginSession session = new AgentWeChatLoginSession();
+                string normBase = NormalizeBaseUrl(baseUrl);
+
+                string startErr;
+                if (!EnsureLocalDaemonRunning(normBase, out startErr))
+                {
+                    session.ErrorMessage = startErr ?? "无法启动 agent-wechat 服务";
+                    return session;
+                }
+
+                bool usedLocal;
+                string token = ResolveApiToken(configuredToken, out usedLocal);
+                if (string.IsNullOrEmpty(token))
+                {
+                    session.ErrorMessage = "未找到 API Token，请检查 %LOCALAPPDATA%\\agent-wechat\\data\\api-token 或手动填写";
+                    return session;
+                }
+
+                try
+                {
+                    using (HttpClient client = CreateHttpClient(token, TimeSpan.FromSeconds(15)))
+                    {
+                        string acctId = (accountIdHint ?? string.Empty).Trim();
+                        if (string.IsNullOrEmpty(acctId))
+                        {
+                            Dictionary<string, object> listRoot = GetJsonDict(client, normBase + RouteAccounts, CancellationToken.None);
+                            object[] items = listRoot != null ? GetArray(listRoot, "items") : null;
+                            if (items != null && items.Length > 0)
+                            {
+                                // Prefer an existing account (authenticated or first available)
+                                for (int i = 0; i < items.Length; i++)
+                                {
+                                    Dictionary<string, object> a = items[i] as Dictionary<string, object>;
+                                    if (a == null) continue;
+                                    string id = GetStr(a, "id");
+                                    if (!string.IsNullOrEmpty(id))
+                                    {
+                                        acctId = id;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (string.IsNullOrEmpty(acctId))
+                        {
+                            Dictionary<string, object> created = PostJsonDict(client, normBase + RouteAccounts, new Dictionary<string, object>(), CancellationToken.None);
+                            if (created != null)
+                            {
+                                acctId = GetStr(created, "id");
+                                if (string.IsNullOrEmpty(acctId))
+                                {
+                                    Dictionary<string, object> nested = GetDict(created, "account");
+                                    if (nested != null) acctId = GetStr(nested, "id");
+                                }
+                            }
+                        }
+
+                        if (string.IsNullOrEmpty(acctId))
+                        {
+                            session.ErrorMessage = "创建或获取 agent-wechat 账号失败，请确认 Token 具备 admin 权限";
+                            return session;
+                        }
+
+                        string loginUrl = string.Format("{0}/v1/accounts/{1}/auth/login", normBase, Uri.EscapeDataString(acctId));
+                        Dictionary<string, object> loginBody = new Dictionary<string, object>();
+                        loginBody["strategy"] = "qr";
+                        loginBody["timeoutSeconds"] = 300;
+
+                        Dictionary<string, object> op = PostJsonDict(client, loginUrl, loginBody, CancellationToken.None);
+                        if (op == null)
+                        {
+                            session.ErrorMessage = "发起二维码登录请求失败，请确认 Token 具备 login 权限";
+                            return session;
+                        }
+
+                        string opId = GetStr(op, "id");
+                        if (string.IsNullOrEmpty(opId))
+                        {
+                            session.ErrorMessage = "登录接口未返回操作 ID";
+                            return session;
+                        }
+
+                        session.Success = true;
+                        session.AccountId = acctId;
+                        session.OperationId = opId;
+                        session.State = GetStr(op, "state");
+                        return session;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    session.ErrorMessage = ex.Message;
+                    return session;
+                }
+            });
+        }
+
+        public static Task<AgentWeChatLoginPollResult> PollLoginOperationAsync(
+            string baseUrl,
+            string configuredToken,
+            string accountId,
+            string operationId,
+            bool fetchQr)
+        {
+            return Task.Run(delegate()
+            {
+                AgentWeChatLoginPollResult res = new AgentWeChatLoginPollResult();
+                res.AccountId = accountId ?? string.Empty;
+                string normBase = NormalizeBaseUrl(baseUrl);
+                bool usedLocal;
+                string token = ResolveApiToken(configuredToken, out usedLocal);
+                if (string.IsNullOrEmpty(token))
+                {
+                    res.IsTerminal = true;
+                    res.ErrorMessage = "未找到 API Token";
+                    return res;
+                }
+
+                try
+                {
+                    using (HttpClient client = CreateHttpClient(token, TimeSpan.FromSeconds(10)))
+                    {
+                        string opUrl = string.Format("{0}/v1/accounts/{1}/account-operations/{2}",
+                            normBase,
+                            Uri.EscapeDataString(accountId),
+                            Uri.EscapeDataString(operationId));
+                        Dictionary<string, object> op = GetJsonDict(client, opUrl, CancellationToken.None);
+                        if (op == null)
+                        {
+                            res.State = "unknown";
+                            res.ErrorMessage = "无法查询登录状态";
+                            return res;
+                        }
+
+                        string state = (GetStr(op, "state") ?? string.Empty).ToLowerInvariant();
+                        res.State = state;
+
+                        if (state == "succeeded")
+                        {
+                            res.IsTerminal = true;
+                            res.Succeeded = true;
+                            return res;
+                        }
+                        if (state == "failed" || state == "cancelled")
+                        {
+                            res.IsTerminal = true;
+                            Dictionary<string, object> opRes = GetDict(op, "result");
+                            string reason = opRes != null ? GetStr(opRes, "message") : string.Empty;
+                            if (string.IsNullOrEmpty(reason) && opRes != null) reason = GetStr(opRes, "reason");
+                            if (string.IsNullOrEmpty(reason) && opRes != null) reason = GetStr(opRes, "error");
+                            res.ErrorMessage = !string.IsNullOrEmpty(reason) ? reason : (state == "cancelled" ? "登录已取消" : "登录失败，请刷新二维码重试");
+                            return res;
+                        }
+
+                        if (fetchQr && (state == "awaiting_scan" || state == "awaiting_approval" || state == "running"))
+                        {
+                            string qrUrl = opUrl + "/qr";
+                            using (HttpResponseMessage qrResp = client.GetAsync(qrUrl).GetAwaiter().GetResult())
+                            {
+                                if (qrResp.IsSuccessStatusCode)
+                                {
+                                    byte[] bytes = qrResp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+                                    if (bytes != null && bytes.Length > 100)
+                                    {
+                                        res.QrPngBytes = bytes;
+                                    }
+                                }
+                            }
+                        }
+
+                        return res;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    res.State = "error";
+                    res.ErrorMessage = ex.Message;
+                    return res;
+                }
+            });
+        }
+
+        public static void CancelLoginOperationBestEffort(string baseUrl, string configuredToken, string accountId, string operationId)
+        {
+            if (string.IsNullOrEmpty(accountId) || string.IsNullOrEmpty(operationId)) return;
+            Task.Run(delegate()
+            {
+                try
+                {
+                    string normBase = NormalizeBaseUrl(baseUrl);
+                    bool usedLocal;
+                    string token = ResolveApiToken(configuredToken, out usedLocal);
+                    if (string.IsNullOrEmpty(token)) return;
+                    using (HttpClient client = CreateHttpClient(token, TimeSpan.FromSeconds(5)))
+                    {
+                        string opUrl = string.Format("{0}/v1/accounts/{1}/account-operations/{2}",
+                            normBase,
+                            Uri.EscapeDataString(accountId),
+                            Uri.EscapeDataString(operationId));
+                        using (HttpResponseMessage unused = client.DeleteAsync(opUrl).GetAwaiter().GetResult()) { }
+                    }
+                }
+                catch { }
+            });
+        }
+
+        // ============================================================
         // Static test / group listing API (used by Collector Settings UI)
         // ============================================================
         public static Task<AgentWeChatTestResult> TestAndFetchGroupsAsync(string baseUrl, string configuredToken, string accountIdHint)
@@ -1141,6 +1555,9 @@ namespace WindowDockHub
                 AgentWeChatTestResult res = new AgentWeChatTestResult();
                 string normBase = NormalizeBaseUrl(baseUrl);
                 res.ResolvedBaseUrl = normBase;
+
+                string startErr;
+                EnsureLocalDaemonRunning(normBase, out startErr);
 
                 bool usedLocal;
                 string token = ResolveApiToken(configuredToken, out usedLocal);
@@ -1241,8 +1658,8 @@ namespace WindowDockHub
                         string id = GetStr(a, "id");
                         if (string.IsNullOrEmpty(id)) continue;
                         if (firstId == null) firstId = id;
-                        string st = (GetStr(a, "state") ?? GetStr(a, "status") ?? string.Empty).ToLowerInvariant();
-                        bool connected = GetBool(a, "connected") || GetBool(a, "signedIn") ||
+                        string st = (GetStr(a, "state") ?? GetStr(a, "status") ?? GetStr(a, "connection") ?? string.Empty).ToLowerInvariant();
+                        bool connected = GetBool(a, "authenticated") || GetBool(a, "connected") || GetBool(a, "signedIn") ||
                                          st.IndexOf("online", StringComparison.Ordinal) >= 0 ||
                                          st.IndexOf("ready", StringComparison.Ordinal) >= 0 ||
                                          st.IndexOf("connected", StringComparison.Ordinal) >= 0;
