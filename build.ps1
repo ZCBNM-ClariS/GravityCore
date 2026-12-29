@@ -107,12 +107,7 @@ $sources = @(
     (Join-Path $root 'src\BrowserMonitorService.cs'),
     (Join-Path $root 'src\LinkRedirectRouter.cs'),
     (Join-Path $root 'src\TrayToastWindow.cs'),
-    (Join-Path $root 'src\WinOcrHelper.cs'),
-    (Join-Path $root 'src\ChatImageDecoder.cs'),
-    (Join-Path $root 'src\ChatTextCollector.cs'),
-    (Join-Path $root 'src\WeChatAutoBinder.cs'),
-    (Join-Path $root 'src\ChatFileWatcher.cs'),
-    (Join-Path $root 'src\ChatImagePreloader.cs'),
+    (Join-Path $root 'src\AgentWeChatClient.cs'),
     (Join-Path $root 'src\GroupMailSender.cs'),
     (Join-Path $root 'src\SchedulePackager.cs'),
     (Join-Path $root 'src\StatusHeartbeatMailer.cs'),
@@ -157,17 +152,9 @@ $cscArgs = @(
     "/r:$fwDir\System.Security.dll",
     "/r:$fwDir\System.IO.Compression.dll",
     "/r:$fwDir\System.IO.Compression.FileSystem.dll",
-    "/r:$wpfDir\UIAutomationClient.dll",
-    "/r:$wpfDir\UIAutomationTypes.dll",
+    "/r:$fwDir\System.Net.Http.dll",
+    "/r:$fwDir\System.Web.Extensions.dll",
     "/r:$fwDir\System.Xml.dll",
-    "/r:$fwDir\System.Runtime.dll",
-    "/r:$fwDir\System.Runtime.InteropServices.WindowsRuntime.dll",
-    "/r:$fwDir\System.Runtime.WindowsRuntime.dll",
-    '/r:C:\Windows\System32\WinMetadata\Windows.Foundation.winmd',
-    '/r:C:\Windows\System32\WinMetadata\Windows.Globalization.winmd',
-    '/r:C:\Windows\System32\WinMetadata\Windows.Graphics.winmd',
-    '/r:C:\Windows\System32\WinMetadata\Windows.Media.winmd',
-    '/r:C:\Windows\System32\WinMetadata\Windows.Storage.winmd',
     "/r:$wv2Core",
     "/r:$wv2Wpf"
 ) + $sources
@@ -190,7 +177,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.2.6 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.3.0 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

@@ -12,15 +12,24 @@ using System.Threading.Tasks;
 
 namespace WindowDockHub
 {
+    public enum BrowserDownloadVisualState
+    {
+        Idle = 0,
+        Downloading = 1,
+        Completed = 2
+    }
+
     public class BrowserAppMetrics
     {
         public bool HasActiveDownload { get; set; }
+        public BrowserDownloadVisualState DownloadState { get; set; }
         public double DownloadProgress { get; set; } // 0..1 or -1 indeterminate
         public int ActiveDownloadCount { get; set; }
         public int UnreadCount { get; set; }
 
         public BrowserAppMetrics()
         {
+            DownloadState = BrowserDownloadVisualState.Idle;
             DownloadProgress = -1.0;
         }
     }
@@ -154,6 +163,22 @@ namespace WindowDockHub
             if (snapshot != null) RaiseMetricsChanged(appId, snapshot);
         }
 
+        public void ClearDownloadCompleted(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return;
+            BrowserAppMetrics snapshot = null;
+            lock (_lock)
+            {
+                BrowserAppMetrics m;
+                if (_metrics.TryGetValue(appId, out m) && m != null && m.DownloadState == BrowserDownloadVisualState.Completed)
+                {
+                    m.DownloadState = BrowserDownloadVisualState.Idle;
+                    snapshot = CloneMetrics(m);
+                }
+            }
+            if (snapshot != null) RaiseMetricsChanged(appId, snapshot);
+        }
+
         public bool HasActiveTask(string appId)
         {
             if (string.IsNullOrEmpty(appId)) return false;
@@ -175,10 +200,13 @@ namespace WindowDockHub
             lock (_lock)
             {
                 BrowserAppMetrics m = GetOrCreate(appId);
+                BrowserDownloadVisualState nextState = active ? BrowserDownloadVisualState.Downloading : BrowserDownloadVisualState.Idle;
                 bool changed = (m.HasActiveDownload != active) ||
+                               (m.DownloadState != nextState) ||
                                (Math.Abs(m.DownloadProgress - progress) >= 0.01) ||
                                (m.ActiveDownloadCount != count);
                 m.HasActiveDownload = active;
+                m.DownloadState = nextState;
                 m.DownloadProgress = active ? progress : -1.0;
                 m.ActiveDownloadCount = active ? Math.Max(1, count) : 0;
                 if (changed) snap = CloneMetrics(m);
@@ -201,6 +229,7 @@ namespace WindowDockHub
         {
             BrowserAppMetrics c = new BrowserAppMetrics();
             c.HasActiveDownload = m.HasActiveDownload;
+            c.DownloadState = m.DownloadState;
             c.DownloadProgress = m.DownloadProgress;
             c.ActiveDownloadCount = m.ActiveDownloadCount;
             c.UnreadCount = m.UnreadCount;
@@ -325,18 +354,32 @@ namespace WindowDockHub
             lock (_lock)
             {
                 BrowserAppMetrics m = GetOrCreate(appId);
+                bool wasDownloading = m.HasActiveDownload || m.DownloadState == BrowserDownloadVisualState.Downloading;
+                bool viewing = (_isAppBeingViewed != null && _isAppBeingViewed(appId));
+
                 bool activeDl = p.ActiveDownloads > 0;
                 double prog = activeDl ? Math.Max(-1.0, Math.Min(1.0, p.Progress)) : -1.0;
 
+                BrowserDownloadVisualState nextState = m.DownloadState;
+                if (activeDl)
+                {
+                    nextState = BrowserDownloadVisualState.Downloading;
+                }
+                else if (!string.IsNullOrEmpty(p.CompletedDownloadFile) || wasDownloading)
+                {
+                    nextState = viewing ? BrowserDownloadVisualState.Idle : BrowserDownloadVisualState.Completed;
+                }
+
                 bool changed = (m.HasActiveDownload != activeDl) ||
+                               (m.DownloadState != nextState) ||
                                (m.ActiveDownloadCount != p.ActiveDownloads) ||
                                (Math.Abs(m.DownloadProgress - prog) >= 0.01);
 
                 m.HasActiveDownload = activeDl;
+                m.DownloadState = nextState;
                 m.ActiveDownloadCount = p.ActiveDownloads;
                 m.DownloadProgress = prog;
 
-                bool viewing = (_isAppBeingViewed != null && _isAppBeingViewed(appId));
                 if (p.UnreadCount > m.UnreadCount && !viewing)
                 {
                     m.UnreadCount = p.UnreadCount;
@@ -416,12 +459,26 @@ namespace WindowDockHub
                         lock (_lock)
                         {
                             BrowserAppMetrics m = GetOrCreate(appId);
+                            bool wasDownloading = m.HasActiveDownload || m.DownloadState == BrowserDownloadVisualState.Downloading;
+                            bool viewing = (_isAppBeingViewed != null && _isAppBeingViewed(appId));
                             bool hasDl = crCount > 0;
+                            BrowserDownloadVisualState nextState = m.DownloadState;
+                            if (hasDl)
+                            {
+                                nextState = BrowserDownloadVisualState.Downloading;
+                            }
+                            else if (wasDownloading)
+                            {
+                                nextState = viewing ? BrowserDownloadVisualState.Idle : BrowserDownloadVisualState.Completed;
+                            }
+
                             if (m.HasActiveDownload != hasDl ||
+                                m.DownloadState != nextState ||
                                 m.ActiveDownloadCount != crCount ||
                                 Math.Abs(m.DownloadProgress - estProgress) >= 0.02)
                             {
                                 m.HasActiveDownload = hasDl;
+                                m.DownloadState = nextState;
                                 m.ActiveDownloadCount = crCount;
                                 m.DownloadProgress = hasDl ? estProgress : -1.0;
                                 snapDl = CloneMetrics(m);

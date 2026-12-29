@@ -510,7 +510,10 @@ namespace WindowDockHub
         public bool Enabled { get; set; }
 
         [DataMember]
-        public List<string> WatchDirectories { get; set; }
+        public string AgentWeChatTargetGroupId { get; set; }
+
+        [DataMember]
+        public string AgentWeChatTargetGroupName { get; set; }
 
         [DataMember]
         public List<ChatScheduleSlotConfig> Schedules { get; set; }
@@ -527,19 +530,16 @@ namespace WindowDockHub
         [DataMember]
         public bool EnableNewMessageToast { get; set; }
 
-        [DataMember]
-        public bool EnableScrollPreload { get; set; }
-
         public ChatCollectorAppConfig()
         {
             Enabled = false;
-            WatchDirectories = new List<string>();
+            AgentWeChatTargetGroupId = string.Empty;
+            AgentWeChatTargetGroupName = string.Empty;
             Schedules = new List<ChatScheduleSlotConfig>();
             RecipientEmail = string.Empty;
             ArchiveDirectory = string.Empty;
             RetentionDays = 15;
             EnableNewMessageToast = true;
-            EnableScrollPreload = true;
         }
     }
 
@@ -812,8 +812,18 @@ namespace WindowDockHub
         [DataMember]
         public ChatMailAuthConfig ChatMailAuth { get; set; }
 
+        // v1.3.0: Shared agent-wechat HTTP / SSE connection settings
         [DataMember]
-        public string WeChatV2AesKey { get; set; }
+        public string AgentWeChatBaseUrl { get; set; }
+
+        [DataMember]
+        public string AgentWeChatWsUrl { get; set; }
+
+        [DataMember]
+        public string AgentWeChatApiToken { get; set; }
+
+        [DataMember]
+        public string AgentWeChatAccountId { get; set; }
 
         // v1.2.6: Chat collection master switch, status heartbeat mailer & IMAP remote commands
         [DataMember]
@@ -905,7 +915,10 @@ namespace WindowDockHub
             HibernationWhitelistAppIds = new List<string>();
             AiStatusRules = AppStatusRegistry.CreateDefaultRules();
             ChatMailAuth = new ChatMailAuthConfig();
-            WeChatV2AesKey = string.Empty;
+            AgentWeChatBaseUrl = "http://127.0.0.1:6174";
+            AgentWeChatWsUrl = string.Empty;
+            AgentWeChatApiToken = string.Empty;
+            AgentWeChatAccountId = string.Empty;
             ChatCollectionFeatureEnabled = false;
             ChatCollectionFeatureInitialized = true;
             HeartbeatEnabled = false;
@@ -1204,7 +1217,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.2.6";
+        public const string AppVersion = "1.3.0";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
@@ -1460,9 +1473,24 @@ namespace WindowDockHub
                 cfg.ChatMailAuth.SmtpPort = 587;
                 changed = true;
             }
-            if (cfg.WeChatV2AesKey == null)
+            if (string.IsNullOrEmpty(cfg.AgentWeChatBaseUrl))
             {
-                cfg.WeChatV2AesKey = string.Empty;
+                cfg.AgentWeChatBaseUrl = "http://127.0.0.1:6174";
+                changed = true;
+            }
+            if (cfg.AgentWeChatWsUrl == null)
+            {
+                cfg.AgentWeChatWsUrl = string.Empty;
+                changed = true;
+            }
+            if (cfg.AgentWeChatApiToken == null)
+            {
+                cfg.AgentWeChatApiToken = string.Empty;
+                changed = true;
+            }
+            if (cfg.AgentWeChatAccountId == null)
+            {
+                cfg.AgentWeChatAccountId = string.Empty;
                 changed = true;
             }
             if (!cfg.ChatCollectionFeatureInitialized)
@@ -1536,9 +1564,14 @@ namespace WindowDockHub
                     item.ChatCollector = new ChatCollectorAppConfig();
                     changed = true;
                 }
-                if (item.ChatCollector.WatchDirectories == null)
+                if (item.ChatCollector.AgentWeChatTargetGroupId == null)
                 {
-                    item.ChatCollector.WatchDirectories = new List<string>();
+                    item.ChatCollector.AgentWeChatTargetGroupId = string.Empty;
+                    changed = true;
+                }
+                if (item.ChatCollector.AgentWeChatTargetGroupName == null)
+                {
+                    item.ChatCollector.AgentWeChatTargetGroupName = string.Empty;
                     changed = true;
                 }
                 if (item.ChatCollector.Schedules == null)

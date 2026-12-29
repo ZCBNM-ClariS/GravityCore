@@ -577,7 +577,8 @@ namespace WindowDockHub
                     return false;
 
                 bool isVisibleApp = string.Equals(_activeAppId, appId, StringComparison.OrdinalIgnoreCase) ||
-                                    (_isSplitScreen && string.Equals(_splitSecondaryAppId, appId, StringComparison.OrdinalIgnoreCase));
+                                    (_isSplitScreen && (string.Equals(_splitLeftAppId, appId, StringComparison.OrdinalIgnoreCase) ||
+                                                        string.Equals(_splitSecondaryAppId, appId, StringComparison.OrdinalIgnoreCase)));
                 if (!isVisibleApp) return false;
 
                 IntPtr fg = NativeMethods.GetForegroundWindow();
@@ -1343,7 +1344,11 @@ namespace WindowDockHub
             }
 
             if (_hibernation != null) _hibernation.TouchApp(target.Config.Id);
-            if (_browserMonitor != null) _browserMonitor.ClearUnread(target.Config.Id);
+            if (_browserMonitor != null)
+            {
+                _browserMonitor.ClearUnread(target.Config.Id);
+                _browserMonitor.ClearDownloadCompleted(target.Config.Id);
+            }
             if (_chatCollector != null) _chatCollector.ClearUnread(target.Config.Id);
 
             if (_activeAppId != target.Config.Id)
@@ -1445,7 +1450,11 @@ namespace WindowDockHub
             _activeAppId = appId;
             _config.LastActiveAppId = _activeAppId;
             if (_hibernation != null) _hibernation.TouchApp(appId);
-            if (_browserMonitor != null) _browserMonitor.ClearUnread(appId);
+            if (_browserMonitor != null)
+            {
+                _browserMonitor.ClearUnread(appId);
+                _browserMonitor.ClearDownloadCompleted(appId);
+            }
             if (_statusMonitor != null) _statusMonitor.MarkAppViewed(appId);
             SaveSplitMemory();
             RaiseImmersiveChanged();
@@ -1470,6 +1479,11 @@ namespace WindowDockHub
             if (r != null) EnsureAppStartedOrEmbedded(r);
             _activeAppId = (l != null) ? l.Config.Id : rightAppId;
             _config.LastActiveAppId = _activeAppId;
+            if (_browserMonitor != null)
+            {
+                if (!string.IsNullOrEmpty(leftAppId)) _browserMonitor.ClearDownloadCompleted(leftAppId);
+                if (!string.IsNullOrEmpty(rightAppId)) _browserMonitor.ClearDownloadCompleted(rightAppId);
+            }
             SaveSplitMemory();
             RaiseImmersiveChanged();
             LayoutEmbeddedPanes(false);

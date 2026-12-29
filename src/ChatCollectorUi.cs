@@ -341,56 +341,6 @@ namespace WindowDockHub
             rebuildBook();
             sp.Children.Add(abList);
 
-            // Optional WeChat 4.x V2 AES key (no process injection)
-            Border sepLine = new Border();
-            sepLine.Height = 1;
-            sepLine.Background = palette.Divider;
-            sepLine.Margin = new Thickness(0, 10, 0, 8);
-            sp.Children.Add(sepLine);
-
-            TextBlock v2Title = new TextBlock();
-            v2Title.Text = L.T("collector.v2_key_title");
-            v2Title.FontSize = 12.2;
-            v2Title.FontWeight = FontWeights.SemiBold;
-            v2Title.Foreground = palette.Ink;
-            sp.Children.Add(v2Title);
-
-            TextBlock v2Desc = new TextBlock();
-            v2Desc.Text = L.T("collector.v2_key_desc");
-            v2Desc.FontSize = 10.6;
-            v2Desc.Foreground = palette.Minor;
-            v2Desc.TextWrapping = TextWrapping.Wrap;
-            v2Desc.Margin = new Thickness(0, 2, 0, 6);
-            sp.Children.Add(v2Desc);
-
-            DockPanel v2Row = new DockPanel();
-            TextBox v2Tb = CreateInput(manager.Config.WeChatV2AesKey ?? string.Empty, palette);
-            v2Tb.ToolTip = L.T("collector.v2_key_placeholder");
-            Button saveV2Btn = UiFactory.PillButton(L.T("common.save"), palette, false, false);
-            saveV2Btn.Height = 28;
-            saveV2Btn.FontSize = 11.2;
-            saveV2Btn.Padding = new Thickness(12, 2, 12, 2);
-            saveV2Btn.Margin = new Thickness(6, 0, 0, 0);
-            DockPanel.SetDock(saveV2Btn, Dock.Right);
-            v2Row.Children.Add(saveV2Btn);
-            v2Row.Children.Add(v2Tb);
-            sp.Children.Add(v2Row);
-
-            TextBlock v2Status = new TextBlock();
-            v2Status.FontSize = 10.8;
-            v2Status.Foreground = palette.Indicator;
-            v2Status.Margin = new Thickness(0, 4, 0, 0);
-            v2Status.Visibility = Visibility.Collapsed;
-            sp.Children.Add(v2Status);
-
-            saveV2Btn.Click += delegate(object s, RoutedEventArgs e)
-            {
-                manager.Config.WeChatV2AesKey = (v2Tb.Text ?? string.Empty).Trim();
-                manager.SaveConfigChanges();
-                v2Status.Text = L.T("collector.v2_key_saved");
-                v2Status.Visibility = Visibility.Visible;
-            };
-
             card.Child = sp;
             return card;
         }
@@ -919,16 +869,22 @@ namespace WindowDockHub
     {
         private readonly WindowDockManager _manager;
         private readonly AppItemConfig _appCfg;
-        private readonly List<string> _watchDirs;
         private readonly List<ChatScheduleSlotConfig> _schedules;
 
         private bool _enabled;
-        private bool _scrollPreload;
         private string _editingSlotId;
 
-        private StackPanel _dirsPanel;
-        private Border _autoBindBanner;
-        private TextBlock _autoBindText;
+        private TextBox _baseUrlTb;
+        private TextBox _wsUrlTb;
+        private TextBox _tokenTb;
+        private ComboBox _groupCb;
+        private TextBlock _connStatusTb;
+        private Border _connStatusBanner;
+        private Button _testGroupsBtn;
+        private string _selectedGroupId;
+        private string _selectedGroupName;
+        private readonly List<AgentWeChatGroupInfo> _fetchedGroups = new List<AgentWeChatGroupInfo>();
+
         private StackPanel _slotsPanel;
         private TextBox _startTb;
         private TextBox _endTb;
@@ -940,7 +896,7 @@ namespace WindowDockHub
         private TextBox _retentionTb;
 
         public ChatCollectorSettingsDialog(WindowDockManager manager, AppItemConfig appCfg)
-            : base(L.F("collector.title", appCfg.Name), 540, 680, manager.IsDarkTheme, !manager.IsLowOverheadMode)
+            : base(L.F("collector.title", appCfg.Name), 540, 700, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _appCfg = appCfg;
@@ -948,8 +904,8 @@ namespace WindowDockHub
             ChatCollectorAppConfig src = _appCfg.ChatCollector;
 
             _enabled = src.Enabled;
-            _scrollPreload = src.EnableScrollPreload;
-            _watchDirs = new List<string>(src.WatchDirectories ?? new List<string>());
+            _selectedGroupId = src.AgentWeChatTargetGroupId ?? string.Empty;
+            _selectedGroupName = src.AgentWeChatTargetGroupName ?? string.Empty;
             _schedules = new List<ChatScheduleSlotConfig>();
             if (src.Schedules != null)
             {
@@ -971,13 +927,13 @@ namespace WindowDockHub
 
             if (_manager.ChatCollector != null)
             {
-                _manager.ChatCollector.WeChatAutoBound += OnWeChatAutoBound;
+                _manager.ChatCollector.AgentWeChatStatusChanged += OnAgentStatusChanged;
             }
             Closed += delegate(object s, EventArgs e)
             {
                 if (_manager.ChatCollector != null)
                 {
-                    _manager.ChatCollector.WeChatAutoBound -= OnWeChatAutoBound;
+                    _manager.ChatCollector.AgentWeChatStatusChanged -= OnAgentStatusChanged;
                 }
             };
         }
@@ -994,69 +950,108 @@ namespace WindowDockHub
 
             StackPanel stack = new StackPanel();
 
-            // Master switch
-            stack.Children.Add(BuildSwitchCard(L.T("collector.enable"), L.T("collector.enable_desc"), _enabled, delegate(bool v)
+            // Master switch (synced with global ChatCollectionFeatureEnabled)
+            bool masterOn = _manager.Config != null && _manager.Config.ChatCollectionFeatureEnabled;
+            string enableDesc = masterOn
+                ? L.T("collector.enable_desc_aw")
+                : L.T("collector.enable_desc_master_off");
+            stack.Children.Add(BuildSwitchCard(L.T("collector.enable"), enableDesc, _enabled, delegate(bool v)
             {
                 _enabled = v;
-                UpdateAutoBindBanner();
-            }));
-            stack.Children.Add(BuildSwitchCard(L.T("collector.scroll_preload"), string.Empty, _scrollPreload, delegate(bool v) { _scrollPreload = v; }));
-
-            // Watch directories (NO WeChat auto-detect button; auto-binding runs automatically with master switch)
-            Border dirCard = CreateCard();
-            StackPanel dirSp = new StackPanel();
-            DockPanel dirHdr = new DockPanel();
-            Button addDirBtn = UiFactory.PillButton(L.T("collector.add_dir"), Palette, false, false);
-            addDirBtn.Height = 26;
-            addDirBtn.FontSize = 11.2;
-            addDirBtn.Padding = new Thickness(10, 2, 10, 2);
-            addDirBtn.Click += delegate(object s, RoutedEventArgs e)
-            {
-                using (System.Windows.Forms.FolderBrowserDialog fbd = new System.Windows.Forms.FolderBrowserDialog())
+                if (v && _manager.Config != null && !_manager.Config.ChatCollectionFeatureEnabled)
                 {
-                    ChatCollectorUi.WpfWin32Window winOwner = new ChatCollectorUi.WpfWin32Window(this);
-                    System.Windows.Forms.DialogResult dr = (winOwner.Handle != IntPtr.Zero) ? fbd.ShowDialog(winOwner) : fbd.ShowDialog();
-                    if (dr == System.Windows.Forms.DialogResult.OK && !string.IsNullOrEmpty(fbd.SelectedPath))
-                    {
-                        if (!_watchDirs.Contains(fbd.SelectedPath))
-                        {
-                            _watchDirs.Add(fbd.SelectedPath);
-                            RebuildDirs();
-                            UpdateAutoBindBanner();
-                        }
-                    }
+                    _manager.Config.ChatCollectionFeatureEnabled = true;
+                    _manager.Config.ChatCollectionFeatureInitialized = true;
+                }
+                RefreshConnBannerFromClient();
+            }));
+
+            // agent-wechat connection & target group card
+            Border awCard = CreateCard();
+            StackPanel awSp = new StackPanel();
+
+            DockPanel awHdr = new DockPanel();
+            _testGroupsBtn = UiFactory.PillButton(L.T("collector.aw_test_btn"), Palette, false, false);
+            _testGroupsBtn.Height = 26;
+            _testGroupsBtn.FontSize = 11.2;
+            _testGroupsBtn.Padding = new Thickness(10, 2, 10, 2);
+            _testGroupsBtn.Click += OnTestAndFetchGroups;
+            DockPanel.SetDock(_testGroupsBtn, Dock.Right);
+            awHdr.Children.Add(_testGroupsBtn);
+
+            TextBlock awTitle = new TextBlock();
+            awTitle.Text = L.T("collector.aw_sec_title");
+            awTitle.FontSize = 12.8;
+            awTitle.FontWeight = FontWeights.SemiBold;
+            awTitle.Foreground = Palette.Ink;
+            awTitle.VerticalAlignment = VerticalAlignment.Center;
+            awHdr.Children.Add(awTitle);
+            awSp.Children.Add(awHdr);
+
+            _connStatusBanner = new Border();
+            _connStatusBanner.CornerRadius = new CornerRadius(8);
+            _connStatusBanner.BorderThickness = new Thickness(1);
+            _connStatusBanner.Padding = new Thickness(9, 5, 9, 5);
+            _connStatusBanner.Margin = new Thickness(0, 7, 0, 4);
+            _connStatusTb = new TextBlock();
+            _connStatusTb.FontSize = 11.0;
+            _connStatusTb.TextWrapping = TextWrapping.Wrap;
+            _connStatusBanner.Child = _connStatusTb;
+            awSp.Children.Add(_connStatusBanner);
+
+            awSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.aw_http_url"), Palette));
+            _baseUrlTb = ChatCollectorUi.CreateInput(
+                string.IsNullOrEmpty(_manager.Config.AgentWeChatBaseUrl) ? AgentWeChatClient.DefaultBaseUrl : _manager.Config.AgentWeChatBaseUrl,
+                Palette);
+            awSp.Children.Add(_baseUrlTb);
+
+            awSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.aw_ws_url"), Palette));
+            _wsUrlTb = ChatCollectorUi.CreateInput(_manager.Config.AgentWeChatWsUrl ?? string.Empty, Palette);
+            _wsUrlTb.ToolTip = L.T("collector.aw_ws_hint");
+            awSp.Children.Add(_wsUrlTb);
+
+            awSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.aw_token"), Palette));
+            _tokenTb = ChatCollectorUi.CreateInput(_manager.Config.AgentWeChatApiToken ?? string.Empty, Palette);
+            _tokenTb.ToolTip = L.T("collector.aw_token_hint");
+            awSp.Children.Add(_tokenTb);
+
+            awSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.aw_target_group"), Palette));
+            _groupCb = new ComboBox();
+            _groupCb.IsEditable = true;
+            _groupCb.Height = 30;
+            _groupCb.FontSize = 12;
+            _groupCb.VerticalContentAlignment = VerticalAlignment.Center;
+            if (!string.IsNullOrEmpty(_selectedGroupName) && !string.IsNullOrEmpty(_selectedGroupId) &&
+                !string.Equals(_selectedGroupName, _selectedGroupId, StringComparison.OrdinalIgnoreCase))
+            {
+                _groupCb.Text = _selectedGroupName + " (" + _selectedGroupId + ")";
+            }
+            else
+            {
+                _groupCb.Text = !string.IsNullOrEmpty(_selectedGroupId) ? _selectedGroupId : (_selectedGroupName ?? string.Empty);
+            }
+            _groupCb.SelectionChanged += delegate(object s, SelectionChangedEventArgs e)
+            {
+                AgentWeChatGroupInfo g = _groupCb.SelectedItem as AgentWeChatGroupInfo;
+                if (g != null)
+                {
+                    _selectedGroupId = g.Id ?? string.Empty;
+                    _selectedGroupName = g.DisplayName ?? string.Empty;
                 }
             };
-            DockPanel.SetDock(addDirBtn, Dock.Right);
-            dirHdr.Children.Add(addDirBtn);
-            TextBlock dirTitle = new TextBlock();
-            dirTitle.Text = L.T("collector.watch_dirs");
-            dirTitle.FontSize = 12.8;
-            dirTitle.FontWeight = FontWeights.SemiBold;
-            dirTitle.Foreground = Palette.Ink;
-            dirTitle.VerticalAlignment = VerticalAlignment.Center;
-            dirHdr.Children.Add(dirTitle);
-            dirSp.Children.Add(dirHdr);
+            awSp.Children.Add(_groupCb);
 
-            _autoBindBanner = new Border();
-            _autoBindBanner.CornerRadius = new CornerRadius(8);
-            _autoBindBanner.BorderThickness = new Thickness(1);
-            _autoBindBanner.Padding = new Thickness(9, 5, 9, 5);
-            _autoBindBanner.Margin = new Thickness(0, 7, 0, 2);
-            _autoBindBanner.Visibility = Visibility.Collapsed;
-            _autoBindText = new TextBlock();
-            _autoBindText.FontSize = 11.0;
-            _autoBindText.TextWrapping = TextWrapping.Wrap;
-            _autoBindBanner.Child = _autoBindText;
-            dirSp.Children.Add(_autoBindBanner);
+            TextBlock awHint = new TextBlock();
+            awHint.Text = L.T("collector.aw_group_hint");
+            awHint.FontSize = 10.4;
+            awHint.Foreground = Palette.Minor;
+            awHint.TextWrapping = TextWrapping.Wrap;
+            awHint.Margin = new Thickness(0, 3, 0, 0);
+            awSp.Children.Add(awHint);
 
-            _dirsPanel = new StackPanel();
-            _dirsPanel.Margin = new Thickness(0, 8, 0, 0);
-            dirSp.Children.Add(_dirsPanel);
-            RebuildDirs();
-            UpdateAutoBindBanner();
-            dirCard.Child = dirSp;
-            stack.Children.Add(dirCard);
+            RefreshConnBannerFromClient();
+            awCard.Child = awSp;
+            stack.Children.Add(awCard);
 
             // Schedule slots (empty by default)
             Border schCard = CreateCard();
@@ -1281,161 +1276,148 @@ namespace WindowDockHub
             return card;
         }
 
-        private void RebuildDirs()
+        private void OnAgentStatusChanged(AgentWeChatStatusSnapshot snap)
         {
-            _dirsPanel.Children.Clear();
-            if (_watchDirs.Count == 0)
-            {
-                TextBlock empty = new TextBlock();
-                empty.Text = L.T("collector.no_dirs");
-                empty.FontSize = 11;
-                empty.Foreground = Palette.Minor;
-                _dirsPanel.Children.Add(empty);
-                return;
-            }
-            for (int i = 0; i < _watchDirs.Count; i++)
-            {
-                string dir = _watchDirs[i];
-                Border row = new Border();
-                row.Background = Palette.Paper;
-                row.BorderBrush = Palette.Divider;
-                row.BorderThickness = new Thickness(1);
-                row.CornerRadius = new CornerRadius(8);
-                row.Padding = new Thickness(8, 5, 6, 5);
-                row.Margin = new Thickness(0, 0, 0, 4);
-
-                DockPanel dp = new DockPanel();
-                Button rm = UiFactory.PillButton(L.T("collector.remove_dir"), Palette, false, true);
-                rm.Height = 22;
-                rm.FontSize = 10.5;
-                rm.Padding = new Thickness(8, 1, 8, 1);
-                string cap = dir;
-                rm.Click += delegate(object s, RoutedEventArgs e)
-                {
-                    _watchDirs.Remove(cap);
-                    RebuildDirs();
-                    UpdateAutoBindBanner();
-                };
-                DockPanel.SetDock(rm, Dock.Right);
-                dp.Children.Add(rm);
-
-                TextBlock tb = new TextBlock();
-                tb.Text = dir;
-                tb.FontSize = 11.2;
-                tb.Foreground = Palette.Ink;
-                tb.TextTrimming = TextTrimming.CharacterEllipsis;
-                tb.VerticalAlignment = VerticalAlignment.Center;
-                tb.ToolTip = dir;
-                dp.Children.Add(tb);
-
-                row.Child = dp;
-                _dirsPanel.Children.Add(row);
-            }
-        }
-
-        private void OnWeChatAutoBound(WeChatAutoBindCompletedEventArgs args)
-        {
-            if (args == null || !string.Equals(args.AppId, _appCfg.Id, StringComparison.OrdinalIgnoreCase))
-                return;
-
             Dispatcher.BeginInvoke(new Action(delegate()
             {
-                if (!string.IsNullOrEmpty(args.BoundImageDir) && !ContainsDirIgnoreCase(_watchDirs, args.BoundImageDir))
-                {
-                    _watchDirs.Add(args.BoundImageDir);
-                }
-                if (!string.IsNullOrEmpty(args.BoundFileDir) && !ContainsDirIgnoreCase(_watchDirs, args.BoundFileDir))
-                {
-                    _watchDirs.Add(args.BoundFileDir);
-                }
-                RebuildDirs();
-                UpdateAutoBindBanner();
+                ApplyStatusBanner(snap);
             }));
         }
 
-        private static bool ContainsDirIgnoreCase(List<string> dirs, string target)
+        private void RefreshConnBannerFromClient()
         {
-            if (dirs == null || string.IsNullOrEmpty(target)) return false;
-            for (int i = 0; i < dirs.Count; i++)
-            {
-                if (string.Equals(dirs[i], target, StringComparison.OrdinalIgnoreCase)) return true;
-            }
-            return false;
+            if (_connStatusBanner == null || _connStatusTb == null) return;
+            AgentWeChatStatusSnapshot snap = _manager.ChatCollector != null
+                ? _manager.ChatCollector.GetAgentWeChatStatus()
+                : null;
+            ApplyStatusBanner(snap);
         }
 
-        private static string FormatCompactPath(string fullPath)
+        private void ApplyStatusBanner(AgentWeChatStatusSnapshot snap)
         {
-            if (string.IsNullOrEmpty(fullPath)) return string.Empty;
-            string norm = fullPath.Replace('/', '\\').TrimEnd('\\');
-            string[] segs = norm.Split('\\');
-            if (segs.Length >= 3)
+            if (_connStatusBanner == null || _connStatusTb == null) return;
+            if (snap == null || snap.State == AgentWeChatConnectionState.Disconnected)
             {
-                return "...\\" + segs[segs.Length - 2] + "\\" + segs[segs.Length - 1] + "\\";
-            }
-            return norm + "\\";
-        }
-
-        private void UpdateAutoBindBanner()
-        {
-            if (_autoBindBanner == null || _autoBindText == null || _manager.ChatCollector == null) return;
-            WeChatAutoBindStatus st = _manager.ChatCollector.GetWeChatAutoBindStatus(_appCfg, _enabled, _watchDirs);
-            if (st == null || st.State == WeChatAutoBindState.NotApplicable)
-            {
-                _autoBindBanner.Visibility = Visibility.Collapsed;
+                SetBannerStyle(false, false, false, L.T("collector.aw_status_offline"));
                 return;
             }
-
-            _autoBindBanner.Visibility = Visibility.Visible;
-            if (st.State == WeChatAutoBindState.Bound)
+            if (snap.State == AgentWeChatConnectionState.Connected)
             {
-                _autoBindBanner.Background = Palette.IsDark
+                string acct = string.IsNullOrEmpty(snap.AccountId) ? string.Empty : (" · " + snap.AccountId);
+                SetBannerStyle(true, false, false, L.T("collector.aw_status_connected") + acct);
+                return;
+            }
+            if (snap.State == AgentWeChatConnectionState.Connecting)
+            {
+                SetBannerStyle(false, false, true, L.T("collector.aw_status_connecting"));
+                return;
+            }
+            if (snap.State == AgentWeChatConnectionState.AuthError)
+            {
+                SetBannerStyle(false, true, false, string.IsNullOrEmpty(snap.Message) ? L.T("collector.aw_status_auth_err") : snap.Message);
+                return;
+            }
+            SetBannerStyle(false, true, false, L.T("collector.aw_status_offline"));
+        }
+
+        private void SetBannerStyle(bool ok, bool warn, bool info, string text)
+        {
+            if (ok)
+            {
+                _connStatusBanner.Background = Palette.IsDark
                     ? new SolidColorBrush(Color.FromArgb(42, 34, 197, 94))
                     : new SolidColorBrush(Color.FromArgb(26, 22, 163, 74));
-                _autoBindBanner.BorderBrush = Palette.IsDark
+                _connStatusBanner.BorderBrush = Palette.IsDark
                     ? new SolidColorBrush(Color.FromArgb(110, 34, 197, 94))
                     : new SolidColorBrush(Color.FromArgb(90, 22, 163, 74));
-                _autoBindText.Foreground = Palette.IsDark
+                _connStatusTb.Foreground = Palette.IsDark
                     ? new SolidColorBrush(Color.FromRgb(0x86, 0xEF, 0xAC))
                     : new SolidColorBrush(Color.FromRgb(0x15, 0x80, 0x3D));
-                _autoBindText.Text = L.F("collector.autobind_bound", FormatCompactPath(st.BoundImageDir));
-                _autoBindBanner.ToolTip = st.BoundImageDir;
             }
-            else if (st.State == WeChatAutoBindState.RootNotFound)
+            else if (warn)
             {
-                _autoBindBanner.Background = Palette.IsDark
+                _connStatusBanner.Background = Palette.IsDark
                     ? new SolidColorBrush(Color.FromArgb(36, 245, 158, 11))
                     : new SolidColorBrush(Color.FromArgb(26, 217, 119, 6));
-                _autoBindBanner.BorderBrush = Palette.IsDark
+                _connStatusBanner.BorderBrush = Palette.IsDark
                     ? new SolidColorBrush(Color.FromArgb(100, 245, 158, 11))
                     : new SolidColorBrush(Color.FromArgb(80, 217, 119, 6));
-                _autoBindText.Foreground = Palette.IsDark
+                _connStatusTb.Foreground = Palette.IsDark
                     ? new SolidColorBrush(Color.FromRgb(0xFC, 0xD3, 0x4D))
                     : new SolidColorBrush(Color.FromRgb(0xB4, 0x53, 0x09));
-                _autoBindText.Text = L.T("collector.autobind_no_root");
-                _autoBindBanner.ToolTip = null;
             }
-            else if (!_enabled)
+            else if (info)
             {
-                _autoBindBanner.Background = Palette.Paper;
-                _autoBindBanner.BorderBrush = Palette.Divider;
-                _autoBindText.Foreground = Palette.Minor;
-                _autoBindText.Text = L.T("collector.autobind_pending_enable");
-                _autoBindBanner.ToolTip = null;
+                _connStatusBanner.Background = Palette.IsDark
+                    ? new SolidColorBrush(Color.FromArgb(40, 59, 130, 246))
+                    : new SolidColorBrush(Color.FromArgb(24, 37, 99, 235));
+                _connStatusBanner.BorderBrush = Palette.IsDark
+                    ? new SolidColorBrush(Color.FromArgb(110, 96, 165, 250))
+                    : new SolidColorBrush(Color.FromArgb(85, 59, 130, 246));
+                _connStatusTb.Foreground = Palette.IsDark
+                    ? new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD))
+                    : new SolidColorBrush(Color.FromRgb(0x1D, 0x4E, 0xD8));
             }
             else
             {
-                _autoBindBanner.Background = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromArgb(40, 59, 130, 246))
-                    : new SolidColorBrush(Color.FromArgb(24, 37, 99, 235));
-                _autoBindBanner.BorderBrush = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromArgb(110, 96, 165, 250))
-                    : new SolidColorBrush(Color.FromArgb(85, 59, 130, 246));
-                _autoBindText.Foreground = Palette.IsDark
-                    ? new SolidColorBrush(Color.FromRgb(0x93, 0xC5, 0xFD))
-                    : new SolidColorBrush(Color.FromRgb(0x1D, 0x4E, 0xD8));
-                _autoBindText.Text = L.T("collector.autobind_waiting");
-                _autoBindBanner.ToolTip = null;
+                _connStatusBanner.Background = Palette.Paper;
+                _connStatusBanner.BorderBrush = Palette.Divider;
+                _connStatusTb.Foreground = Palette.Minor;
             }
+            _connStatusTb.Text = text ?? string.Empty;
+        }
+
+        private void OnTestAndFetchGroups(object sender, RoutedEventArgs e)
+        {
+            string baseUrl = AgentWeChatClient.NormalizeBaseUrl(_baseUrlTb.Text);
+            string token = (_tokenTb.Text ?? string.Empty).Trim();
+            string acctHint = _manager.Config.AgentWeChatAccountId ?? string.Empty;
+
+            _testGroupsBtn.IsEnabled = false;
+            SetBannerStyle(false, false, true, L.T("collector.aw_testing"));
+
+            AgentWeChatClient.TestAndFetchGroupsAsync(baseUrl, token, acctHint).ContinueWith(delegate(Task<AgentWeChatTestResult> t)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    _testGroupsBtn.IsEnabled = true;
+                    AgentWeChatTestResult res = (!t.IsFaulted && t.Result != null) ? t.Result : null;
+                    if (res == null || !res.Success)
+                    {
+                        string err = res != null ? res.ErrorMessage : (t.Exception != null ? t.Exception.Message : "Unknown error");
+                        SetBannerStyle(false, true, false, err);
+                        return;
+                    }
+
+                    _manager.Config.AgentWeChatAccountId = res.AccountId ?? string.Empty;
+                    _fetchedGroups.Clear();
+                    _groupCb.Items.Clear();
+                    for (int i = 0; i < res.Groups.Count; i++)
+                    {
+                        _fetchedGroups.Add(res.Groups[i]);
+                        _groupCb.Items.Add(res.Groups[i]);
+                    }
+
+                    string tokNote = res.UsedLocalToken ? " · 自动读取本机 Token" : string.Empty;
+                    SetBannerStyle(true, false, false, L.F("collector.aw_test_ok", res.AccountId, res.Groups.Count) + tokNote);
+
+                    if (!string.IsNullOrEmpty(_selectedGroupId))
+                    {
+                        for (int i = 0; i < _fetchedGroups.Count; i++)
+                        {
+                            if (string.Equals(_fetchedGroups[i].Id, _selectedGroupId, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _groupCb.SelectedIndex = i;
+                                break;
+                            }
+                        }
+                    }
+                    else if (_fetchedGroups.Count > 0)
+                    {
+                        _groupCb.IsDropDownOpen = true;
+                    }
+                }));
+            });
         }
 
         private void RebuildSlots()
@@ -1567,10 +1549,39 @@ namespace WindowDockHub
 
         private void SaveToConfig()
         {
+            _manager.Config.AgentWeChatBaseUrl = AgentWeChatClient.NormalizeBaseUrl(_baseUrlTb.Text);
+            _manager.Config.AgentWeChatWsUrl = (_wsUrlTb.Text ?? string.Empty).Trim();
+            _manager.Config.AgentWeChatApiToken = (_tokenTb.Text ?? string.Empty).Trim();
+
             ChatCollectorAppConfig dst = _appCfg.ChatCollector;
             dst.Enabled = _enabled;
-            dst.EnableScrollPreload = _scrollPreload;
-            dst.WatchDirectories = new List<string>(_watchDirs);
+
+            AgentWeChatGroupInfo picked = _groupCb.SelectedItem as AgentWeChatGroupInfo;
+            if (picked != null)
+            {
+                dst.AgentWeChatTargetGroupId = picked.Id ?? string.Empty;
+                dst.AgentWeChatTargetGroupName = picked.DisplayName ?? string.Empty;
+            }
+            else
+            {
+                string rawText = (_groupCb.Text ?? string.Empty).Trim();
+                // Support "群名 (12345@chatroom)" pasted/preserved format
+                int lp = rawText.LastIndexOf('(');
+                int rp = rawText.LastIndexOf(')');
+                if (lp >= 0 && rp > lp && rawText.IndexOf("@chatroom", lp, StringComparison.OrdinalIgnoreCase) > lp)
+                {
+                    dst.AgentWeChatTargetGroupName = rawText.Substring(0, lp).Trim();
+                    dst.AgentWeChatTargetGroupId = rawText.Substring(lp + 1, rp - lp - 1).Trim();
+                }
+                else
+                {
+                    dst.AgentWeChatTargetGroupId = rawText;
+                    dst.AgentWeChatTargetGroupName = string.Equals(rawText, _selectedGroupId, StringComparison.OrdinalIgnoreCase)
+                        ? (_selectedGroupName ?? string.Empty)
+                        : string.Empty;
+                }
+            }
+
             dst.Schedules = new List<ChatScheduleSlotConfig>(_schedules);
             dst.RecipientEmail = (_recipientCb.Text ?? string.Empty).Trim();
             dst.ArchiveDirectory = (_archiveTb.Text ?? string.Empty).Trim();
@@ -1928,22 +1939,6 @@ namespace WindowDockHub
                 info.RetryContext != null ? (Action)(delegate() { if (onRetry != null) onRetry(info.RetryContext); }) : null,
                 null,
                 info.IsError ? 12 : 6);
-        }
-
-        public ChatMessageToastWindow(WeChatAutoBindCompletedEventArgs info)
-        {
-            string body = !string.IsNullOrEmpty(info.BoundFileDir)
-                ? L.F("toast.wechat_autobind_ok_with_file", info.WindowName)
-                : L.F("toast.wechat_autobind_ok", info.WindowName);
-            BuildShell(
-                null,
-                L.T("toast.wechat_autobind_title"),
-                body,
-                false,
-                info.BoundImageDir,
-                null,
-                null,
-                8);
         }
 
         private ChatMessageToastWindow()

@@ -79,6 +79,11 @@ namespace WindowDockHub
         private bool _agyLastLoggedActive;
         private AppWorkStatus _agyLastLoggedStatus = AppWorkStatus.Idle;
         private bool _agyProbeLoggedOnce;
+        private long _agyResetFloorMs;
+        private long _agyCachedProcFloorMs;
+        private DateTime _agyLastProcProbeUtc = DateTime.MinValue;
+        private string _agyConversationsDir;
+        private string _agyBrainDir;
 
         // Gemini desktop log tailing
         private string _geminiLogPath;
@@ -117,6 +122,8 @@ namespace WindowDockHub
         private static readonly Regex TunDeviceRegex = new Regex("\"device\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.Compiled);
         private static readonly Regex ProxyPortRegex = new Regex(@":(\d{2,5})(?:\b|$)", RegexOptions.Compiled);
         private static readonly Regex JsonDoneSeqRegex = new Regex("\"doneSeq\"\\s*:\\s*(\\d+)", RegexOptions.Compiled);
+        private static readonly Regex JsonSessionEntryRegex = new Regex("\"([^\"]+)\"\\s*:\\s*(\\{[^{}]+\\})", RegexOptions.Compiled);
+        private static readonly Regex UuidLikeRegex = new Regex("^[0-9a-fA-F-]{32,36}$", RegexOptions.Compiled);
         private static readonly Regex JsonObjectBlockRegex = new Regex(@"\{[^{}]+\}", RegexOptions.Compiled);
         private static readonly Regex JsonStateFieldRegex = new Regex("\"state\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.Compiled);
         private static readonly Regex JsonUpdatedAtFieldRegex = new Regex("\"updatedAt\"\\s*:\\s*(\\d+)", RegexOptions.Compiled);
@@ -133,6 +140,13 @@ namespace WindowDockHub
 
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             _geminiLogPath = Path.Combine(localAppData, @"Google\Gemini\logs\gemini.log");
+
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrEmpty(userProfile))
+            {
+                _agyConversationsDir = Path.Combine(userProfile, @".gemini\antigravity\conversations");
+                _agyBrainDir = Path.Combine(userProfile, @".gemini\antigravity\brain");
+            }
         }
 
         public void Start()
@@ -296,6 +310,20 @@ namespace WindowDockHub
         public void NotifyAppRunningChanged(string appId, bool isRunning)
         {
             if (_disposed || string.IsNullOrEmpty(appId)) return;
+
+            bool isAntigravity = false;
+            List<ManagedAppState> apps = SafeGetApps();
+            for (int i = 0; i < apps.Count; i++)
+            {
+                if (apps[i] != null && apps[i].Config != null &&
+                    string.Equals(apps[i].Config.Id, appId, StringComparison.OrdinalIgnoreCase) &&
+                    AppStatusHelper.DetectKind(apps[i].Config) == AppStatusKind.Antigravity)
+                {
+                    isAntigravity = true;
+                    break;
+                }
+            }
+
             if (!isRunning)
             {
                 lock (_lock)
@@ -311,9 +339,24 @@ namespace WindowDockHub
                         ai.WorkingSinceUtc = DateTime.MinValue;
                         ai.AckDoneSeq = Math.Max(ai.AckDoneSeq, ai.LastSeenDoneSeq);
                     }
+                    if (isAntigravity)
+                    {
+                        _agyRawState = "idle";
+                        _agyResetFloorMs = GetUtcNowUnixMs();
+                        _agyLastWriteUtc = DateTime.MinValue;
+                        _agyLastFileLen = -1;
+                        _agyLastProcProbeUtc = DateTime.MinValue;
+                    }
                     _lastEmitted[appId] = AppWorkStatus.Idle;
                 }
                 EvaluateAndEmit(true);
+            }
+            else if (isAntigravity)
+            {
+                lock (_lock)
+                {
+                    _agyLastProcProbeUtc = DateTime.MinValue;
+                }
             }
         }
 
@@ -395,6 +438,127 @@ namespace WindowDockHub
             return AppPaths.AntigravityStatusFile;
         }
 
+        private static long ToUnixMs(DateTime utcTime)
+        {
+            return (long)(utcTime - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+        }
+
+        private static long GetUtcNowUnixMs()
+        {
+            return ToUnixMs(DateTime.UtcNow);
+        }
+
+        private long GetAntigravityProcessFloorMs(bool forceRefresh)
+        {
+            DateTime nowUtc = DateTime.UtcNow;
+            if (!forceRefresh && _agyLastProcProbeUtc != DateTime.MinValue &&
+                (nowUtc - _agyLastProcProbeUtc).TotalSeconds < 3.0)
+            {
+                return _agyCachedProcFloorMs;
+            }
+
+            long earliestAgyMs = 0;
+            Process[] agyProcs = null;
+            try
+            {
+                agyProcs = Process.GetProcessesByName("Antigravity");
+                if (agyProcs != null)
+                {
+                    for (int i = 0; i < agyProcs.Length; i++)
+                    {
+                        try
+                        {
+                            long startMs = ToUnixMs(agyProcs[i].StartTime.ToUniversalTime());
+                            if (startMs > 0 && (earliestAgyMs == 0 || startMs < earliestAgyMs))
+                                earliestAgyMs = startMs;
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (agyProcs != null)
+                {
+                    for (int i = 0; i < agyProcs.Length; i++)
+                    {
+                        try { agyProcs[i].Dispose(); } catch { }
+                    }
+                }
+            }
+
+            long earliestLsMs = 0;
+            Process[] lsProcs = null;
+            try
+            {
+                lsProcs = Process.GetProcessesByName("language_server");
+                if (lsProcs != null)
+                {
+                    for (int i = 0; i < lsProcs.Length; i++)
+                    {
+                        try
+                        {
+                            string modPath = null;
+                            try
+                            {
+                                ProcessModule mm = lsProcs[i].MainModule;
+                                if (mm != null) modPath = mm.FileName;
+                            }
+                            catch { }
+
+                            if (string.IsNullOrEmpty(modPath) ||
+                                modPath.IndexOf("antigravity", StringComparison.OrdinalIgnoreCase) < 0)
+                            {
+                                continue;
+                            }
+
+                            long startMs = ToUnixMs(lsProcs[i].StartTime.ToUniversalTime());
+                            if (startMs > 0 && (earliestLsMs == 0 || startMs < earliestLsMs))
+                                earliestLsMs = startMs;
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (lsProcs != null)
+                {
+                    for (int i = 0; i < lsProcs.Length; i++)
+                    {
+                        try { lsProcs[i].Dispose(); } catch { }
+                    }
+                }
+            }
+
+            long procStartMs = Math.Max(earliestAgyMs, earliestLsMs);
+            _agyCachedProcFloorMs = procStartMs > 0 ? (procStartMs - 3000L) : 0;
+            _agyLastProcProbeUtc = nowUtc;
+            return _agyCachedProcFloorMs;
+        }
+
+        private bool IsAntigravitySessionDeleted(string sessionId, long ageMs)
+        {
+            if (string.IsNullOrEmpty(sessionId) || ageMs < 5000L) return false;
+            if (!UuidLikeRegex.IsMatch(sessionId)) return false;
+            if (string.IsNullOrEmpty(_agyConversationsDir) || !Directory.Exists(_agyConversationsDir)) return false;
+
+            try
+            {
+                string dbPath = Path.Combine(_agyConversationsDir, sessionId + ".db");
+                bool dbExists = File.Exists(dbPath);
+                bool brainExists = !string.IsNullOrEmpty(_agyBrainDir) &&
+                                   Directory.Exists(Path.Combine(_agyBrainDir, sessionId));
+                return !dbExists && !brainExists;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private void ReadAntigravityStatusFile(bool isBaseline)
         {
             string filePath = ResolveAntigravityStatusFilePath();
@@ -426,9 +590,9 @@ namespace WindowDockHub
                 bool fileUnchanged = !isBaseline && _agyBaselineSet && mtime == _agyLastWriteUtc && len == _agyLastFileLen;
                 if (fileUnchanged)
                 {
-                    // Allow periodic re-evaluation when working/waiting so 15/30 min stale timeouts still fire
+                    // Allow periodic re-evaluation when working/waiting so stale timeouts, restarts, and deleted sessions clear promptly
                     bool needStaleCheck = (_agyRawState != "idle") &&
-                                          ((DateTime.UtcNow - _agyLastReadUtc).TotalSeconds >= 10.0);
+                                          ((DateTime.UtcNow - _agyLastReadUtc).TotalSeconds >= 3.0);
                     if (!needStaleCheck)
                     {
                         return;
@@ -466,19 +630,28 @@ namespace WindowDockHub
                 return;
             }
 
-            long nowMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+            long nowMs = GetUtcNowUnixMs();
+            long procFloorMs = GetAntigravityProcessFloorMs(isBaseline);
+            long resetFloorMs;
+            lock (_lock)
+            {
+                resetFloorMs = _agyResetFloorMs;
+            }
+            long minValidUpdatedAtMs = Math.Max(procFloorMs, resetFloorMs);
+
             bool hasWaiting = false;
             bool hasWorking = false;
             long maxDone = 0;
 
             try
             {
-                // Parse each innermost {...} object independently so JSON key order never breaks detection
-                MatchCollection blocks = JsonObjectBlockRegex.Matches(json);
+                // Parse each "sessionId": {...} entry independently so key order never breaks detection
+                MatchCollection entries = JsonSessionEntryRegex.Matches(json);
                 bool parsedAnySession = false;
-                for (int i = 0; i < blocks.Count; i++)
+                for (int i = 0; i < entries.Count; i++)
                 {
-                    string block = blocks[i].Value;
+                    string sessionId = entries[i].Groups[1].Value;
+                    string block = entries[i].Groups[2].Value;
                     Match sm = JsonStateFieldRegex.Match(block);
                     if (!sm.Success) continue;
 
@@ -491,16 +664,61 @@ namespace WindowDockHub
                     Match dm = JsonDoneSeqFieldRegex.Match(block);
                     if (dm.Success) long.TryParse(dm.Groups[1].Value, out dSeq);
 
-                    long ageMs = upd > 0 ? (nowMs - upd) : 0;
-                    if (string.Equals(st, "waiting", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (ageMs <= 30L * 60L * 1000L) hasWaiting = true;
-                    }
-                    else if (string.Equals(st, "working", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (ageMs <= 15L * 60L * 1000L) hasWorking = true;
-                    }
                     if (dSeq > maxDone) maxDone = dSeq;
+
+                    long ageMs = upd > 0 ? (nowMs - upd) : 0;
+                    if (string.Equals(st, "waiting", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(st, "working", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (upd > 0 && minValidUpdatedAtMs > 0 && upd < minValidUpdatedAtMs)
+                            continue;
+                        if (IsAntigravitySessionDeleted(sessionId, ageMs))
+                            continue;
+
+                        if (string.Equals(st, "waiting", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (ageMs <= 30L * 60L * 1000L) hasWaiting = true;
+                        }
+                        else
+                        {
+                            if (ageMs <= 15L * 60L * 1000L) hasWorking = true;
+                        }
+                    }
+                }
+
+                if (!parsedAnySession)
+                {
+                    MatchCollection blocks = JsonObjectBlockRegex.Matches(json);
+                    for (int i = 0; i < blocks.Count; i++)
+                    {
+                        string block = blocks[i].Value;
+                        Match sm = JsonStateFieldRegex.Match(block);
+                        if (!sm.Success) continue;
+
+                        parsedAnySession = true;
+                        string st = sm.Groups[1].Value;
+                        long upd = 0;
+                        Match um = JsonUpdatedAtFieldRegex.Match(block);
+                        if (um.Success) long.TryParse(um.Groups[1].Value, out upd);
+                        long dSeq = 0;
+                        Match dm = JsonDoneSeqFieldRegex.Match(block);
+                        if (dm.Success) long.TryParse(dm.Groups[1].Value, out dSeq);
+
+                        if (dSeq > maxDone) maxDone = dSeq;
+
+                        long ageMs = upd > 0 ? (nowMs - upd) : 0;
+                        if (upd > 0 && minValidUpdatedAtMs > 0 && upd < minValidUpdatedAtMs)
+                            continue;
+
+                        if (string.Equals(st, "waiting", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (ageMs <= 30L * 60L * 1000L) hasWaiting = true;
+                        }
+                        else if (string.Equals(st, "working", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (ageMs <= 15L * 60L * 1000L) hasWorking = true;
+                        }
+                    }
                 }
 
                 if (!parsedAnySession)

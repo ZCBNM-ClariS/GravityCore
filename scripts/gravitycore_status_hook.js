@@ -1,10 +1,13 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const MAX_SESSIONS = 20;
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+const WORKING_STALE_MS = 15 * 60 * 1000;
+const WAITING_STALE_MS = 30 * 60 * 1000;
 
 function readStdin() {
   return new Promise(function (resolve) {
@@ -48,6 +51,22 @@ function loadState(filePath) {
   return { updatedAt: 0, sessions: {} };
 }
 
+function isDeletedConversation(convId, ageMs) {
+  if (!convId || ageMs < 5000) return false;
+  if (!/^[0-9a-f-]{32,36}$/i.test(String(convId))) return false;
+  try {
+    const home = os.homedir();
+    if (!home) return false;
+    const convDir = path.join(home, '.gemini', 'antigravity', 'conversations');
+    if (!fs.existsSync(convDir)) return false;
+    const dbPath = path.join(convDir, convId + '.db');
+    const brainPath = path.join(home, '.gemini', 'antigravity', 'brain', convId);
+    return !fs.existsSync(dbPath) && !fs.existsSync(brainPath);
+  } catch (e) {
+    return false;
+  }
+}
+
 function pruneSessions(sessions, now) {
   const entries = [];
   const keys = Object.keys(sessions || {});
@@ -56,9 +75,15 @@ function pruneSessions(sessions, now) {
     const v = sessions[k];
     if (!v || typeof v !== 'object') continue;
     const upd = Number(v.updatedAt) || 0;
-    if (now - upd <= SESSION_TTL_MS) {
-      entries.push([k, v, upd]);
+    const ageMs = now - upd;
+    if (ageMs > SESSION_TTL_MS) continue;
+    if (v.state === 'working' && (ageMs > WORKING_STALE_MS || isDeletedConversation(k, ageMs))) {
+      continue;
     }
+    if (v.state === 'waiting' && (ageMs > WAITING_STALE_MS || isDeletedConversation(k, ageMs))) {
+      continue;
+    }
+    entries.push([k, v, upd]);
   }
   entries.sort(function (a, b) {
     return b[2] - a[2];
@@ -94,7 +119,7 @@ function saveState(filePath, state) {
 function isWaitingTool(toolName) {
   if (!toolName) return false;
   const n = String(toolName).toLowerCase();
-  return n === 'ask_question' || n === 'exit_plan_mode' || n.indexOf('ask_user') >= 0 || n.indexOf('confirm') >= 0;
+  return n === 'ask_question' || n.indexOf('ask_user') >= 0 || n.indexOf('confirm') >= 0;
 }
 
 async function main() {

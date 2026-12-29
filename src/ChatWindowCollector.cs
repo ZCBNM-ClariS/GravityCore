@@ -1,10 +1,9 @@
-// GravityCore v1.2.1 - Copyright (c) 2026 ClariS
+// GravityCore v1.3.0 - Copyright (c) 2026 ClariS
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace WindowDockHub
@@ -29,10 +28,7 @@ namespace WindowDockHub
         private readonly Action<string, bool> _switchToApp;
         private readonly Action _layoutPanes;
 
-        private readonly ChatTextCollector _textCollector;
-        private readonly ChatFileWatcher _fileWatcher;
-        private readonly WeChatAutoBinder _weChatAutoBinder;
-        private readonly ChatImagePreloader _preloader;
+        private readonly AgentWeChatClient _agentClient;
         private readonly SchedulePackager _packager;
         private readonly StatusHeartbeatMailer _heartbeatMailer;
         private readonly MailCommandListener _mailCommandListener;
@@ -47,7 +43,7 @@ namespace WindowDockHub
 
         public event Action<SchedulePromptEventArgs> SchedulePromptRequested;
         public event Action<MailToastEventArgs> MailResultToastRequested;
-        public event Action<WeChatAutoBindCompletedEventArgs> WeChatAutoBound;
+        public event Action<AgentWeChatStatusSnapshot> AgentWeChatStatusChanged;
         public event Action UnreadStateChanged;
 
         public ChatWindowCollector(
@@ -69,30 +65,19 @@ namespace WindowDockHub
             _switchToApp = switchToApp;
             _layoutPanes = layoutPanes;
 
-            _textCollector = new ChatTextCollector(GetHwndForApp, GetWindowNameForApp, GetProcessNameForApp);
-            _textCollector.NewMessagesDetected += OnUiaNewMessages;
-
-            _fileWatcher = new ChatFileWatcher(
-                _textCollector.HasMatchingFileAnchor,
-                _textCollector.ScanWindowNow,
-                delegate()
-                {
-                    DockConfig c = _getConfig != null ? _getConfig() : null;
-                    return c != null ? (c.WeChatV2AesKey ?? string.Empty) : string.Empty;
-                });
-            _weChatAutoBinder = new WeChatAutoBinder(dispatcher, getConfig, resolveWindowRole, _textCollector, saveAndSyncConfig);
-            _weChatAutoBinder.BindingCompleted += delegate(WeChatAutoBindCompletedEventArgs args)
+            _agentClient = new AgentWeChatClient(getConfig);
+            _agentClient.MessageCaptured += OnAgentMessageCaptured;
+            _agentClient.ConnectionStateChanged += delegate(AgentWeChatStatusSnapshot snap)
             {
-                if (args != null && !string.IsNullOrEmpty(args.TriggerFilePath))
-                {
-                    _fileWatcher.EnqueueExternalPath(args.AppId, args.TriggerFilePath);
-                }
-                Action<WeChatAutoBindCompletedEventArgs> h = WeChatAutoBound;
-                if (h != null) h(args);
+                Action<AgentWeChatStatusSnapshot> h = AgentWeChatStatusChanged;
+                if (h != null) h(snap);
             };
-            _preloader = new ChatImagePreloader(dispatcher, getState, getActiveAppId, switchToApp, layoutPanes);
-            _packager = new SchedulePackager(getConfig, getState, _textCollector, _preloader);
-            _heartbeatMailer = new StatusHeartbeatMailer(getConfig, getState, _textCollector.GetLastScanLocal);
+
+            _packager = new SchedulePackager(getConfig, getState);
+            _heartbeatMailer = new StatusHeartbeatMailer(getConfig, getState, _agentClient.GetLastActivityLocal, delegate()
+            {
+                return _agentClient.IsConnected;
+            });
             _mailCommandListener = new MailCommandListener(
                 getConfig,
                 _heartbeatMailer,
@@ -101,22 +86,15 @@ namespace WindowDockHub
                     return _packager.TriggerManualPackAsync(appId, fallbackRecipient, suppressToasts);
                 });
 
-            _textCollector.ScanErrorOccurred += delegate(string appId, string err)
+            _agentClient.ErrorOccurred += delegate(string key, string err)
             {
-                _heartbeatMailer.NotifyError(GetWindowNameForApp(appId), err);
+                _heartbeatMailer.NotifyError(key, err);
             };
-            _textCollector.ScanSucceeded += delegate(string appId)
+            _agentClient.Recovered += delegate(string key)
             {
-                _heartbeatMailer.ClearError(GetWindowNameForApp(appId));
+                _heartbeatMailer.ClearError(key);
             };
-            _fileWatcher.WatchErrorOccurred += delegate(string appId, string err)
-            {
-                _heartbeatMailer.NotifyError(GetWindowNameForApp(appId), err);
-            };
-            _fileWatcher.WatchHealthy += delegate(string appId)
-            {
-                _heartbeatMailer.ClearError(GetWindowNameForApp(appId));
-            };
+
             _packager.PackOrMailErrorOccurred += delegate(string appId, string err)
             {
                 _heartbeatMailer.NotifyError(GetWindowNameForApp(appId), err);
@@ -143,6 +121,11 @@ namespace WindowDockHub
             SyncWithConfig();
         }
 
+        public AgentWeChatStatusSnapshot GetAgentWeChatStatus()
+        {
+            return _agentClient.GetStatusSnapshot();
+        }
+
         public void SyncWithConfig()
         {
             if (_disposed) return;
@@ -150,7 +133,6 @@ namespace WindowDockHub
             bool masterOn = cfg != null && cfg.ChatCollectionFeatureEnabled;
             List<AppItemConfig> apps = (cfg != null && cfg.Apps != null) ? cfg.Apps : new List<AppItemConfig>();
 
-            List<string> collectorEnabledIds = new List<string>();
             bool anySchedules = false;
             bool anyMonitorTitle = false;
 
@@ -159,23 +141,18 @@ namespace WindowDockHub
                 AppItemConfig a = apps[i];
                 if (a == null) continue;
                 bool colOn = masterOn && a.ChatCollector != null && a.ChatCollector.Enabled;
-                if (colOn)
+                if (colOn && a.ChatCollector.Schedules != null && a.ChatCollector.Schedules.Count > 0)
                 {
-                    collectorEnabledIds.Add(a.Id);
-                    if (a.ChatCollector.Schedules != null && a.ChatCollector.Schedules.Count > 0)
-                        anySchedules = true;
-                    anyMonitorTitle = true;
+                    anySchedules = true;
                 }
-                else if (a.IsHiddenFromSidebar)
+                if (a.IsHiddenFromSidebar)
                 {
                     // Lightweight Win32 title check ONLY for hidden apps (zero UIA / file watcher overhead)
                     anyMonitorTitle = true;
                 }
             }
 
-            _textCollector.SyncEnabledApps(collectorEnabledIds);
-            _fileWatcher.SyncApps(masterOn ? apps : new List<AppItemConfig>());
-            _weChatAutoBinder.SyncApps(masterOn ? apps : new List<AppItemConfig>());
+            _agentClient.SyncWithConfig();
             _packager.SyncTimer(masterOn && anySchedules);
             _heartbeatMailer.SyncWithConfig();
             _mailCommandListener.SyncWithConfig();
@@ -198,11 +175,6 @@ namespace WindowDockHub
         public Task<MailSendResult> SendHeartbeatNowAsync(string recipientOverride, bool isCommandResponse)
         {
             return _heartbeatMailer.SendHeartbeatNowAsync(recipientOverride, isCommandResponse);
-        }
-
-        public WeChatAutoBindStatus GetWeChatAutoBindStatus(AppItemConfig app, bool effectiveEnabled, List<string> watchDirs)
-        {
-            return _weChatAutoBinder.GetStatusForApp(app, effectiveEnabled, watchDirs);
         }
 
         public int GetUnreadCount(string appId)
@@ -305,13 +277,6 @@ namespace WindowDockHub
             if (h != null) h(ev);
         }
 
-        private IntPtr GetHwndForApp(string appId)
-        {
-            ManagedAppState st = _getState != null ? _getState(appId) : null;
-            if (st == null || st.Config == null || st.Config.IsWebView) return IntPtr.Zero;
-            return st.Hwnd;
-        }
-
         private string GetWindowNameForApp(string appId)
         {
             ManagedAppState st = _getState != null ? _getState(appId) : null;
@@ -319,19 +284,10 @@ namespace WindowDockHub
             return string.IsNullOrEmpty(st.Config.Name) ? st.Config.ProcessName : st.Config.Name;
         }
 
-        private string GetProcessNameForApp(string appId)
+        private void OnAgentMessageCaptured(string appId, string summary)
         {
-            ManagedAppState st = _getState != null ? _getState(appId) : null;
-            if (st == null || st.Config == null) return string.Empty;
-            return st.Config.ProcessName ?? string.Empty;
-        }
-
-        private void OnUiaNewMessages(string appId, List<string> newLines)
-        {
-            if (_disposed || newLines == null || newLines.Count == 0) return;
-            string latest = newLines[newLines.Count - 1];
-            if (latest.Length > 60) latest = latest.Substring(0, 60) + "…";
-            RecordMessageSignal(appId, newLines.Count, latest);
+            if (_disposed || string.IsNullOrEmpty(appId)) return;
+            RecordMessageSignal(appId, 1, summary);
         }
 
         private void OnTitlePollTick(object state)
@@ -344,11 +300,7 @@ namespace WindowDockHub
                 for (int i = 0; i < cfg.Apps.Count; i++)
                 {
                     AppItemConfig app = cfg.Apps[i];
-                    if (app == null || app.IsWebView) continue;
-
-                    bool colOn = cfg.ChatCollectionFeatureEnabled && app.ChatCollector != null && app.ChatCollector.Enabled;
-                    bool monitor = colOn || app.IsHiddenFromSidebar;
-                    if (!monitor) continue;
+                    if (app == null || app.IsWebView || !app.IsHiddenFromSidebar) continue;
 
                     ManagedAppState st = _getState != null ? _getState(app.Id) : null;
                     if (st == null || st.Hwnd == IntPtr.Zero || !NativeMethods.IsWindow(st.Hwnd)) continue;
@@ -378,9 +330,8 @@ namespace WindowDockHub
                     {
                         string prev = tt.LastTitle;
                         tt.LastTitle = curTitle;
-                        _textCollector.NotifyExternalWindowActivity(app.Id);
                         bool viewed = _isAppBeingViewed != null && _isAppBeingViewed(app.Id);
-                        if (!viewed && (UnreadRegex.IsMatch(curTitle) || (app.IsHiddenFromSidebar && !string.IsNullOrEmpty(curTitle) && curTitle != prev)))
+                        if (!viewed && (UnreadRegex.IsMatch(curTitle) || (!string.IsNullOrEmpty(curTitle) && curTitle != prev)))
                         {
                             string summary = curTitle.Length > 52 ? curTitle.Substring(0, 52) + "…" : curTitle;
                             RecordMessageSignal(app.Id, 1, summary);
@@ -427,9 +378,7 @@ namespace WindowDockHub
             _mailCommandListener.Dispose();
             _heartbeatMailer.Dispose();
             _packager.Dispose();
-            _weChatAutoBinder.Dispose();
-            _fileWatcher.Dispose();
-            _textCollector.Dispose();
+            _agentClient.Dispose();
         }
     }
 }

@@ -1095,7 +1095,7 @@ namespace WindowDockHub
                 {
                     BrowserAppMetrics bm = _manager.BrowserMonitor.GetMetrics(st.Config.Id);
                     badge.UpdateBrowserBadges(
-                        bm.HasActiveDownload,
+                        bm.DownloadState,
                         bm.DownloadProgress,
                         bm.UnreadCount,
                         _manager.Config.DoNotDisturb,
@@ -1403,7 +1403,7 @@ namespace WindowDockHub
                     {
                         BrowserAppMetrics bm = _manager.BrowserMonitor.GetMetrics(st.Config.Id);
                         refs.Badge.UpdateBrowserBadges(
-                            bm.HasActiveDownload,
+                            bm.DownloadState,
                             bm.DownloadProgress,
                             bm.UnreadCount,
                             _manager.Config.DoNotDisturb,
@@ -2402,19 +2402,6 @@ namespace WindowDockHub
                     catch { }
                 }));
             };
-            _manager.ChatCollector.WeChatAutoBound += delegate(WeChatAutoBindCompletedEventArgs args)
-            {
-                Dispatcher.BeginInvoke(new Action(delegate()
-                {
-                    if (args == null || _manager.Config.DoNotDisturb) return;
-                    try
-                    {
-                        ChatMessageToastWindow toast = new ChatMessageToastWindow(args);
-                        toast.Show();
-                    }
-                    catch { }
-                }));
-            };
         }
 
         private void OpenSettingsDialog()
@@ -2610,7 +2597,7 @@ namespace WindowDockHub
                     {
                         BrowserAppMetrics bm = _manager.BrowserMonitor.GetMetrics(st.Config.Id);
                         refs.Badge.UpdateBrowserBadges(
-                            bm.HasActiveDownload,
+                            bm.DownloadState,
                             bm.DownloadProgress,
                             bm.UnreadCount,
                             _manager.Config.DoNotDisturb,
@@ -3925,7 +3912,7 @@ namespace WindowDockHub
                     {
                         BrowserAppMetrics bm = manager.BrowserMonitor.GetMetrics(st.Config.Id);
                         badge.UpdateBrowserBadges(
-                            bm.HasActiveDownload,
+                            bm.DownloadState,
                             bm.DownloadProgress,
                             bm.UnreadCount,
                             manager.Config.DoNotDisturb,
@@ -3991,7 +3978,7 @@ namespace WindowDockHub
                 {
                     BrowserAppMetrics bm = manager.BrowserMonitor.GetMetrics(st.Config.Id);
                     host.UpdateBrowserBadges(
-                        bm.HasActiveDownload,
+                        bm.DownloadState,
                         bm.DownloadProgress,
                         bm.UnreadCount,
                         manager.Config.DoNotDisturb,

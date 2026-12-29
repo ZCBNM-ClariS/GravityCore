@@ -51,6 +51,11 @@ namespace WindowDockHub
         private readonly RotateTransform _dlSpinRotate;
         private bool _dlSpinning;
 
+        // v1.3.0: Bottom-left download completed blue dot (#3B82F6) with opaque cutout base
+        private readonly Grid _dlDoneHost;
+        private readonly Ellipse _dlDoneCutout;
+        private readonly Ellipse _dlDoneDot;
+
         // v1.1.0: Bottom-right red unread notification count badge
         private readonly Border _unreadHost;
         private readonly Border _unreadBadge;
@@ -350,6 +355,35 @@ namespace WindowDockHub
             _dlArrow.StrokeEndLineCap = PenLineCap.Round;
             _dlRingHost.Children.Add(_dlArrow);
             Children.Add(_dlRingHost);
+
+            // Bottom-left completed download blue dot (#3B82F6) with opaque cutout base matching corner dots
+            double dlDoneOuter = _badgeSize + cutoutPad * 2.0;
+            _dlDoneHost = new Grid();
+            _dlDoneHost.Width = dlDoneOuter;
+            _dlDoneHost.Height = dlDoneOuter;
+            _dlDoneHost.HorizontalAlignment = HorizontalAlignment.Left;
+            _dlDoneHost.VerticalAlignment = VerticalAlignment.Bottom;
+            _dlDoneHost.Margin = new Thickness(badgeOffset, 0, 0, badgeOffset);
+            _dlDoneHost.IsHitTestVisible = false;
+            _dlDoneHost.Visibility = Visibility.Collapsed;
+            Panel.SetZIndex(_dlDoneHost, 20);
+
+            _dlDoneCutout = new Ellipse();
+            _dlDoneCutout.Width = dlDoneOuter;
+            _dlDoneCutout.Height = dlDoneOuter;
+            _dlDoneCutout.Fill = badgeStrokeBrush;
+            _dlDoneCutout.HorizontalAlignment = HorizontalAlignment.Center;
+            _dlDoneCutout.VerticalAlignment = VerticalAlignment.Center;
+            _dlDoneHost.Children.Add(_dlDoneCutout);
+
+            _dlDoneDot = new Ellipse();
+            _dlDoneDot.Width = _badgeSize;
+            _dlDoneDot.Height = _badgeSize;
+            _dlDoneDot.Fill = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6));
+            _dlDoneDot.HorizontalAlignment = HorizontalAlignment.Center;
+            _dlDoneDot.VerticalAlignment = VerticalAlignment.Center;
+            _dlDoneHost.Children.Add(_dlDoneDot);
+            Children.Add(_dlDoneHost);
 
             // Bottom-right red unread notification count badge (for Chromium browsers) with capsule cutout base
             double pillH = Math.Max(13.0, _badgeSize + 2.5);
@@ -672,6 +706,7 @@ namespace WindowDockHub
             CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
             ApplyElementOpacity(_dlRingHost, targetOp, animate, dur, ease);
+            ApplyElementOpacity(_dlDoneHost, targetOp, animate, dur, ease);
             ApplyElementOpacity(_unreadHost, targetOp, animate, dur, ease);
 
             bool brShouldBeVisible = _isActive && _transientStatus != AppWorkStatus.Idle && !_unreadVisible && _bottomRightHost.Visibility == Visibility.Visible;
@@ -704,6 +739,7 @@ namespace WindowDockHub
             _topRightCutout.Fill = badgeStrokeBrush;
             _bottomRightCutout.Fill = badgeStrokeBrush;
             _dlRingCutout.Fill = badgeStrokeBrush;
+            _dlDoneCutout.Fill = badgeStrokeBrush;
             _unreadHost.Background = badgeStrokeBrush;
         }
 
@@ -777,22 +813,25 @@ namespace WindowDockHub
 
         public void UpdateBrowserBadges(bool hasDownload, double progress, int unreadCount, bool doNotDisturb, Brush badgeStrokeBrush)
         {
+            UpdateBrowserBadges(
+                hasDownload ? BrowserDownloadVisualState.Downloading : BrowserDownloadVisualState.Idle,
+                progress,
+                unreadCount,
+                doNotDisturb,
+                badgeStrokeBrush);
+        }
+
+        public void UpdateBrowserBadges(BrowserDownloadVisualState downloadState, double progress, int unreadCount, bool doNotDisturb, Brush badgeStrokeBrush)
+        {
             ApplyCutoutBrush(badgeStrokeBrush);
 
-            // Bottom-left download progress ring
-            if (hasDownload)
+            // Bottom-left 3-state download indicator: Downloading (progress ring) / Completed (#3B82F6 dot) / Idle (hidden)
+            if (downloadState == BrowserDownloadVisualState.Downloading)
             {
+                _dlDoneHost.Visibility = Visibility.Collapsed;
                 _dlRingHost.Visibility = Visibility.Visible;
-                if (_bottomBadgesSuppressed)
-                {
-                    _dlRingHost.BeginAnimation(UIElement.OpacityProperty, null);
-                    _dlRingHost.Opacity = 0.0;
-                }
-                else
-                {
-                    _dlRingHost.BeginAnimation(UIElement.OpacityProperty, null);
-                    _dlRingHost.Opacity = 1.0;
-                }
+                _dlRingHost.BeginAnimation(UIElement.OpacityProperty, null);
+                _dlRingHost.Opacity = _bottomBadgesSuppressed ? 0.0 : 1.0;
                 double dlRadius = (_dlInnerSize - 2.0) / 2.0;
                 if (progress >= 0.0)
                 {
@@ -806,10 +845,19 @@ namespace WindowDockHub
                     StartDlSpin();
                 }
             }
+            else if (downloadState == BrowserDownloadVisualState.Completed)
+            {
+                StopDlSpin();
+                _dlRingHost.Visibility = Visibility.Collapsed;
+                _dlDoneHost.Visibility = Visibility.Visible;
+                _dlDoneHost.BeginAnimation(UIElement.OpacityProperty, null);
+                _dlDoneHost.Opacity = _bottomBadgesSuppressed ? 0.0 : 1.0;
+            }
             else
             {
                 StopDlSpin();
                 _dlRingHost.Visibility = Visibility.Collapsed;
+                _dlDoneHost.Visibility = Visibility.Collapsed;
             }
 
             // Bottom-right unread count badge (remains visible even when Do Not Disturb mutes tray popups)

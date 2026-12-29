@@ -6,7 +6,7 @@
 
 简体中文 | [English](README_EN.md)
 
-[![Version](https://img.shields.io/badge/version-v1.2.6-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
+[![Version](https://img.shields.io/badge/version-v1.3.0-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6.svg)](#系统要求)
 [![Framework](https://img.shields.io/badge/.NET-Framework%204.x%20(C%23%205.0)-512BD4.svg)](#从源码构建)
 [![License](https://img.shields.io/badge/license-MIT-22C55E.svg)](LICENSE)
@@ -40,7 +40,7 @@
 | **AI 工具** | 右下角 | 黄点 `#EAB308` | 等待交互（等待确认 / 权限 / 登录） |
 | **AI 工具** | 右下角 | 蓝点 `#3B82F6` | 任务完成 / 新结果待查看（后台常亮，切回即清；前台短闪 3 秒淡出） |
 | **外部嵌入浏览器**<br/>（Chrome / Chromium 类） | 右下角 | 红色数字胶囊角标 | 未读通知数（`99+` 封顶），受免打扰模式控制 |
-| **外部嵌入浏览器** | 左下角 | 青蓝色进度环 + 箭头 | 实时下载进度环（未知总大小时平滑旋转） |
+| **外部嵌入浏览器** | 左下角 | 青蓝色进度环 / 蓝点 `#3B82F6` | 下载中显示实时进度环；后台下载全部完成后切换为蓝点提醒，切回/分屏即清 |
 
 - **可扩展 AI 状态规则（`AiStatusProviders.cs`）**：内置 Antigravity（官方全局 Hook `scripts/gravitycore_status_hook.js`）、Google Gemini（原生日志尾读 + WebView2 DOM 探测）、ChatGPT / OpenAI、Claude、DeepSeek、Kimi / Moonshot 与代理工具规则，支持自定义匹配规则。
 - **代理内核广泛兼容（`AppStatusMonitor.cs`）**：纯本地零外网流量探测，兼容 `FlClashCore`、`verge-mihomo`、`verge-mihomo-alpha`、`mihomo`、`mihomo-alpha`、`clash-meta`、`clash-verge`、`clash-nyanpasu`、`clash-core`、`clash-win64`、`clash-rs`、`clash` 等常见内核进程名与 `Wintun` / `Meta Tunnel` / `Mihomo` 网卡；若代理已开启且本地端口 TCP 连通，避免误报异常。

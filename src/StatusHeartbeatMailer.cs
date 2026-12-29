@@ -15,6 +15,7 @@ namespace WindowDockHub
         private readonly Func<DockConfig> _getConfig;
         private readonly Func<string, ManagedAppState> _getState;
         private readonly Func<string, DateTime> _getLastScanLocal;
+        private readonly Func<bool> _isServiceConnected;
         private readonly DateTime _processStartLocal;
 
         private readonly object _lock = new object();
@@ -30,11 +31,13 @@ namespace WindowDockHub
         public StatusHeartbeatMailer(
             Func<DockConfig> getConfig,
             Func<string, ManagedAppState> getState,
-            Func<string, DateTime> getLastScanLocal)
+            Func<string, DateTime> getLastScanLocal,
+            Func<bool> isServiceConnected)
         {
             _getConfig = getConfig;
             _getState = getState;
             _getLastScanLocal = getLastScanLocal;
+            _isServiceConnected = isServiceConnected;
             _processStartLocal = DateTime.Now;
         }
 
@@ -289,11 +292,15 @@ namespace WindowDockHub
                 string winName = string.IsNullOrEmpty(app.Name) ? app.ProcessName : app.Name;
                 if (string.IsNullOrEmpty(winName)) winName = app.Id;
 
-                ManagedAppState st = _getState != null ? _getState(app.Id) : null;
-                bool isConnected = st != null && st.Hwnd != IntPtr.Zero && NativeMethods.IsWindow(st.Hwnd);
+                bool hasTargetGroup = app.ChatCollector != null &&
+                                      (!string.IsNullOrEmpty(app.ChatCollector.AgentWeChatTargetGroupId) ||
+                                       !string.IsNullOrEmpty(app.ChatCollector.AgentWeChatTargetGroupName));
+                bool serviceOnline = _isServiceConnected != null && _isServiceConnected();
+                bool isConnected = hasTargetGroup && serviceOnline;
 
                 string errReason = null;
-                bool isErr = errorSnapshot.TryGetValue(winName, out errReason);
+                bool isErr = errorSnapshot.TryGetValue(winName, out errReason) ||
+                             errorSnapshot.TryGetValue("agent-wechat", out errReason);
                 if (isErr)
                 {
                     errorCount++;
@@ -314,13 +321,13 @@ namespace WindowDockHub
                 int docCount = 0;
                 try
                 {
-                    List<StagedChatMessage> msgs = ChatTextCollector.QueryMessagesForRange(app.Id, rangeStart, now);
+                    List<StagedChatMessage> msgs = AgentWeChatClient.QueryMessagesForRange(app.Id, rangeStart, now);
                     msgCount = msgs != null ? msgs.Count : 0;
                 }
                 catch { }
                 try
                 {
-                    List<StagedFileRecord> files = ChatFileWatcher.QueryStagedFiles(app.Id, rangeStart, now);
+                    List<StagedFileRecord> files = AgentWeChatClient.QueryStagedFiles(app.Id, rangeStart, now);
                     if (files != null)
                     {
                         for (int j = 0; j < files.Count; j++)
@@ -335,7 +342,7 @@ namespace WindowDockHub
                 catch { }
 
                 DateTime lastScan = _getLastScanLocal != null ? _getLastScanLocal(app.Id) : DateTime.MinValue;
-                string lastScanText = lastScan == DateTime.MinValue ? "尚无扫描记录" : lastScan.ToString("MM-dd HH:mm:ss");
+                string lastScanText = lastScan == DateTime.MinValue ? "尚无新消息记录" : lastScan.ToString("MM-dd HH:mm:ss");
 
                 DateTime? nextPack = SchedulePackager.GetNextScheduleTimeLocal(app, now);
                 string nextPackText = nextPack.HasValue ? nextPack.Value.ToString("MM-dd HH:mm") : "未设置定时";
@@ -344,9 +351,11 @@ namespace WindowDockHub
                 if (isErr)
                     statusText = "⚠ 异常";
                 else if (isConnected)
-                    statusText = "正常抓取中";
+                    statusText = "已连接 agent-wechat 监听中";
+                else if (!hasTargetGroup)
+                    statusText = "未配置目标群";
                 else
-                    statusText = "未连接";
+                    statusText = "等待连接 agent-wechat";
 
                 detailsSb.AppendFormat("{0}. {1}\r\n", i + 1, winName);
                 detailsSb.AppendFormat("   状态：{0}\r\n", statusText);

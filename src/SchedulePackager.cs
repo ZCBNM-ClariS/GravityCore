@@ -72,8 +72,6 @@ namespace WindowDockHub
 
         private readonly Func<DockConfig> _getConfig;
         private readonly Func<string, ManagedAppState> _getState;
-        private readonly ChatTextCollector _textCollector;
-        private readonly ChatImagePreloader _preloader;
 
         private readonly HashSet<string> _activePromptKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _runningApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -124,14 +122,10 @@ namespace WindowDockHub
 
         public SchedulePackager(
             Func<DockConfig> getConfig,
-            Func<string, ManagedAppState> getState,
-            ChatTextCollector textCollector,
-            ChatImagePreloader preloader)
+            Func<string, ManagedAppState> getState)
         {
             _getConfig = getConfig;
             _getState = getState;
-            _textCollector = textCollector;
-            _preloader = preloader;
         }
 
         public void SyncTimer(bool anyEnabledWithSchedules)
@@ -356,7 +350,7 @@ namespace WindowDockHub
                 ChatCollectorAppConfig colCfg = st.Config.ChatCollector ?? new ChatCollectorAppConfig();
                 string windowName = string.IsNullOrEmpty(st.Config.Name) ? st.Config.ProcessName : st.Config.Name;
                 summary.WindowName = windowName;
-                string safeName = ChatTextCollector.SanitizeFolderName(windowName);
+                string safeName = AgentWeChatClient.SanitizeFolderName(windowName);
                 string archiveDir = ResolveArchiveDirectory(colCfg);
 
                 if (isManual && !suppressToasts)
@@ -364,26 +358,16 @@ namespace WindowDockHub
                     RaiseMailToast(appId, windowName, L.F("toast.pack_started", windowName), false, archiveDir, null);
                 }
 
-                // Step 1: optional gentle preload
-                if (_preloader != null && st.Pane != null && st.Pane.IsValid)
-                {
-                    await _preloader.RunPreloadAsync(appId, colCfg.EnableScrollPreload);
-                }
-
-                // Step 2: one last UIA/OCR scan & wait briefly for file watcher flush
-                if (_textCollector != null)
-                {
-                    await Task.Run(delegate() { _textCollector.ScanWindowNow(appId); });
-                }
+                // Wait briefly for any in-flight media downloads to flush
                 await Task.Delay(500);
 
-                // Adjust query end time so messages captured during Step 1-2 are included
+                // Adjust query end time so messages captured right before pack are included
                 DateTime queryEndLocal = isManual ? DateTime.Now : rangeEndLocal.AddSeconds(15);
                 if (queryEndLocal < rangeEndLocal) queryEndLocal = rangeEndLocal;
 
-                // Step 3: query items in [rangeStartLocal, queryEndLocal]
-                List<StagedChatMessage> msgs = ChatTextCollector.QueryMessagesForRange(appId, rangeStartLocal, queryEndLocal);
-                List<StagedFileRecord> files = ChatFileWatcher.QueryStagedFiles(appId, rangeStartLocal, queryEndLocal);
+                // Query items in [rangeStartLocal, queryEndLocal]
+                List<StagedChatMessage> msgs = AgentWeChatClient.QueryMessagesForRange(appId, rangeStartLocal, queryEndLocal);
+                List<StagedFileRecord> files = AgentWeChatClient.QueryStagedFiles(appId, rangeStartLocal, queryEndLocal);
                 summary.MessageCount = msgs.Count;
 
                 Logger.Info(string.Format(
@@ -393,8 +377,8 @@ namespace WindowDockHub
                     queryEndLocal,
                     msgs.Count,
                     files.Count,
-                    ChatTextCollector.GetMessagesLogPath(appId),
-                    ChatFileWatcher.GetIndexPath(appId)));
+                    AgentWeChatClient.GetMessagesLogPath(appId),
+                    AgentWeChatClient.GetFilesIndexPath(appId)));
 
                 if (msgs.Count == 0 && files.Count == 0)
                 {
@@ -410,11 +394,11 @@ namespace WindowDockHub
                 tempWorkDir = Path.Combine(Path.GetTempPath(), "GravityCorePack_" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(tempWorkDir);
 
-                string stageDir = ChatTextCollector.GetAppStagingDir(appId);
+                string stageDir = AgentWeChatClient.GetAppStagingDir(appId);
                 string rangeTag = string.Format("{0:yyyy-MM-dd_HHmm}-{1:HHmm}", rangeStartLocal, queryEndLocal);
                 string mdFileName = string.Format("chat_log_{0}.md", rangeTag);
                 string mdAbsPath = Path.Combine(tempWorkDir, mdFileName);
-                int mdCount = ChatTextCollector.ExportMarkdownForRange(appId, windowName, rangeStartLocal, queryEndLocal, mdAbsPath);
+                int mdCount = AgentWeChatClient.ExportMarkdownForRange(appId, windowName, rangeStartLocal, queryEndLocal, mdAbsPath);
                 bool hasMd = mdCount > 0 && File.Exists(mdAbsPath) && new FileInfo(mdAbsPath).Length > 0;
                 if (msgs.Count > 0 && !hasMd)
                 {
@@ -706,7 +690,7 @@ namespace WindowDockHub
 
         private static string GetStatePath(string appId)
         {
-            return Path.Combine(ChatTextCollector.GetAppStagingDir(appId), "packager_state.json");
+            return Path.Combine(AgentWeChatClient.GetAppStagingDir(appId), "packager_state.json");
         }
 
         private static PackagerRuntimeState LoadState(string appId)
