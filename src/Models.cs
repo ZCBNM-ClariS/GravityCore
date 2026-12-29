@@ -870,6 +870,19 @@ namespace WindowDockHub
         [DataMember]
         public int ImapPort { get; set; }
 
+        // v1.3.3: Optional Gemini CLI auto-summary plugin for scheduled packaging
+        [DataMember]
+        public bool GeminiCliEnabled { get; set; }
+
+        [DataMember]
+        public string GeminiCliPath { get; set; }
+
+        [DataMember]
+        public string GeminiCliModel { get; set; }
+
+        [DataMember]
+        public string GeminiCliPromptTemplate { get; set; }
+
         public DockConfig()
         {
             Apps = new List<AppItemConfig>();
@@ -937,6 +950,10 @@ namespace WindowDockHub
             MailCommandEnabled = false;
             ImapServer = string.Empty;
             ImapPort = 993;
+            GeminiCliEnabled = false;
+            GeminiCliPath = string.Empty;
+            GeminiCliModel = GeminiCliHelper.DefaultModel;
+            GeminiCliPromptTemplate = GeminiCliHelper.DefaultPromptTemplate;
         }
 
         public static List<HotkeyBindingConfig> CreateDefaultHotkeys()
@@ -1222,7 +1239,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.3.2";
+        public const string AppVersion = "1.3.3";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
@@ -1554,6 +1571,21 @@ namespace WindowDockHub
             if (cfg.ImapPort <= 0 || cfg.ImapPort > 65535)
             {
                 cfg.ImapPort = 993;
+                changed = true;
+            }
+            if (cfg.GeminiCliPath == null)
+            {
+                cfg.GeminiCliPath = string.Empty;
+                changed = true;
+            }
+            if (string.IsNullOrEmpty(cfg.GeminiCliModel))
+            {
+                cfg.GeminiCliModel = GeminiCliHelper.DefaultModel;
+                changed = true;
+            }
+            if (string.IsNullOrEmpty(cfg.GeminiCliPromptTemplate))
+            {
+                cfg.GeminiCliPromptTemplate = GeminiCliHelper.DefaultPromptTemplate;
                 changed = true;
             }
             AppStatusRegistry.LoadRules(cfg.AiStatusRules);

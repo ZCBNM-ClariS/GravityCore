@@ -21,6 +21,8 @@ namespace WindowDockHub
         public int TotalFileCount { get; set; }
         public List<string> ZipPaths { get; set; }
         public string ArchiveDirectory { get; set; }
+        public string SummaryMarkdown { get; set; }
+        public string SummaryFileName { get; set; }
     }
 
     public class MailSendResult
@@ -315,7 +317,8 @@ namespace WindowDockHub
                 msg.Subject = FormatSubject(ctx.WindowName, ctx.StartLocal, ctx.EndLocal, ctx.TotalFileCount, partNo, totalParts);
                 msg.SubjectEncoding = Encoding.UTF8;
                 msg.BodyEncoding = Encoding.UTF8;
-                msg.Body = string.Format(
+                msg.IsBodyHtml = false;
+                string metaBody = string.Format(
                     "引力核 (GravityCore) 自动资料汇总\r\n窗口：{0}\r\n时间范围：{1:yyyy-MM-dd HH:mm} - {2:HH:mm}（本地时间）\r\n文件总数：{3}\r\n附件分包：{4}/{5}\r\n附件名称：{6}\r\n",
                     ctx.WindowName,
                     ctx.StartLocal,
@@ -324,6 +327,26 @@ namespace WindowDockHub
                     partNo,
                     totalParts,
                     Path.GetFileName(zipPath));
+                if (partNo == 1 && !string.IsNullOrEmpty(ctx.SummaryMarkdown))
+                {
+                    string topSummary = GeminiCliHelper.FormatSummaryForMailBody(ctx.SummaryMarkdown, ctx.SummaryFileName);
+                    if (!string.IsNullOrEmpty(topSummary))
+                    {
+                        msg.Body =
+                            "【本时段摘要与表格汇总】\r\n\r\n" +
+                            topSummary +
+                            "\r\n\r\n----------------------------------------\r\n" +
+                            metaBody;
+                    }
+                    else
+                    {
+                        msg.Body = metaBody;
+                    }
+                }
+                else
+                {
+                    msg.Body = metaBody;
+                }
 
                 using (Attachment att = new Attachment(zipPath, "application/zip"))
                 {

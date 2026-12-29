@@ -6,7 +6,7 @@
 
 简体中文 | [English](README_EN.md)
 
-[![Version](https://img.shields.io/badge/version-v1.3.2-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
+[![Version](https://img.shields.io/badge/version-v1.3.3-3B82F6.svg)](https://github.com/ZCBNM-ClariS/GravityCore/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0078D6.svg)](#系统要求)
 [![Framework](https://img.shields.io/badge/.NET-Framework%204.x%20(C%23%205.0)-512BD4.svg)](#从源码构建)
 [![License](https://img.shields.io/badge/license-MIT-22C55E.svg)](LICENSE)

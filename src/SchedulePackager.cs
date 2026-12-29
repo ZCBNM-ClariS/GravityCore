@@ -421,11 +421,53 @@ namespace WindowDockHub
 
                 summary.ImageCount = imgCount;
                 summary.DocCount = docCount;
-                int totalFileCount = payloadEntries.Count + (hasMd ? 1 : 0);
+
+                // Optional Gemini CLI auto-summary (non-blocking, graceful fallback)
+                string summaryFileName = null;
+                string summaryAbsPath = null;
+                string summaryMarkdown = null;
+                bool hasSummary = false;
+                if (cfg.GeminiCliEnabled && hasMd)
+                {
+                    try
+                    {
+                        GeminiSummaryResult aiRes = await GeminiCliHelper.GenerateSummaryAsync(
+                            cfg,
+                            windowName,
+                            rangeStartLocal,
+                            queryEndLocal,
+                            mdAbsPath,
+                            payloadEntries);
+                        if (aiRes != null && aiRes.Success && !string.IsNullOrWhiteSpace(aiRes.SummaryMarkdown))
+                        {
+                            summaryMarkdown = aiRes.SummaryMarkdown.Trim();
+                            summaryFileName = string.Format("summary_{0}.md", rangeTag);
+                            summaryAbsPath = Path.Combine(tempWorkDir, summaryFileName);
+                            string headerLine = string.Format(
+                                "> 引力核 (GravityCore) 自动摘要 · 窗口：{0} · 时段：{1:yyyy-MM-dd HH:mm} - {2:HH:mm} · 模型：{3}\r\n\r\n",
+                                windowName,
+                                rangeStartLocal,
+                                queryEndLocal,
+                                string.IsNullOrEmpty(aiRes.ModelUsed) ? GeminiCliHelper.DefaultModel : aiRes.ModelUsed);
+                            File.WriteAllText(summaryAbsPath, headerLine + summaryMarkdown + "\r\n", new UTF8Encoding(true));
+                            hasSummary = File.Exists(summaryAbsPath) && new FileInfo(summaryAbsPath).Length > 0;
+                        }
+                        else if (aiRes != null && !string.IsNullOrEmpty(aiRes.ErrorMessage))
+                        {
+                            Logger.Info("SchedulePackager: Gemini CLI summary skipped for " + windowName + " (" + aiRes.ErrorMessage + ")");
+                        }
+                    }
+                    catch (Exception aiEx)
+                    {
+                        Logger.Error("SchedulePackager: Gemini CLI summary error for " + windowName, aiEx);
+                    }
+                }
+
+                int totalFileCount = payloadEntries.Count + (hasMd ? 1 : 0) + (hasSummary ? 1 : 0);
                 summary.TotalFileCount = totalFileCount;
 
                 string manifestPath = Path.Combine(tempWorkDir, "manifest.txt");
-                WriteManifest(manifestPath, windowName, rangeStartLocal, rangeEndLocal, msgs.Count, imgCount, docCount, payloadEntries, hasMd ? mdFileName : null);
+                WriteManifest(manifestPath, windowName, rangeStartLocal, rangeEndLocal, msgs.Count, imgCount, docCount, payloadEntries, hasMd ? mdFileName : null, hasSummary ? summaryFileName : null);
 
                 // Step 4: build zip(s) with 20 MB volume protection
                 List<string> savedZips = BuildZipsWithSizeCap(
@@ -434,6 +476,8 @@ namespace WindowDockHub
                     rangeTag,
                     hasMd ? mdFileName : null,
                     hasMd ? mdAbsPath : null,
+                    hasSummary ? summaryFileName : null,
+                    hasSummary ? summaryAbsPath : null,
                     manifestPath,
                     payloadEntries,
                     MaxSingleZipBytes);
@@ -477,6 +521,11 @@ namespace WindowDockHub
                 retryCtx.TotalFileCount = totalFileCount;
                 retryCtx.ZipPaths = savedZips;
                 retryCtx.ArchiveDirectory = archiveDir;
+                if (hasSummary)
+                {
+                    retryCtx.SummaryMarkdown = summaryMarkdown;
+                    retryCtx.SummaryFileName = summaryFileName;
+                }
 
                 MailSendResult mailRes = await GroupMailSender.SendPackageAsync(cfg.ChatMailAuth, retryCtx);
                 if (mailRes.Success)
@@ -532,6 +581,31 @@ namespace WindowDockHub
             List<KeyValuePair<string, string>> payloadEntries,
             long maxZipBytes)
         {
+            return BuildZipsWithSizeCap(
+                archiveDir,
+                safeWindowName,
+                rangeTag,
+                mdEntryName,
+                mdAbsPath,
+                null,
+                null,
+                manifestAbsPath,
+                payloadEntries,
+                maxZipBytes);
+        }
+
+        public static List<string> BuildZipsWithSizeCap(
+            string archiveDir,
+            string safeWindowName,
+            string rangeTag,
+            string mdEntryName,
+            string mdAbsPath,
+            string summaryEntryName,
+            string summaryAbsPath,
+            string manifestAbsPath,
+            List<KeyValuePair<string, string>> payloadEntries,
+            long maxZipBytes)
+        {
             if (!Directory.Exists(archiveDir)) Directory.CreateDirectory(archiveDir);
             List<string> created = new List<string>();
             string baseFile = string.Format("{0}_{1}", safeWindowName, rangeTag);
@@ -539,7 +613,7 @@ namespace WindowDockHub
             // First try single zip
             string singleTemp = Path.Combine(archiveDir, baseFile + ".tmp.zip");
             if (File.Exists(singleTemp)) File.Delete(singleTemp);
-            WriteZip(singleTemp, mdEntryName, mdAbsPath, manifestAbsPath, payloadEntries);
+            WriteZip(singleTemp, mdEntryName, mdAbsPath, summaryEntryName, summaryAbsPath, manifestAbsPath, payloadEntries);
 
             long singleLen = new FileInfo(singleTemp).Length;
             if (singleLen <= maxZipBytes || payloadEntries.Count == 0)
@@ -558,6 +632,7 @@ namespace WindowDockHub
             List<KeyValuePair<string, string>> currentBatch = new List<KeyValuePair<string, string>>();
             long approxRawCap = Math.Max(1024L * 1024L, (long)(maxZipBytes * 0.92));
             long currentBytes = (mdAbsPath != null && File.Exists(mdAbsPath) ? new FileInfo(mdAbsPath).Length : 0) +
+                                (summaryAbsPath != null && File.Exists(summaryAbsPath) ? new FileInfo(summaryAbsPath).Length : 0) +
                                 (manifestAbsPath != null && File.Exists(manifestAbsPath) ? new FileInfo(manifestAbsPath).Length : 0);
 
             for (int i = 0; i < payloadEntries.Count; i++)
@@ -582,7 +657,14 @@ namespace WindowDockHub
             {
                 string partPath = Path.Combine(archiveDir, string.Format("{0}_Part{1}of{2}.zip", baseFile, p + 1, batches.Count));
                 if (File.Exists(partPath)) File.Delete(partPath);
-                WriteZip(partPath, p == 0 ? mdEntryName : null, p == 0 ? mdAbsPath : null, manifestAbsPath, batches[p]);
+                WriteZip(
+                    partPath,
+                    p == 0 ? mdEntryName : null,
+                    p == 0 ? mdAbsPath : null,
+                    p == 0 ? summaryEntryName : null,
+                    p == 0 ? summaryAbsPath : null,
+                    manifestAbsPath,
+                    batches[p]);
                 created.Add(partPath);
             }
             return created;
@@ -592,12 +674,18 @@ namespace WindowDockHub
             string zipPath,
             string mdEntryName,
             string mdAbsPath,
+            string summaryEntryName,
+            string summaryAbsPath,
             string manifestAbsPath,
             List<KeyValuePair<string, string>> entries)
         {
             using (FileStream fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None))
             using (ZipArchive zip = new ZipArchive(fs, ZipArchiveMode.Create, false, Encoding.UTF8))
             {
+                if (!string.IsNullOrEmpty(summaryEntryName) && !string.IsNullOrEmpty(summaryAbsPath) && File.Exists(summaryAbsPath))
+                {
+                    zip.CreateEntryFromFile(summaryAbsPath, summaryEntryName, CompressionLevel.Optimal);
+                }
                 if (!string.IsNullOrEmpty(mdEntryName) && !string.IsNullOrEmpty(mdAbsPath) && File.Exists(mdAbsPath))
                 {
                     zip.CreateEntryFromFile(mdAbsPath, mdEntryName, CompressionLevel.Optimal);
@@ -628,7 +716,8 @@ namespace WindowDockHub
             int imgCount,
             int docCount,
             List<KeyValuePair<string, string>> entries,
-            string mdEntryName)
+            string mdEntryName,
+            string summaryEntryName)
         {
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat("GravityCore v{0} Archive Manifest\r\n", ConfigStore.AppVersion);
@@ -638,7 +727,9 @@ namespace WindowDockHub
             sb.AppendFormat("Messages: {0}\r\n", msgCount);
             sb.AppendFormat("Images: {0}\r\n", imgCount);
             sb.AppendFormat("Files: {0}\r\n", docCount);
+            if (!string.IsNullOrEmpty(summaryEntryName)) sb.AppendFormat("Summary: {0}\r\n", summaryEntryName);
             sb.AppendLine("--- Entries ---");
+            if (!string.IsNullOrEmpty(summaryEntryName)) sb.AppendLine(summaryEntryName);
             if (!string.IsNullOrEmpty(mdEntryName)) sb.AppendLine(mdEntryName);
             for (int i = 0; i < entries.Count; i++)
             {

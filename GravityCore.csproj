@@ -76,6 +76,7 @@
     <Compile Include="src\TrayToastWindow.cs" />
     <Compile Include="src\AgentWeChatClient.cs" />
     <Compile Include="src\AgentWeChatPane.cs" />
+    <Compile Include="src\GeminiCliHelper.cs" />
     <Compile Include="src\GroupMailSender.cs" />
     <Compile Include="src\SchedulePackager.cs" />
     <Compile Include="src\StatusHeartbeatMailer.cs" />

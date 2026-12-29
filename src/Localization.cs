@@ -518,6 +518,22 @@ namespace WindowDockHub
             Add("cc.saved", "收集与远程控制设置已保存", "Control settings saved");
             Add("cc.invalid_time", "时间格式需为 HH:mm（已自动修正为默认值）", "Time must be HH:mm (reverted to default)");
 
+            // Optional Gemini CLI auto-summary plugin (v1.3.3)
+            Add("gemini_cli.sec_title", "Gemini CLI 打包自动摘要（可选）", "Gemini CLI Auto-Summary (Optional)");
+            Add("gemini_cli.enable", "打包前自动生成本时段摘要与表格汇总", "Auto-generate summary & tables before zipping");
+            Add("gemini_cli.enable_desc", "仅喂入纯文本聊天记录及 ≤64KB 小体积文本/表格；默认关闭，未安装 CLI 时零开销且绝不阻塞打包。", "Feeds chat text & small (<=64KB) text/CSV files only. Off by default; zero overhead and never blocks packaging.");
+            Add("gemini_cli.path_lbl", "CLI 可执行文件路径（留空默认探测 gemini-api / gemini-api-cli）", "CLI Executable Path (blank auto-probes gemini-api / gemini-api-cli)");
+            Add("gemini_cli.browse", "浏览…", "Browse…");
+            Add("gemini_cli.model_lbl", "模型名称（默认轻量 Flash 省额度）", "Model Name (lightweight Flash default)");
+            Add("gemini_cli.prompt_lbl", "摘要提示词模板（通过 UTF-8 标准输入传递）", "Summary Prompt Template (passed via UTF-8 stdin)");
+            Add("gemini_cli.save_btn", "保存摘要设置", "Save Summary Settings");
+            Add("gemini_cli.check_btn", "检测 CLI", "Check CLI");
+            Add("gemini_cli.checking", "正在检测本地 Gemini CLI…", "Checking local Gemini CLI…");
+            Add("gemini_cli.reset_btn", "恢复默认提示词", "Reset Default Prompt");
+            Add("gemini_cli.saved", "Gemini CLI 摘要设置已保存", "Gemini CLI summary settings saved");
+            Add("gemini_cli.reset_done", "已恢复默认提示词模板并保存", "Default prompt template restored and saved");
+            Add("gemini_cli.auth_note", "认证方式完全复用本机 gemini-api 环境变量或系统密钥链（GEMINI_API_KEY / gemini-api configure）。", "Authentication reuses your local gemini-api environment variable or OS keychain.");
+
             // Collector & status notifications (v1.2.5: embedded app tray toast forwarding removed)
         }
 

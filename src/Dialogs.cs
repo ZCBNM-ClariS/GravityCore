@@ -628,6 +628,7 @@ namespace WindowDockHub
         {
             stack.Children.Add(ChatCollectorUi.BuildGlobalMailAuthSection(_manager, Palette, this));
             stack.Children.Add(ChatCollectorUi.BuildChatCollectionControlSection(_manager, Palette, this));
+            stack.Children.Add(ChatCollectorUi.BuildGeminiCliSummarySection(_manager, Palette, this));
         }
 
         private void BuildUpdatesAndAboutCategory(StackPanel stack)

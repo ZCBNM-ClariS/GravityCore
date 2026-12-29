@@ -833,6 +833,256 @@ namespace WindowDockHub
             return card;
         }
 
+        public static Border BuildGeminiCliSummarySection(WindowDockManager manager, UiPalette palette, Window owner)
+        {
+            DockConfig cfg = manager.Config;
+            if (cfg.GeminiCliPath == null) cfg.GeminiCliPath = string.Empty;
+            if (string.IsNullOrEmpty(cfg.GeminiCliModel)) cfg.GeminiCliModel = GeminiCliHelper.DefaultModel;
+            if (string.IsNullOrEmpty(cfg.GeminiCliPromptTemplate)) cfg.GeminiCliPromptTemplate = GeminiCliHelper.DefaultPromptTemplate;
+
+            Border card = new Border();
+            card.Background = palette.Muted;
+            card.BorderBrush = palette.Divider;
+            card.BorderThickness = new Thickness(1);
+            card.CornerRadius = new CornerRadius(12);
+            card.Padding = new Thickness(14, 12, 14, 12);
+            card.Margin = new Thickness(0, 0, 0, 12);
+
+            StackPanel sp = new StackPanel();
+
+            TextBlock header = new TextBlock();
+            header.Text = L.T("gemini_cli.sec_title");
+            header.FontSize = 13.5;
+            header.FontWeight = FontWeights.SemiBold;
+            header.Foreground = palette.Accent;
+            header.Margin = new Thickness(0, 0, 0, 8);
+            sp.Children.Add(header);
+
+            // Top enable switch row
+            Border enableRow = new Border();
+            enableRow.CornerRadius = new CornerRadius(10);
+            enableRow.Background = palette.Paper;
+            enableRow.BorderBrush = palette.Divider;
+            enableRow.BorderThickness = new Thickness(1);
+            enableRow.Padding = new Thickness(10, 9, 10, 9);
+            enableRow.Cursor = Cursors.Hand;
+
+            DockPanel enableDp = new DockPanel();
+            ChatSwitch enableSw = new ChatSwitch(cfg.GeminiCliEnabled, palette);
+            enableSw.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(enableSw, Dock.Right);
+            enableDp.Children.Add(enableSw);
+
+            StackPanel enableTextSp = new StackPanel();
+            enableTextSp.Margin = new Thickness(0, 0, 10, 0);
+            TextBlock enableTitle = new TextBlock();
+            enableTitle.Text = L.T("gemini_cli.enable");
+            enableTitle.FontSize = 12.6;
+            enableTitle.FontWeight = FontWeights.SemiBold;
+            enableTitle.Foreground = palette.Ink;
+            enableTextSp.Children.Add(enableTitle);
+
+            TextBlock enableDesc = new TextBlock();
+            enableDesc.Text = L.T("gemini_cli.enable_desc");
+            enableDesc.FontSize = 10.8;
+            enableDesc.Foreground = palette.Minor;
+            enableDesc.TextWrapping = TextWrapping.Wrap;
+            enableDesc.Margin = new Thickness(0, 2, 0, 0);
+            enableTextSp.Children.Add(enableDesc);
+            enableDp.Children.Add(enableTextSp);
+            enableRow.Child = enableDp;
+            sp.Children.Add(enableRow);
+
+            // Expandable detail container
+            StackPanel detailSp = new StackPanel();
+            detailSp.Margin = new Thickness(0, 8, 0, 0);
+            detailSp.Visibility = cfg.GeminiCliEnabled ? Visibility.Visible : Visibility.Collapsed;
+
+            Border innerCard = new Border();
+            innerCard.Background = palette.Paper;
+            innerCard.BorderBrush = palette.Divider;
+            innerCard.BorderThickness = new Thickness(1);
+            innerCard.CornerRadius = new CornerRadius(10);
+            innerCard.Padding = new Thickness(10, 9, 10, 10);
+
+            StackPanel innerSp = new StackPanel();
+
+            // CLI path
+            innerSp.Children.Add(CreateMiniLabel(L.T("gemini_cli.path_lbl"), palette));
+            DockPanel pathRow = new DockPanel();
+            pathRow.Margin = new Thickness(0, 0, 0, 4);
+            TextBox pathTb = CreateInput(cfg.GeminiCliPath ?? string.Empty, palette);
+            pathTb.ToolTip = L.T("gemini_cli.path_lbl");
+            Button browseBtn = UiFactory.PillButton(L.T("gemini_cli.browse"), palette, false, false);
+            browseBtn.Height = 28;
+            browseBtn.FontSize = 11.2;
+            browseBtn.Padding = new Thickness(10, 2, 10, 2);
+            browseBtn.Margin = new Thickness(6, 0, 0, 0);
+            browseBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                Microsoft.Win32.OpenFileDialog dlg = new Microsoft.Win32.OpenFileDialog();
+                dlg.Title = L.T("gemini_cli.path_lbl");
+                dlg.Filter = "CLI 可执行文件 (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|所有文件 (*.*)|*.*";
+                dlg.CheckFileExists = true;
+                bool? ok = dlg.ShowDialog(owner);
+                if (ok == true && !string.IsNullOrEmpty(dlg.FileName))
+                {
+                    pathTb.Text = dlg.FileName;
+                }
+            };
+            DockPanel.SetDock(browseBtn, Dock.Right);
+            pathRow.Children.Add(browseBtn);
+            pathRow.Children.Add(pathTb);
+            innerSp.Children.Add(pathRow);
+
+            // Model name
+            innerSp.Children.Add(CreateMiniLabel(L.T("gemini_cli.model_lbl"), palette));
+            TextBox modelTb = CreateInput(string.IsNullOrEmpty(cfg.GeminiCliModel) ? GeminiCliHelper.DefaultModel : cfg.GeminiCliModel, palette);
+            modelTb.Margin = new Thickness(0, 0, 0, 4);
+            innerSp.Children.Add(modelTb);
+
+            // Prompt template
+            innerSp.Children.Add(CreateMiniLabel(L.T("gemini_cli.prompt_lbl"), palette));
+            TextBox promptTb = new TextBox();
+            promptTb.Text = string.IsNullOrEmpty(cfg.GeminiCliPromptTemplate) ? GeminiCliHelper.DefaultPromptTemplate : cfg.GeminiCliPromptTemplate;
+            promptTb.Height = 112;
+            promptTb.FontSize = 11.6;
+            promptTb.Padding = new Thickness(8, 6, 8, 6);
+            promptTb.AcceptsReturn = true;
+            promptTb.TextWrapping = TextWrapping.Wrap;
+            promptTb.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            promptTb.VerticalContentAlignment = VerticalAlignment.Top;
+            promptTb.Margin = new Thickness(0, 0, 0, 6);
+            innerSp.Children.Add(promptTb);
+
+            TextBlock authNote = new TextBlock();
+            authNote.Text = L.T("gemini_cli.auth_note");
+            authNote.FontSize = 10.6;
+            authNote.Foreground = palette.Minor;
+            authNote.TextWrapping = TextWrapping.Wrap;
+            authNote.Margin = new Thickness(0, 0, 0, 6);
+            innerSp.Children.Add(authNote);
+
+            TextBlock statusTb = new TextBlock();
+            statusTb.FontSize = 11.1;
+            statusTb.Foreground = palette.Minor;
+            statusTb.TextWrapping = TextWrapping.Wrap;
+            statusTb.Margin = new Thickness(0, 0, 0, 6);
+            innerSp.Children.Add(statusTb);
+
+            Action saveFields = delegate()
+            {
+                cfg.GeminiCliEnabled = enableSw.IsOn;
+                cfg.GeminiCliPath = (pathTb.Text ?? string.Empty).Trim();
+                string m = (modelTb.Text ?? string.Empty).Trim();
+                cfg.GeminiCliModel = string.IsNullOrEmpty(m) ? GeminiCliHelper.DefaultModel : m;
+                string p = (promptTb.Text ?? string.Empty).Trim();
+                cfg.GeminiCliPromptTemplate = string.IsNullOrEmpty(p) ? GeminiCliHelper.DefaultPromptTemplate : p;
+                modelTb.Text = cfg.GeminiCliModel;
+                promptTb.Text = cfg.GeminiCliPromptTemplate;
+                manager.SaveConfigChanges();
+            };
+
+            WrapPanel btnRow = new WrapPanel();
+
+            Button saveBtn = UiFactory.PillButton(L.T("gemini_cli.save_btn"), palette, true, false);
+            saveBtn.Height = 28;
+            saveBtn.FontSize = 11.4;
+            saveBtn.Padding = new Thickness(12, 3, 12, 3);
+            saveBtn.Margin = new Thickness(0, 0, 8, 4);
+            saveBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                saveFields();
+                statusTb.Foreground = palette.Indicator;
+                statusTb.Text = L.T("gemini_cli.saved");
+            };
+            btnRow.Children.Add(saveBtn);
+
+            Button checkBtn = UiFactory.PillButton(L.T("gemini_cli.check_btn"), palette, false, false);
+            checkBtn.Height = 28;
+            checkBtn.FontSize = 11.4;
+            checkBtn.Padding = new Thickness(12, 3, 12, 3);
+            checkBtn.Margin = new Thickness(0, 0, 8, 4);
+            checkBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                saveFields();
+                checkBtn.IsEnabled = false;
+                statusTb.Foreground = palette.Minor;
+                statusTb.Text = L.T("gemini_cli.checking");
+                string checkPath = cfg.GeminiCliPath;
+                GeminiCliHelper.CheckCliAsync(checkPath).ContinueWith(delegate(Task<GeminiCliCheckResult> t)
+                {
+                    owner.Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        checkBtn.IsEnabled = true;
+                        GeminiCliCheckResult res = (!t.IsFaulted && t.Result != null) ? t.Result : null;
+                        if (res == null)
+                        {
+                            statusTb.Foreground = palette.Danger;
+                            statusTb.Text = "检测异常：" + (t.Exception != null ? t.Exception.Message : "Unknown error");
+                            return;
+                        }
+                        if (!res.Found)
+                        {
+                            statusTb.Foreground = palette.Danger;
+                            statusTb.Text = "未找到 CLI：" + res.ErrorMessage;
+                            return;
+                        }
+                        if (!string.IsNullOrEmpty(res.ErrorMessage))
+                        {
+                            statusTb.Foreground = palette.Danger;
+                            statusTb.Text = "已定位 " + res.ExecutablePath + "，但执行异常：" + res.ErrorMessage;
+                            return;
+                        }
+                        statusTb.Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
+                        statusTb.Text = string.Format(
+                            "已找到：{0}\r\n版本：{1} · 认证：{2}",
+                            res.ExecutablePath,
+                            string.IsNullOrEmpty(res.VersionText) ? "-" : res.VersionText,
+                            string.IsNullOrEmpty(res.AuthText) ? "-" : res.AuthText);
+                    }));
+                });
+            };
+            btnRow.Children.Add(checkBtn);
+
+            Button resetBtn = UiFactory.PillButton(L.T("gemini_cli.reset_btn"), palette, false, false);
+            resetBtn.Height = 28;
+            resetBtn.FontSize = 11.4;
+            resetBtn.Padding = new Thickness(12, 3, 12, 3);
+            resetBtn.Margin = new Thickness(0, 0, 0, 4);
+            resetBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                promptTb.Text = GeminiCliHelper.DefaultPromptTemplate;
+                saveFields();
+                statusTb.Foreground = palette.Indicator;
+                statusTb.Text = L.T("gemini_cli.reset_done");
+            };
+            btnRow.Children.Add(resetBtn);
+
+            innerSp.Children.Add(btnRow);
+            innerCard.Child = innerSp;
+            detailSp.Children.Add(innerCard);
+            sp.Children.Add(detailSp);
+
+            Action<bool> applyToggle = delegate(bool isOn)
+            {
+                cfg.GeminiCliEnabled = isOn;
+                detailSp.Visibility = isOn ? Visibility.Visible : Visibility.Collapsed;
+                manager.SaveConfigChanges();
+            };
+
+            enableSw.Toggled += applyToggle;
+            enableRow.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (e.OriginalSource == enableSw) return;
+                enableSw.IsOn = !enableSw.IsOn;
+                applyToggle(enableSw.IsOn);
+            };
+
+            card.Child = sp;
+            return card;
+        }
+
         internal static TextBlock CreateMiniLabel(string text, UiPalette p)
         {
             TextBlock tb = new TextBlock();
