@@ -925,6 +925,22 @@ namespace WindowDockHub
         [DataMember]
         public string GeminiCliPromptTemplate { get; set; }
 
+        // v1.4.4: Dual-layer IME fallback & floating input bar
+        [DataMember]
+        public bool EnableFloatingImeFallback { get; set; }
+
+        [DataMember]
+        public bool FloatingImeAutoSend { get; set; }
+
+        [DataMember]
+        public bool FloatingImeInitialized { get; set; }
+
+        [DataMember]
+        public double FloatingImeCustomX { get; set; }
+
+        [DataMember]
+        public double FloatingImeCustomY { get; set; }
+
         public bool IsAppAutoDoNotDisturb(AppItemConfig app)
         {
             return ChatCollectionFeatureEnabled &&
@@ -1017,6 +1033,11 @@ namespace WindowDockHub
             GeminiCliPath = string.Empty;
             GeminiCliModel = GeminiCliHelper.DefaultModel;
             GeminiCliPromptTemplate = GeminiCliHelper.DefaultPromptTemplate;
+            EnableFloatingImeFallback = true;
+            FloatingImeAutoSend = false;
+            FloatingImeInitialized = true;
+            FloatingImeCustomX = -1;
+            FloatingImeCustomY = -1;
         }
 
         public static List<HotkeyBindingConfig> CreateDefaultHotkeys()
@@ -1030,6 +1051,7 @@ namespace WindowDockHub
             list.Add(new HotkeyBindingConfig("ToggleSidebar", "Alt", "B"));
             list.Add(new HotkeyBindingConfig("OpenSettings", "Alt", "OemComma"));
             list.Add(new HotkeyBindingConfig("JumpUnread", "Alt", "U"));
+            list.Add(new HotkeyBindingConfig("ToggleFloatingIme", "Alt", "I"));
             return list;
         }
     }
@@ -1302,7 +1324,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.4.2";
+        public const string AppVersion = "1.4.4";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";
@@ -1520,6 +1542,28 @@ namespace WindowDockHub
             if (cfg.Hotkeys == null || cfg.Hotkeys.Count == 0)
             {
                 cfg.Hotkeys = DockConfig.CreateDefaultHotkeys();
+                changed = true;
+            }
+            if (!cfg.FloatingImeInitialized)
+            {
+                cfg.EnableFloatingImeFallback = true;
+                cfg.FloatingImeAutoSend = false;
+                cfg.FloatingImeCustomX = -1;
+                cfg.FloatingImeCustomY = -1;
+                cfg.FloatingImeInitialized = true;
+                bool hasImeHk = false;
+                for (int i = 0; i < cfg.Hotkeys.Count; i++)
+                {
+                    if (cfg.Hotkeys[i] != null && string.Equals(cfg.Hotkeys[i].ActionId, "ToggleFloatingIme", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasImeHk = true;
+                        break;
+                    }
+                }
+                if (!hasImeHk)
+                {
+                    cfg.Hotkeys.Add(new HotkeyBindingConfig("ToggleFloatingIme", "Alt", "I"));
+                }
                 changed = true;
             }
             if (!cfg.RadialMenuEnabledInitialized)

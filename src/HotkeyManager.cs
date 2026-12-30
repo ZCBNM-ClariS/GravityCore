@@ -19,6 +19,7 @@ namespace WindowDockHub
         public const string ActToggleSidebar = "ToggleSidebar";
         public const string ActOpenSettings = "OpenSettings";
         public const string ActJumpUnread = "JumpUnread";
+        public const string ActToggleFloatingIme = "ToggleFloatingIme";
 
         private readonly Dictionary<int, string> _idToAction = new Dictionary<int, string>();
         private readonly List<string> _failedBindings = new List<string>();
@@ -33,6 +34,12 @@ namespace WindowDockHub
         private Func<bool> _shouldAllowLocalRadial;
         private Action<int, int, bool> _onRadialTrigger; // screenX, screenY, isRelease
         private Action _onAltReleased;
+        private Action<uint> _onTypingKeyObserved;
+
+        public void SetTypingKeyObserver(Action<uint> observer)
+        {
+            _onTypingKeyObserved = observer;
+        }
 
         private bool _radialActive;
         private bool _altDown;
@@ -200,10 +207,27 @@ namespace WindowDockHub
                 // Never intercept or interfere with Shift / IME composition keys
                 if (kb.vkCode == NativeMethods.VK_SHIFT ||
                     kb.vkCode == NativeMethods.VK_LSHIFT ||
-                    kb.vkCode == NativeMethods.VK_RSHIFT ||
-                    kb.vkCode == NativeMethods.VK_PROCESSKEY)
+                    kb.vkCode == NativeMethods.VK_RSHIFT)
                 {
                     return NativeMethods.CallNextHookEx(_keyHook, nCode, wParam, lParam);
+                }
+                if (kb.vkCode == NativeMethods.VK_PROCESSKEY)
+                {
+                    if (msg == NativeMethods.WM_KEYDOWN && _onTypingKeyObserved != null)
+                    {
+                        _onTypingKeyObserved(kb.vkCode);
+                    }
+                    return NativeMethods.CallNextHookEx(_keyHook, nCode, wParam, lParam);
+                }
+                if (msg == NativeMethods.WM_KEYDOWN && _onTypingKeyObserved != null && kb.vkCode >= 0x41 && kb.vkCode <= 0x5A)
+                {
+                    bool ctrlDown = (NativeMethods.GetAsyncKeyState(0x11) & 0x8000) != 0;
+                    bool altDown = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_MENU) & 0x8000) != 0;
+                    bool winDown = ((NativeMethods.GetAsyncKeyState(0x5B) & 0x8000) != 0) || ((NativeMethods.GetAsyncKeyState(0x5C) & 0x8000) != 0);
+                    if (!ctrlDown && !altDown && !winDown)
+                    {
+                        _onTypingKeyObserved(kb.vkCode);
+                    }
                 }
                 bool isAltKey = (kb.vkCode == NativeMethods.VK_LMENU || kb.vkCode == NativeMethods.VK_RMENU || kb.vkCode == NativeMethods.VK_MENU);
                 if (isAltKey)
@@ -233,6 +257,7 @@ namespace WindowDockHub
             if (actionId == ActToggleSidebar) return L.T("hk.toggle_sidebar");
             if (actionId == ActOpenSettings) return L.T("hk.open_settings");
             if (actionId == ActJumpUnread) return L.T("hk.jump_unread");
+            if (actionId == ActToggleFloatingIme) return L.T("hk.toggle_floating_ime");
             return actionId;
         }
 

@@ -146,6 +146,7 @@ $sources = @(
     (Join-Path $root 'src\HotkeySettingsDialog.cs'),
     (Join-Path $root 'src\UpdateDialog.cs'),
     (Join-Path $root 'src\SplitPickerDialog.cs'),
+    (Join-Path $root 'src\FloatingImeBar.cs'),
     (Join-Path $root 'src\SidebarWindow.cs'),
     (Join-Path $root 'src\Program.cs')
 )

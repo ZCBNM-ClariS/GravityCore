@@ -107,6 +107,26 @@ namespace WindowDockHub
         private TextBlock _vacantTitle;
         private TextBlock _vacantSub;
 
+        private Border _captureBarBorder;
+        private Ellipse _captureStatusDot;
+        private TextBlock _captureStatusLabel;
+        private TextBlock _captureSepDot;
+        private TextBlock _captureStatsText;
+        private TextBlock _capturePeriodText;
+        private Button _capturePackBtn;
+        private Button _captureImeBtn;
+        private DispatcherTimer _captureStatsTimer;
+        private string _captureBarAppId;
+        private int _captureStatsToken;
+        private ChatCaptureStatsSnapshot _lastCaptureSnap;
+
+        private FloatingImeBar _floatingImeBar;
+        private string _floatingImeTargetAppId;
+        private DateTime _lastImeCheckUtc = DateTime.MinValue;
+        private DateTime _imeFallbackCooldownUntilUtc = DateTime.MinValue;
+        private int _consecutiveImeFailCount;
+        private string _lastImeFailAppId;
+
         private SplitModePopover _splitPopover;
         private DispatcherTimer _splitPopoverHideTimer;
         private bool _hoverSplitBtn;
@@ -254,6 +274,16 @@ namespace WindowDockHub
                 if (!_hoverEdgeOrRail && !_hoverSplitBtn && !_hoverSplitPopover && !_isAnyModalOpen && !_isContextMenuOpen && !_isHoverRailDragging)
                 {
                     HideHoverRail();
+                }
+            };
+
+            _captureStatsTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+            _captureStatsTimer.Interval = TimeSpan.FromSeconds(4);
+            _captureStatsTimer.Tick += delegate(object s, EventArgs e)
+            {
+                if (!string.IsNullOrEmpty(_captureBarAppId))
+                {
+                    RequestCaptureStatsRefresh(_captureBarAppId);
                 }
             };
 
@@ -540,6 +570,9 @@ namespace WindowDockHub
             Grid.SetColumnSpan(_webViewHostCanvas, 2);
             _hostGrid.Children.Add(_webViewHostCanvas);
 
+            _captureBarBorder = BuildCaptureStatsBar();
+            _webViewHostCanvas.Children.Add(_captureBarBorder);
+
             _snapPreviewOverlay = new Border();
             _snapPreviewOverlay.Background = new SolidColorBrush(Color.FromArgb(65, 96, 165, 250));
             _snapPreviewOverlay.BorderBrush = new SolidColorBrush(Color.FromArgb(200, 96, 165, 250));
@@ -734,6 +767,8 @@ namespace WindowDockHub
                 _splitDividerHairline.Background = _palette.IsDark ? UiPalette.Brush("#2A2F3D") : UiPalette.Brush("#CBD5E1");
             if (_splitSwapOverlay != null)
                 _splitSwapOverlay.ApplyPaletteAndText(_palette);
+            if (_floatingImeBar != null)
+                _floatingImeBar.ApplyPalette(_palette, _manager.Config.FloatingImeAutoSend);
 
             int embeddedCount = 0;
             for (int i = 0; i < _manager.Apps.Count; i++)
@@ -752,6 +787,7 @@ namespace WindowDockHub
                 _vacantSub.Text = "点击左侧应用图标启动，或点「+」添加更多桌面软件。";
             }
             SyncSplitChromeOverlays();
+            SyncCaptureStatsBarLayout();
 
             ApplyGlassBackdropNow();
 
@@ -1006,6 +1042,7 @@ namespace WindowDockHub
         private void ShowSplitOverlayForApp(string appId)
         {
             if (string.IsNullOrEmpty(appId)) return;
+            if (_manager.IsSplitDisabledForApp(appId)) return;
             if (!string.IsNullOrEmpty(_splitHoverVisibleAppId) && _splitHoverVisibleAppId != appId)
             {
                 HideSplitOverlayForApp(_splitHoverVisibleAppId, false);
@@ -1223,7 +1260,7 @@ namespace WindowDockHub
                     {
                         _splitHoverHideTimer.Stop();
                     }
-                    else
+                    else if (!_manager.IsSplitDisabledForApp(captured.Config.Id))
                     {
                         _splitHoverHideTimer.Stop();
                         _splitHoverCandidateAppId = captured.Config.Id;
@@ -1281,7 +1318,7 @@ namespace WindowDockHub
                         bool outsideSidebar = _manager.IsSidebarOnRight
                             ? (hostPt.X < _hostGrid.ActualWidth - sbW - 12.0)
                             : (hostPt.X > sbW + 12.0);
-                        if (outsideSidebar && _hostGrid.ActualWidth > sbW + 80.0)
+                        if (outsideSidebar && _hostGrid.ActualWidth > sbW + 80.0 && !_manager.IsSplitDisabledForApp(_dragAppId))
                         {
                             _dragIsSnapOut = true;
                             _dragInsertLine.Visibility = Visibility.Collapsed;
@@ -2021,15 +2058,6 @@ namespace WindowDockHub
                         delegate() { _manager.OpenWebAppDevTools(st.Config.Id); }));
                 }
                 items.Add(ContextMenuEntry.Divider());
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.refresh_ime"),
-                    VectorIcons.RestartIcon(_palette.RailIcon, 14),
-                    false,
-                    delegate()
-                    {
-                        _manager.RefreshAppInputFocus(st.Config.Id);
-                        ShowStatusBanner(L.T("toast.ime_refreshed"));
-                    }));
                 items.Add(ContextMenuEntry.Item("宽屏与设置…", VectorIcons.SettingsGearIcon(_palette.RailIcon), false, delegate() { OpenSettingsDialog(); }));
                 items.Add(ContextMenuEntry.Item("窗口管理", VectorIcons.MenuWindowIcon(_palette.RailIcon), false, delegate() { OpenManageDialog(); }));
                 items.Add(ContextMenuEntry.Divider());
@@ -2055,13 +2083,12 @@ namespace WindowDockHub
                     false,
                     delegate() { _manager.AttachOrReconnectApp(st.Config.Id); }));
                 winSub.Add(ContextMenuEntry.Item(
-                    L.T("menu.refresh_ime"),
-                    VectorIcons.RestartIcon(_palette.RailIcon, 14),
+                    L.T("imebar.menu_open"),
+                    VectorIcons.MenuWindowIcon(_palette.Accent),
                     false,
                     delegate()
                     {
-                        _manager.RefreshAppInputFocus(st.Config.Id);
-                        ShowStatusBanner(L.T("toast.ime_refreshed"));
+                        ShowFloatingImeBarForApp(st.Config.Id);
                     }));
                 if (role == WindowRole.Chat)
                 {
@@ -2448,6 +2475,17 @@ namespace WindowDockHub
                     UpdateDrawerButtonVisual(_manager.IsRailExpanded);
                 }));
             };
+            _manager.ChatCollector.CaptureStatsChanged += delegate(string changedAppId)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    if (!string.IsNullOrEmpty(_captureBarAppId) &&
+                        (string.IsNullOrEmpty(changedAppId) || string.Equals(changedAppId, _captureBarAppId, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        RequestCaptureStatsRefresh(_captureBarAppId);
+                    }
+                }));
+            };
             _manager.ChatCollector.SchedulePromptRequested += delegate(SchedulePromptEventArgs args)
             {
                 Dispatcher.BeginInvoke(new Action(delegate()
@@ -2654,7 +2692,20 @@ namespace WindowDockHub
 
         private void OnManagerStateChanged()
         {
-            Dispatcher.BeginInvoke(new Action(delegate() { RebuildVisuals(); }));
+            Dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (!string.Equals(_lastImeFailAppId, _manager.ActiveAppId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _consecutiveImeFailCount = 0;
+                    _lastImeFailAppId = _manager.ActiveAppId;
+                    if (_floatingImeBar != null && _floatingImeBar.IsVisible &&
+                        !string.Equals(_floatingImeTargetAppId, _manager.ActiveAppId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _floatingImeBar.HideSilently(false);
+                    }
+                }
+                RebuildVisuals();
+            }));
         }
 
         private void OnWorkStatusChanged()
@@ -2788,11 +2839,172 @@ namespace WindowDockHub
                     delegate() { return IsActive; },
                     OnRadialTriggerFromHook,
                     OnAltReleasedFromHook);
+                _hotkeys.SetTypingKeyObserver(OnTypingKeyObservedFromHook);
             }
             catch (Exception ex)
             {
                 Logger.Error("Failed to register hotkeys", ex);
             }
+        }
+
+        private void OnTypingKeyObservedFromHook(uint vkCode)
+        {
+            if (_exiting || !_manager.Config.EnableFloatingImeFallback) return;
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastImeCheckUtc).TotalMilliseconds < 350.0) return;
+            _lastImeCheckUtc = now;
+
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate()
+            {
+                EvaluateChatImeHealthOnTyping();
+            }));
+        }
+
+        private void EvaluateChatImeHealthOnTyping()
+        {
+            if (_exiting || _isAnyModalOpen || !IsVisible || WindowState == WindowState.Minimized) return;
+            if (!_manager.Config.EnableFloatingImeFallback) return;
+            if (_floatingImeBar != null && _floatingImeBar.IsVisible) return;
+
+            ManagedAppState active = _manager.GetActiveEmbeddedAppState();
+            if (!_manager.IsChatAppForImeFallback(active))
+            {
+                _consecutiveImeFailCount = 0;
+                return;
+            }
+
+            IntPtr hostHwnd = new WindowInteropHelper(this).Handle;
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            if (fg != hostHwnd && fg != active.Pane.ChildHwnd && !NativeMethods.IsChild(hostHwnd, fg))
+                return;
+
+            if (!string.Equals(_lastImeFailAppId, active.Config.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                _consecutiveImeFailCount = 0;
+                _lastImeFailAppId = active.Config.Id;
+            }
+
+            bool focusInvalid;
+            bool caretOutOfBounds;
+            bool immFixed;
+            bool anomalous = active.Pane.CheckAndRepairImeState(out focusInvalid, out caretOutOfBounds, out immFixed);
+            if (!anomalous)
+            {
+                _consecutiveImeFailCount = 0;
+                return;
+            }
+
+            _consecutiveImeFailCount++;
+            if (_consecutiveImeFailCount >= 3 && DateTime.UtcNow >= _imeFallbackCooldownUntilUtc)
+            {
+                _consecutiveImeFailCount = 0;
+                Logger.Info("FloatingImeBar auto-opened for " + active.Config.Name +
+                            " (focusInvalid=" + focusInvalid + ", caretOOB=" + caretOutOfBounds + ", immFixed=" + immFixed + ")");
+                ShowFloatingImeBarForApp(active.Config.Id);
+            }
+        }
+
+        private void ToggleFloatingImeBar()
+        {
+            if (_floatingImeBar != null && _floatingImeBar.IsVisible)
+            {
+                _floatingImeBar.CancelAndHide();
+                return;
+            }
+            ManagedAppState active = _manager.GetActiveEmbeddedAppState();
+            if (active == null)
+            {
+                ShowStatusBanner(L.T("imebar.no_embedded"));
+                return;
+            }
+            ShowFloatingImeBarForApp(active.Config.Id);
+        }
+
+        private void ShowFloatingImeBarForApp(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return;
+            ManagedAppState target = _manager.GetAppState(appId);
+            if (target == null || target.Config == null || target.Config.IsWebView || target.Pane == null || !target.Pane.IsValid)
+            {
+                ShowStatusBanner(L.T("imebar.no_embedded"));
+                return;
+            }
+            if (!string.Equals(_manager.ActiveAppId, target.Config.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                _manager.SwitchToApp(target.Config.Id);
+            }
+
+            _floatingImeTargetAppId = target.Config.Id;
+            EnsureFloatingImeBarCreated();
+            _floatingImeBar.ApplyPalette(_palette, _manager.Config.FloatingImeAutoSend);
+
+            RectPx paneScreen;
+            if (!NativeMethods.GetClientScreenRect(target.Pane.PaneHwnd, out paneScreen) || paneScreen.Width <= 20)
+            {
+                paneScreen = _manager.GetContentAreaScreenRectPx();
+            }
+            double dpi = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
+            if (dpi <= 0.01) dpi = 1.0;
+
+            _floatingImeBar.ShowForPane(paneScreen, dpi, _manager.Config.FloatingImeCustomX, _manager.Config.FloatingImeCustomY);
+        }
+
+        private void EnsureFloatingImeBarCreated()
+        {
+            if (_floatingImeBar != null) return;
+            _floatingImeBar = new FloatingImeBar(
+                this,
+                _palette,
+                _manager.Config.FloatingImeAutoSend,
+                delegate()
+                {
+                    ManagedAppState st = !string.IsNullOrEmpty(_floatingImeTargetAppId) ? _manager.GetAppState(_floatingImeTargetAppId) : _manager.GetActiveEmbeddedAppState();
+                    if (st != null && st.Pane != null && st.Pane.IsValid)
+                    {
+                        try
+                        {
+                            if (Keyboard.FocusedElement != null)
+                                Keyboard.ClearFocus();
+                        }
+                        catch { }
+                        st.Pane.FocusChild(true);
+                    }
+                },
+                delegate(double x, double y)
+                {
+                    _manager.Config.FloatingImeCustomX = x;
+                    _manager.Config.FloatingImeCustomY = y;
+                    _manager.SaveConfigChanges();
+                    if (x < 0 && y < 0 && _floatingImeBar != null && _floatingImeBar.IsVisible)
+                    {
+                        ManagedAppState st = !string.IsNullOrEmpty(_floatingImeTargetAppId) ? _manager.GetAppState(_floatingImeTargetAppId) : _manager.GetActiveEmbeddedAppState();
+                        if (st != null && st.Pane != null && st.Pane.IsValid)
+                        {
+                            RectPx paneScreen;
+                            if (!NativeMethods.GetClientScreenRect(st.Pane.PaneHwnd, out paneScreen) || paneScreen.Width <= 20)
+                                paneScreen = _manager.GetContentAreaScreenRectPx();
+                            double dpi = NativeMethods.GetDpiScaleForWindow(new WindowInteropHelper(this).Handle);
+                            _floatingImeBar.ShowForPane(paneScreen, dpi, -1, -1);
+                        }
+                    }
+                },
+                delegate(bool autoSend)
+                {
+                    _manager.Config.FloatingImeAutoSend = autoSend;
+                    _manager.SaveConfigChanges();
+                },
+                delegate(bool userDismissed)
+                {
+                    _imeFallbackCooldownUntilUtc = DateTime.UtcNow.AddSeconds(userDismissed ? 12 : 4);
+                    if (userDismissed)
+                    {
+                        ManagedAppState st = !string.IsNullOrEmpty(_floatingImeTargetAppId) ? _manager.GetAppState(_floatingImeTargetAppId) : _manager.GetActiveEmbeddedAppState();
+                        if (st != null && st.Pane != null && st.Pane.IsValid)
+                        {
+                            st.Pane.FocusChild(true);
+                        }
+                    }
+                });
         }
 
         private void UnregisterHotKeys(IntPtr hwnd)
@@ -3039,6 +3251,316 @@ namespace WindowDockHub
         private void HideSnapPreview()
         {
             if (_snapPreviewOverlay != null) _snapPreviewOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private Border BuildCaptureStatsBar()
+        {
+            Border bar = new Border();
+            bar.Visibility = Visibility.Collapsed;
+            bar.BorderThickness = new Thickness(0, 0, 0, 1);
+            bar.SnapsToDevicePixels = true;
+            bar.UseLayoutRounding = true;
+            bar.Cursor = Cursors.Arrow;
+            bar.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (_capturePackBtn != null && _capturePackBtn.IsMouseOver) return;
+                if (_captureImeBtn != null && _captureImeBtn.IsMouseOver) return;
+                OnHeaderMouseDown(s, e);
+            };
+
+            DockPanel dock = new DockPanel();
+            dock.Margin = new Thickness(12, 0, 10, 0);
+            dock.VerticalAlignment = VerticalAlignment.Center;
+            dock.LastChildFill = true;
+
+            StackPanel rightPanel = new StackPanel();
+            rightPanel.Orientation = Orientation.Horizontal;
+            rightPanel.VerticalAlignment = VerticalAlignment.Center;
+
+            _capturePeriodText = new TextBlock();
+            _capturePeriodText.FontSize = 11.5;
+            _capturePeriodText.VerticalAlignment = VerticalAlignment.Center;
+            _capturePeriodText.Margin = new Thickness(8, 0, 0, 0);
+            rightPanel.Children.Add(_capturePeriodText);
+
+            _captureImeBtn = new Button();
+            _captureImeBtn.Height = 22;
+            _captureImeBtn.Padding = new Thickness(8, 0, 8, 0);
+            _captureImeBtn.Margin = new Thickness(10, 0, 0, 0);
+            _captureImeBtn.FontSize = 11.5;
+            _captureImeBtn.FontWeight = FontWeights.Medium;
+            _captureImeBtn.Focusable = false;
+            _captureImeBtn.Cursor = Cursors.Hand;
+            _captureImeBtn.BorderThickness = new Thickness(1);
+            _captureImeBtn.Content = L.T("imebar.bar_btn");
+            _captureImeBtn.ToolTip = L.T("imebar.bar_btn_tip");
+            _captureImeBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                ToggleFloatingImeBar();
+            };
+            rightPanel.Children.Add(_captureImeBtn);
+
+            _capturePackBtn = new Button();
+            _capturePackBtn.Height = 22;
+            _capturePackBtn.MinWidth = 68;
+            _capturePackBtn.Padding = new Thickness(10, 0, 10, 0);
+            _capturePackBtn.Margin = new Thickness(10, 0, 0, 0);
+            _capturePackBtn.FontSize = 11.5;
+            _capturePackBtn.FontWeight = FontWeights.Medium;
+            _capturePackBtn.Focusable = false;
+            _capturePackBtn.Cursor = Cursors.Hand;
+            _capturePackBtn.BorderThickness = new Thickness(1);
+            _capturePackBtn.Content = L.T("collector.bar_pack_now");
+            _capturePackBtn.ToolTip = L.T("collector.bar_pack_tip");
+            _capturePackBtn.Click += delegate(object s, RoutedEventArgs e)
+            {
+                string targetId = _captureBarAppId;
+                if (string.IsNullOrEmpty(targetId) || _manager.ChatCollector == null) return;
+                if (!_capturePackBtn.IsEnabled) return;
+                _capturePackBtn.IsEnabled = false;
+                _capturePackBtn.Content = L.T("collector.bar_packing");
+                System.Threading.Tasks.Task t = _manager.ChatCollector.TriggerManualPackAsync(targetId);
+                if (t != null)
+                {
+                    t.ContinueWith(delegate(System.Threading.Tasks.Task done)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate()
+                        {
+                            if (!string.IsNullOrEmpty(_captureBarAppId) &&
+                                string.Equals(_captureBarAppId, targetId, StringComparison.OrdinalIgnoreCase))
+                            {
+                                RequestCaptureStatsRefresh(targetId);
+                            }
+                        }));
+                    });
+                }
+            };
+            rightPanel.Children.Add(_capturePackBtn);
+
+            DockPanel.SetDock(rightPanel, Dock.Right);
+            dock.Children.Add(rightPanel);
+
+            StackPanel leftPanel = new StackPanel();
+            leftPanel.Orientation = Orientation.Horizontal;
+            leftPanel.VerticalAlignment = VerticalAlignment.Center;
+
+            _captureStatusDot = new Ellipse();
+            _captureStatusDot.Width = 7;
+            _captureStatusDot.Height = 7;
+            _captureStatusDot.VerticalAlignment = VerticalAlignment.Center;
+            _captureStatusDot.Margin = new Thickness(0, 0, 7, 0);
+            leftPanel.Children.Add(_captureStatusDot);
+
+            _captureStatusLabel = new TextBlock();
+            _captureStatusLabel.FontSize = 12.5;
+            _captureStatusLabel.FontWeight = FontWeights.SemiBold;
+            _captureStatusLabel.VerticalAlignment = VerticalAlignment.Center;
+            leftPanel.Children.Add(_captureStatusLabel);
+
+            _captureSepDot = new TextBlock();
+            _captureSepDot.Text = " · ";
+            _captureSepDot.FontSize = 12.5;
+            _captureSepDot.VerticalAlignment = VerticalAlignment.Center;
+            leftPanel.Children.Add(_captureSepDot);
+
+            _captureStatsText = new TextBlock();
+            _captureStatsText.FontSize = 12.5;
+            _captureStatsText.VerticalAlignment = VerticalAlignment.Center;
+            _captureStatsText.TextTrimming = TextTrimming.CharacterEllipsis;
+            leftPanel.Children.Add(_captureStatsText);
+
+            dock.Children.Add(leftPanel);
+            bar.Child = dock;
+            return bar;
+        }
+
+        private void SyncCaptureStatsBarLayout()
+        {
+            if (_captureBarBorder == null) return;
+            ManagedAppState activeChat;
+            bool show = _manager.ShouldShowActiveCaptureBar(out activeChat);
+            if (!show || activeChat == null || activeChat.Config == null)
+            {
+                _captureBarBorder.Visibility = Visibility.Collapsed;
+                if (_captureStatsTimer != null && _captureStatsTimer.IsEnabled)
+                    _captureStatsTimer.Stop();
+                _captureBarAppId = null;
+                _lastCaptureSnap = null;
+                return;
+            }
+
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            double dpi = NativeMethods.GetDpiScaleForWindow(hwnd);
+            if (dpi <= 0.01) dpi = 1.0;
+
+            RectPx content = _manager.GetContentAreaClientRectPx();
+            int barPx = _manager.GetCaptureBarHeightPxForActive(dpi);
+            if (barPx <= 0 || content.Height <= barPx + 40)
+            {
+                _captureBarBorder.Visibility = Visibility.Collapsed;
+                if (_captureStatsTimer != null && _captureStatsTimer.IsEnabled)
+                    _captureStatsTimer.Stop();
+                return;
+            }
+
+            double barW = Math.Max(40.0, content.Width / dpi);
+            Canvas.SetLeft(_captureBarBorder, content.Left / dpi);
+            Canvas.SetTop(_captureBarBorder, content.Top / dpi);
+            _captureBarBorder.Width = barW;
+            _captureBarBorder.Height = barPx / dpi;
+
+            bool isDark = _palette.IsDark;
+            _captureBarBorder.Background = UiPalette.Brush(isDark ? "#181A20" : "#F1F5F9");
+            _captureBarBorder.BorderBrush = UiPalette.Brush(isDark ? "#2A3040" : "#CBD5E1");
+            Brush inkBrush = UiPalette.Brush(isDark ? "#E8EDF5" : "#0F172A");
+            Brush mutedBrush = UiPalette.Brush(isDark ? "#94A3B8" : "#475569");
+            if (_captureStatsText != null) _captureStatsText.Foreground = inkBrush;
+            if (_captureSepDot != null) _captureSepDot.Foreground = mutedBrush;
+            if (_capturePeriodText != null)
+            {
+                _capturePeriodText.Foreground = mutedBrush;
+                _capturePeriodText.Visibility = barW < 680.0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+            if (_capturePackBtn != null)
+            {
+                Brush btnBg = UiPalette.Brush(isDark ? "#242B3B" : "#E2E8F0");
+                Brush btnHover = UiPalette.Brush(isDark ? "#303A50" : "#CBD5E1");
+                Brush btnPressed = UiPalette.Brush(isDark ? "#1E2533" : "#B8C4D4");
+                Brush btnBorder = UiPalette.Brush(isDark ? "#38445E" : "#94A3B8");
+                Brush btnFg = UiPalette.Brush(isDark ? "#E2E8F0" : "#0F172A");
+                _capturePackBtn.Background = btnBg;
+                _capturePackBtn.BorderBrush = btnBorder;
+                _capturePackBtn.Foreground = btnFg;
+                _capturePackBtn.Template = UiFactory.PillButtonTemplate(6, btnHover, btnPressed, btnBorder, true);
+                _capturePackBtn.ToolTip = L.T("collector.bar_pack_tip");
+                if (_captureImeBtn != null)
+                {
+                    _captureImeBtn.Background = btnBg;
+                    _captureImeBtn.BorderBrush = btnBorder;
+                    _captureImeBtn.Foreground = btnFg;
+                    _captureImeBtn.Template = UiFactory.PillButtonTemplate(6, btnHover, btnPressed, btnBorder, true);
+                    _captureImeBtn.Content = L.T("imebar.bar_btn");
+                    _captureImeBtn.ToolTip = L.T("imebar.bar_btn_tip");
+                }
+            }
+
+            _captureBarBorder.Visibility = Visibility.Visible;
+
+            if (!string.Equals(_captureBarAppId, activeChat.Config.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                _captureBarAppId = activeChat.Config.Id;
+                _lastCaptureSnap = null;
+                if (_captureStatusDot != null) _captureStatusDot.Fill = UiPalette.Brush("#F59E0B");
+                if (_captureStatusLabel != null)
+                {
+                    _captureStatusLabel.Text = L.T("collector.bar_waiting");
+                    _captureStatusLabel.Foreground = UiPalette.Brush("#F59E0B");
+                }
+                if (_captureStatsText != null)
+                    _captureStatsText.Text = L.F("collector.bar_stats_fmt", 0, 0, 0);
+                if (_capturePeriodText != null)
+                    _capturePeriodText.Text = string.Empty;
+                if (_capturePackBtn != null)
+                {
+                    _capturePackBtn.IsEnabled = true;
+                    _capturePackBtn.Content = L.T("collector.bar_pack_now");
+                }
+                RequestCaptureStatsRefresh(_captureBarAppId);
+            }
+            else if (_lastCaptureSnap != null)
+            {
+                ApplyCaptureStatsSnapshot(_lastCaptureSnap);
+            }
+
+            if (_captureStatsTimer != null && !_captureStatsTimer.IsEnabled)
+                _captureStatsTimer.Start();
+        }
+
+        private void RequestCaptureStatsRefresh(string appId)
+        {
+            if (string.IsNullOrEmpty(appId) || _manager.ChatCollector == null) return;
+            int token = ++_captureStatsToken;
+            string capAppId = appId;
+            ChatWindowCollector col = _manager.ChatCollector;
+            System.Threading.Tasks.Task.Factory.StartNew(delegate()
+            {
+                ChatCaptureStatsSnapshot snap = null;
+                try
+                {
+                    snap = col.GetCaptureStatsSnapshot(capAppId);
+                }
+                catch { }
+                if (snap == null) return;
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    if (_exiting || token != _captureStatsToken) return;
+                    if (!string.Equals(_captureBarAppId, capAppId, StringComparison.OrdinalIgnoreCase)) return;
+                    ApplyCaptureStatsSnapshot(snap);
+                }));
+            });
+        }
+
+        private void ApplyCaptureStatsSnapshot(ChatCaptureStatsSnapshot snap)
+        {
+            if (snap == null || _captureBarBorder == null) return;
+            _lastCaptureSnap = snap;
+
+            string dotHex;
+            string statusText;
+            if (!snap.HasTargetGroup)
+            {
+                dotHex = "#F59E0B";
+                statusText = L.T("collector.bar_no_target");
+            }
+            else if (snap.HasError || snap.ConnectionState == WeChatDecryptConnectionState.MissingKeys)
+            {
+                dotHex = "#EF4444";
+                statusText = L.T("collector.bar_error");
+            }
+            else if (snap.ConnectionState == WeChatDecryptConnectionState.Connected)
+            {
+                dotHex = "#22C55E";
+                statusText = L.T("collector.bar_collecting");
+            }
+            else if (snap.ConnectionState == WeChatDecryptConnectionState.Connecting)
+            {
+                dotHex = "#F59E0B";
+                statusText = L.T("collector.bar_connecting");
+            }
+            else
+            {
+                dotHex = "#F59E0B";
+                statusText = L.T("collector.bar_waiting");
+            }
+
+            Brush statusBrush = UiPalette.Brush(dotHex);
+            if (_captureStatusDot != null) _captureStatusDot.Fill = statusBrush;
+            if (_captureStatusLabel != null)
+            {
+                _captureStatusLabel.Text = statusText;
+                _captureStatusLabel.Foreground = statusBrush;
+                string tip = snap.HasError ? snap.ErrorMessage : snap.ConnectionMessage;
+                _captureStatusLabel.ToolTip = string.IsNullOrEmpty(tip) ? null : tip;
+            }
+            if (_captureStatsText != null)
+            {
+                _captureStatsText.Text = L.F("collector.bar_stats_fmt", snap.MessageCount, snap.ImageCount, snap.FileCount);
+            }
+            if (_capturePeriodText != null)
+            {
+                string sinceStr = snap.PeriodStartLocal.ToString("HH:mm");
+                if (snap.NextPackLocal.HasValue)
+                    _capturePeriodText.Text = L.F("collector.bar_since_next_fmt", sinceStr, snap.NextPackLocal.Value.ToString("HH:mm"));
+                else
+                    _capturePeriodText.Text = L.F("collector.bar_since_fmt", sinceStr);
+            }
+            if (_capturePackBtn != null)
+            {
+                _capturePackBtn.IsEnabled = !snap.IsPacking;
+                _capturePackBtn.Content = snap.IsPacking ? L.T("collector.bar_packing") : L.T("collector.bar_pack_now");
+                _capturePackBtn.ToolTip = L.T("collector.bar_pack_tip");
+            }
         }
 
         private void SyncSplitChromeOverlays()
@@ -3416,6 +3938,7 @@ namespace WindowDockHub
                     UpdateWindowChromeBorder();
                     ScheduleGlassRefresh();
                     _manager.LayoutEmbeddedPanes(isDraggingResize);
+                    SyncCaptureStatsBarLayout();
                     if (sizeType == 2 || !isDraggingResize) // SIZE_MAXIMIZED or settled resize
                     {
                         SyncSplitChromeOverlays();
@@ -3424,6 +3947,7 @@ namespace WindowDockHub
                             UpdateWindowChromeBorder();
                             _manager.ForceMaximizeRefit();
                             SyncSplitChromeOverlays();
+                            SyncCaptureStatsBarLayout();
                         }));
                     }
                     if (!NativeMethods.IsZoomed(hwnd) && _manager.IsImmersiveFullscreen)
@@ -3469,6 +3993,7 @@ namespace WindowDockHub
             else if (umsg == NativeMethods.WM_DPICHANGED)
             {
                 _manager.SetHostResizing(false);
+                SyncCaptureStatsBarLayout();
             }
             else if (umsg == NativeMethods.WM_HOTKEY)
             {
@@ -3511,6 +4036,10 @@ namespace WindowDockHub
                     {
                         _manager.RestoreHostToFront();
                         _manager.JumpToNextAlertApp();
+                    }
+                    else if (act == HotkeyManager.ActToggleFloatingIme)
+                    {
+                        ToggleFloatingImeBar();
                     }
                 }
             }
@@ -3761,6 +4290,7 @@ namespace WindowDockHub
             _acrylicRestoreTimer.Stop();
             if (_glassRefreshTimer != null) _glassRefreshTimer.Stop();
             if (_dragHoverSwitchTimer != null) _dragHoverSwitchTimer.Stop();
+            if (_captureStatsTimer != null) _captureStatsTimer.Stop();
             _splitPopoverHideTimer.Stop();
             _trayHoverHideTimer.Stop();
             _hoverRailHideTimer.Stop();
@@ -3772,6 +4302,7 @@ namespace WindowDockHub
             if (_splitSwapOverlay != null) { try { _splitSwapOverlay.SafeClose(); } catch { } }
             if (_slideOverlay != null) { try { _slideOverlay.SafeClose(); } catch { } }
             if (_activeSingleOverlay != null) { try { _activeSingleOverlay.SafeClose(); } catch { } }
+            if (_floatingImeBar != null) { try { _floatingImeBar.Close(); } catch { } }
             L.LanguageChanged -= OnLanguageChanged;
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
 

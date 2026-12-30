@@ -83,6 +83,67 @@ namespace WindowDockHub
         public event Action<MailToastEventArgs> MailResultToastRequested;
         public event Action<string, string> PackOrMailErrorOccurred;
         public event Action<string> PackOrMailSucceeded;
+        public event Action<string> PackingStateChanged;
+        public event Action<string> WatermarkUpdated;
+
+        public bool IsPackingApp(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return false;
+            lock (_lock)
+            {
+                return _runningApps.Contains(appId);
+            }
+        }
+
+        public static DateTime ResolveCurrentPeriodStartLocal(AppItemConfig app, DateTime nowLocal, out ChatScheduleSlotConfig activeSlot)
+        {
+            activeSlot = null;
+            if (app == null) return nowLocal.Date;
+
+            PackagerRuntimeState rt = LoadState(app.Id);
+            DateTime lastPack = (rt != null && rt.LastPackTicksLocal > 0)
+                ? new DateTime(rt.LastPackTicksLocal)
+                : DateTime.MinValue;
+
+            DateTime bestSlotStart = DateTime.MinValue;
+            if (app.ChatCollector != null && app.ChatCollector.Schedules != null)
+            {
+                for (int i = 0; i < app.ChatCollector.Schedules.Count; i++)
+                {
+                    ChatScheduleSlotConfig slot = app.ChatCollector.Schedules[i];
+                    if (slot == null || !slot.Enabled) continue;
+
+                    TimeSpan startTs;
+                    TimeSpan endTs;
+                    if (!TryParseTimeOfDay(slot.StartTime, out startTs) || !TryParseTimeOfDay(slot.EndTime, out endTs))
+                        continue;
+
+                    DateTime winStart;
+                    DateTime winEnd;
+                    ResolveOccurrenceWindow(nowLocal, startTs, endTs, out winStart, out winEnd);
+                    if (nowLocal >= winStart && nowLocal <= winEnd)
+                    {
+                        if (activeSlot == null || winStart > bestSlotStart)
+                        {
+                            activeSlot = slot;
+                            bestSlotStart = winStart;
+                        }
+                    }
+                }
+            }
+
+            if (activeSlot != null)
+            {
+                if (lastPack > DateTime.MinValue && lastPack > bestSlotStart && lastPack <= nowLocal)
+                    return lastPack;
+                return bestSlotStart;
+            }
+
+            if (lastPack > DateTime.MinValue && lastPack <= nowLocal)
+                return lastPack;
+
+            return nowLocal.Date;
+        }
 
         public static PackagerRuntimeState LoadRuntimeState(string appId)
         {
@@ -302,11 +363,22 @@ namespace WindowDockHub
         public Task<PackRunSummary> TriggerManualPackAsync(string appId, string fallbackRecipientEmail, bool suppressToasts)
         {
             DateTime now = DateTime.Now;
-            PackagerRuntimeState rt = LoadState(appId);
-            DateTime start = rt.LastPackTicksLocal > 0
-                ? new DateTime(rt.LastPackTicksLocal)
-                : now.AddHours(-24);
-            if (start >= now) start = now.AddMinutes(-5);
+            DateTime start;
+            ManagedAppState st = _getState != null ? _getState(appId) : null;
+            if (st != null && st.Config != null)
+            {
+                ChatScheduleSlotConfig unusedSlot;
+                start = ResolveCurrentPeriodStartLocal(st.Config, now, out unusedSlot);
+                if (start >= now) start = now.AddMinutes(-1);
+            }
+            else
+            {
+                PackagerRuntimeState rt = LoadState(appId);
+                start = rt.LastPackTicksLocal > 0
+                    ? new DateTime(rt.LastPackTicksLocal)
+                    : now.AddHours(-24);
+                if (start >= now) start = now.AddMinutes(-5);
+            }
             return ExecutePackageAndSendAsync(appId, start, now, true, fallbackRecipientEmail, suppressToasts);
         }
 
@@ -335,6 +407,8 @@ namespace WindowDockHub
                     return summary;
                 }
             }
+            Action<string> packStartH = PackingStateChanged;
+            if (packStartH != null) packStartH(appId);
 
             string tempWorkDir = null;
             try
@@ -488,6 +562,8 @@ namespace WindowDockHub
                 PackagerRuntimeState rt = LoadState(appId);
                 rt.LastPackTicksLocal = queryEndLocal.Ticks;
                 SaveState(appId, rt);
+                Action<string> wmH = WatermarkUpdated;
+                if (wmH != null) wmH(appId);
 
                 CleanupExpiredArchives(archiveDir, safeName, colCfg.RetentionDays <= 0 ? 15 : colCfg.RetentionDays);
 
@@ -568,6 +644,8 @@ namespace WindowDockHub
                 {
                     _runningApps.Remove(appId);
                 }
+                Action<string> packEndH = PackingStateChanged;
+                if (packEndH != null) packEndH(appId);
             }
         }
 

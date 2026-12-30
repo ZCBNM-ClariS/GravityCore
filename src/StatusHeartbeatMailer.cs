@@ -9,6 +9,17 @@ namespace WindowDockHub
 {
     public class StatusHeartbeatMailer : IDisposable
     {
+        private class PendingPackWindowInfo
+        {
+            public int Index;
+            public string DisplayLabel;
+            public string ShortCommandName;
+            public int MsgCount;
+            public int ImgCount;
+            public int DocCount;
+            public DateTime RangeStart;
+        }
+
         private const int CheckIntervalMs = 30000;
         private const int ErrorCooldownMinutes = 15;
 
@@ -282,6 +293,7 @@ namespace WindowDockHub
             int enabledCount = enabledApps.Count;
             int activeCaptureCount = 0;
             int errorCount = 0;
+            List<PendingPackWindowInfo> pendingPackList = new List<PendingPackWindowInfo>();
             StringBuilder detailsSb = new StringBuilder();
             StringBuilder sigSb = new StringBuilder();
             sigSb.Append("master=").Append(cfg.ChatCollectionFeatureEnabled ? "1" : "0").Append(';');
@@ -291,6 +303,14 @@ namespace WindowDockHub
                 AppItemConfig app = enabledApps[i];
                 string winName = string.IsNullOrEmpty(app.Name) ? app.ProcessName : app.Name;
                 if (string.IsNullOrEmpty(winName)) winName = app.Id;
+
+                string groupName = (app.ChatCollector != null && !string.IsNullOrEmpty(app.ChatCollector.WeChatDecryptTargetGroupName))
+                    ? app.ChatCollector.WeChatDecryptTargetGroupName.Trim()
+                    : string.Empty;
+                string displayLabel = (!string.IsNullOrEmpty(groupName) && !string.Equals(groupName, winName, StringComparison.OrdinalIgnoreCase))
+                    ? string.Format("{0}（群：{1}）", winName, groupName)
+                    : winName;
+                string shortCmdName = !string.IsNullOrEmpty(groupName) ? groupName : winName;
 
                 bool hasTargetGroup = app.ChatCollector != null &&
                                       (!string.IsNullOrEmpty(app.ChatCollector.WeChatDecryptTargetTalker) ||
@@ -310,11 +330,9 @@ namespace WindowDockHub
                     activeCaptureCount++;
                 }
 
-                PackagerRuntimeState rt = SchedulePackager.LoadRuntimeState(app.Id);
-                DateTime rangeStart = (rt != null && rt.LastPackTicksLocal > 0)
-                    ? new DateTime(rt.LastPackTicksLocal)
-                    : now.AddHours(-24);
-                if (rangeStart >= now) rangeStart = now.AddMinutes(-5);
+                ChatScheduleSlotConfig activeSlot;
+                DateTime rangeStart = SchedulePackager.ResolveCurrentPeriodStartLocal(app, now, out activeSlot);
+                if (rangeStart > now) rangeStart = now;
 
                 int msgCount = 0;
                 int imgCount = 0;
@@ -341,6 +359,19 @@ namespace WindowDockHub
                 }
                 catch { }
 
+                if (msgCount + imgCount + docCount > 0)
+                {
+                    PendingPackWindowInfo pinfo = new PendingPackWindowInfo();
+                    pinfo.Index = i + 1;
+                    pinfo.DisplayLabel = displayLabel;
+                    pinfo.ShortCommandName = shortCmdName;
+                    pinfo.MsgCount = msgCount;
+                    pinfo.ImgCount = imgCount;
+                    pinfo.DocCount = docCount;
+                    pinfo.RangeStart = rangeStart;
+                    pendingPackList.Add(pinfo);
+                }
+
                 DateTime lastScan = _getLastScanLocal != null ? _getLastScanLocal(app.Id) : DateTime.MinValue;
                 string lastScanText = lastScan == DateTime.MinValue ? "尚无新消息记录" : lastScan.ToString("MM-dd HH:mm:ss");
 
@@ -357,9 +388,9 @@ namespace WindowDockHub
                 else
                     statusText = "等待连接 wechat_decrypt_go";
 
-                detailsSb.AppendFormat("{0}. {1}\r\n", i + 1, winName);
+                detailsSb.AppendFormat("{0}. {1}\r\n", i + 1, displayLabel);
                 detailsSb.AppendFormat("   状态：{0}\r\n", statusText);
-                detailsSb.AppendFormat("   本时段计数（自 {0:MM-dd HH:mm} 起）：文字 {1} 条 / 图片 {2} 张 / 文件 {3} 个\r\n",
+                detailsSb.AppendFormat("   本时段计数（自 {0:MM-dd HH:mm} 起）：消息 {1} 条 | 图片 {2} 张 | 文件 {3} 个\r\n",
                     rangeStart, msgCount, imgCount, docCount);
                 detailsSb.AppendFormat("   上次扫描：{0} | 下次打包：{1}\r\n", lastScanText, nextPackText);
                 if (isErr && !string.IsNullOrEmpty(errReason))
@@ -403,15 +434,48 @@ namespace WindowDockHub
             if (enabledCount == 0)
             {
                 bodySb.AppendLine("当前没有已启用资料收集的独立聊天窗口。");
+                bodySb.AppendLine();
+                bodySb.AppendLine("提示：若已开启远程邮件指令，回复正文「状态」（或主题含 [GC:状态]）可实时查询，回复「打包」或主题含 [GC:打包 群名] 可远程触发打包发送。");
             }
             else
             {
                 bodySb.AppendLine("各窗口收集明细（不含任何聊天正文或图片）：");
                 bodySb.Append(detailsSb.ToString());
-            }
+                bodySb.AppendLine();
+                bodySb.AppendLine("========================================");
 
-            bodySb.AppendLine();
-            bodySb.AppendLine("提示：若已开启远程邮件指令，回复主题含 [GC:状态] 可实时查询，含 [GC:打包] 或 [GC:打包 群名] 可远程触发打包发送。");
+                if (pendingPackList.Count > 0)
+                {
+                    bodySb.AppendLine("【本时段已捕获待打包汇总】");
+                    for (int i = 0; i < pendingPackList.Count; i++)
+                    {
+                        PendingPackWindowInfo p = pendingPackList[i];
+                        bodySb.AppendFormat("{0}. {1}：已捕获 {2} 条消息 | {3} 张图片 | {4} 个文件（自 {5:HH:mm} 起）\r\n",
+                            p.Index, p.DisplayLabel, p.MsgCount, p.ImgCount, p.DocCount, p.RangeStart);
+                    }
+                    bodySb.AppendLine();
+                    bodySb.AppendLine("是否需要现在马上打包发送？");
+                    bodySb.AppendLine("可直接「回复本邮件」，在正文第一行输入以下任意口令即可自动打包发送（也支持作为新邮件主题发送）：");
+                    bodySb.AppendLine("- 打包全部有新资料的窗口：打包");
+                    for (int i = 0; i < pendingPackList.Count; i++)
+                    {
+                        PendingPackWindowInfo p = pendingPackList[i];
+                        bodySb.AppendFormat("- 仅打包「{0}」：打包 {1}  （或：打包 {0}）\r\n", p.ShortCommandName, p.Index);
+                    }
+                    bodySb.AppendLine("- 实时复查最新状态：状态  （或：[GC:状态]）");
+                }
+                else
+                {
+                    bodySb.AppendLine("【打包状态】本时段暂未捕获到新消息、图片或文件，暂无需打包。");
+                    bodySb.AppendLine("如需实时查询状态或手动打包，可直接回复正文「状态」/「打包」（或发送主题含 [GC:状态] / [GC:打包] 的邮件）。");
+                }
+
+                if (!cfg.MailCommandEnabled)
+                {
+                    bodySb.AppendLine();
+                    bodySb.AppendLine("（注：当前引力核设置中尚未开启「邮箱远程指令监听」，开启后直接回复本邮件即可自动触发打包发送。）");
+                }
+            }
 
             body = bodySb.ToString();
             signature = sigSb.ToString();

@@ -24,6 +24,8 @@ namespace WindowDockHub
         public string SenderEmail { get; set; }
         public string TargetGroup { get; set; }
         public string RawSubject { get; set; }
+        public string TriggerText { get; set; }
+        public bool MatchedFromBody { get; set; }
     }
 
     public class MailCommandListener : IDisposable
@@ -34,6 +36,16 @@ namespace WindowDockHub
 
         private static readonly Regex StatusCmdRegex = new Regex(@"\[GC:(?:状态|STATUS)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex PackCmdRegex = new Regex(@"\[GC:(?:打包|PACK)(?:\s+([^\]]+))?\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex BodyNegationRegex = new Regex(@"(不用|不需要|暂不|不要|取消|不打包|不必|算了|no\s+pack|cancel)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex BodyStatusRegex = new Regex(@"^(?:请\s*)?(?:查询|查看|实时)?(?:状态|心跳|status)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex BodyPackAllRegex = new Regex(@"^(?:(?:好的|是的|嗯|可以|需要|请)[，,、\s]*)?(?:现在|立刻|马上|立即)?(?:全部)?打包(?:全部|所有|发送)?(?:发送)?$|^pack(?:\s+all)?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex BodyPackTargetRegex = new Regex(@"^(?:(?:好的|是的|嗯|可以|需要|请)[，,、\s]*)?(?:现在|立刻|马上|立即)?(?:打包|pack)(?:发送)?\s*[:：]?\s+(.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex PureIndexRegex = new Regex(@"^(?:#|第)?(\d+)(?:个|号)?$", RegexOptions.Compiled);
+        private static readonly Regex HtmlBreakRegex = new Regex(@"<(?:br\s*/?|/p|/div|/tr|/li|/h[1-6])>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex HtmlStripBlockRegex = new Regex(@"<(?:style|script)[^>]*>[\s\S]*?</(?:style|script)>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex HtmlTagRegex = new Regex(@"<[^>]+>", RegexOptions.Compiled);
+        private static readonly Regex QuoteCnDateWroteRegex = new Regex(@"^在\s*\d{4}.*写道", RegexOptions.Compiled);
+        private static readonly Regex QuoteEnOnWroteRegex = new Regex(@"^On\s+.+wrote:\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex EncodedWordRegex = new Regex(@"=\?([^?]+)\?([bBqQ])\?([^?]*)\?=", RegexOptions.Compiled);
         private static readonly Regex AdjacentWordsSpaceRegex = new Regex(@"\?=\s+=\?", RegexOptions.Compiled);
         private static readonly Regex AngleEmailRegex = new Regex(@"<([^>]+)>", RegexOptions.Compiled);
@@ -250,8 +262,42 @@ namespace WindowDockHub
                             string decodedSubject = DecodeMimeHeader(rawSubject);
                             MailCommandKind kind;
                             string targetGroup;
-                            if (!TryParseCommand(decodedSubject, out kind, out targetGroup))
-                                continue;
+                            bool matchedFromBody = false;
+                            string triggerText = string.Empty;
+
+                            if (TryParseCommand(decodedSubject, out kind, out targetGroup))
+                            {
+                                triggerText = decodedSubject;
+                            }
+                            else
+                            {
+                                string bodyFetchTag = NextTag(ref tagCounter);
+                                List<string> bodyResp = SendCommand(writer, reader, bodyFetchTag, string.Format("FETCH {0} (BODY.PEEK[]<0.16384>)", seq));
+                                if (!IsTaggedOk(bodyResp, bodyFetchTag))
+                                {
+                                    bodyFetchTag = NextTag(ref tagCounter);
+                                    bodyResp = SendCommand(writer, reader, bodyFetchTag, string.Format("FETCH {0} (BODY.PEEK[TEXT]<0.16384>)", seq));
+                                }
+                                if (IsTaggedOk(bodyResp, bodyFetchTag))
+                                {
+                                    string rawMime = ExtractFetchLiteralPayload(bodyResp);
+                                    string plainBody = ExtractPlainTextFromRawMessage(rawMime);
+                                    string replyOnly = StripQuotedReplyText(plainBody);
+                                    if (TryParseBodyCommand(replyOnly, out kind, out targetGroup))
+                                    {
+                                        matchedFromBody = true;
+                                        triggerText = GetFirstNonEmptyLine(replyOnly);
+                                    }
+                                    else
+                                    {
+                                        continue;
+                                    }
+                                }
+                                else
+                                {
+                                    continue;
+                                }
+                            }
 
                             // Mark matched command email as read immediately
                             string storeTag = NextTag(ref tagCounter);
@@ -266,6 +312,8 @@ namespace WindowDockHub
                                 item.SenderEmail = senderEmail;
                                 item.TargetGroup = (targetGroup ?? string.Empty).Trim();
                                 item.RawSubject = decodedSubject;
+                                item.TriggerText = triggerText;
+                                item.MatchedFromBody = matchedFromBody;
                                 results.Add(item);
                             }
                         }
@@ -315,29 +363,73 @@ namespace WindowDockHub
                 }
                 else
                 {
-                    for (int i = 0; i < enabledApps.Count; i++)
+                    string[] idxTokens = target.Split(new char[] { ' ', '\t', ',', '，', '、', ';', '；' }, StringSplitOptions.RemoveEmptyEntries);
+                    bool allNumeric = idxTokens.Length > 0;
+                    List<int> parsedIndices = new List<int>();
+                    for (int t = 0; t < idxTokens.Length; t++)
                     {
-                        AppItemConfig a = enabledApps[i];
-                        string nm = a.Name ?? string.Empty;
-                        string bt = a.BoundTitle ?? string.Empty;
-                        string gname = a.ChatCollector != null ? (a.ChatCollector.WeChatDecryptTargetGroupName ?? string.Empty) : string.Empty;
-                        string gid = a.ChatCollector != null ? (a.ChatCollector.WeChatDecryptTargetTalker ?? string.Empty) : string.Empty;
-                        if (nm.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            bt.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            gname.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            gid.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0)
+                        Match im = PureIndexRegex.Match(idxTokens[t].Trim());
+                        int oneBased;
+                        if (im.Success && int.TryParse(im.Groups[1].Value, out oneBased) && oneBased > 0)
                         {
-                            matchedApps.Add(a);
+                            parsedIndices.Add(oneBased);
+                        }
+                        else
+                        {
+                            allNumeric = false;
+                            break;
+                        }
+                    }
+
+                    if (allNumeric)
+                    {
+                        HashSet<string> addedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        for (int k = 0; k < parsedIndices.Count; k++)
+                        {
+                            int idx = parsedIndices[k] - 1;
+                            if (idx >= 0 && idx < enabledApps.Count)
+                            {
+                                AppItemConfig a = enabledApps[idx];
+                                if (a != null && addedIds.Add(a.Id ?? idx.ToString()))
+                                    matchedApps.Add(a);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        for (int i = 0; i < enabledApps.Count; i++)
+                        {
+                            AppItemConfig a = enabledApps[i];
+                            string nm = a.Name ?? string.Empty;
+                            string bt = a.BoundTitle ?? string.Empty;
+                            string gname = a.ChatCollector != null ? (a.ChatCollector.WeChatDecryptTargetGroupName ?? string.Empty) : string.Empty;
+                            string gid = a.ChatCollector != null ? (a.ChatCollector.WeChatDecryptTargetTalker ?? string.Empty) : string.Empty;
+                            if (nm.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bt.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                gname.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                gid.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                matchedApps.Add(a);
+                            }
                         }
                     }
                 }
 
                 DateTime now = DateTime.Now;
+                string cmdDisplay;
+                if (cmd.MatchedFromBody && !string.IsNullOrEmpty(cmd.TriggerText))
+                {
+                    cmdDisplay = string.Format("邮件正文回复「{0}」", cmd.TriggerText.Length > 60 ? (cmd.TriggerText.Substring(0, 60) + "…") : cmd.TriggerText);
+                }
+                else
+                {
+                    cmdDisplay = string.IsNullOrEmpty(target) ? "[GC:打包]（全部已启用窗口）" : ("[GC:打包 " + target + "]");
+                }
                 StringBuilder receipt = new StringBuilder();
                 receipt.AppendFormat("引力核 (GravityCore v{0}) 远程打包指令回执\r\n", ConfigStore.AppVersion);
                 receipt.AppendLine("----------------------------------------");
                 receipt.AppendFormat("执行时间：{0:yyyy-MM-dd HH:mm:ss}（本地时间）\r\n", now);
-                receipt.AppendFormat("触发指令：{0}\r\n", string.IsNullOrEmpty(target) ? "[GC:打包]（全部已启用窗口）" : ("[GC:打包 " + target + "]"));
+                receipt.AppendFormat("触发指令：{0}\r\n", cmdDisplay);
                 receipt.AppendLine();
 
                 if (matchedApps.Count == 0)
@@ -489,6 +581,352 @@ namespace WindowDockHub
             return false;
         }
 
+        public static bool TryParseBodyCommand(string replyOnlyText, out MailCommandKind kind, out string targetGroup)
+        {
+            kind = MailCommandKind.None;
+            targetGroup = string.Empty;
+            if (string.IsNullOrEmpty(replyOnlyText)) return false;
+
+            if (TryParseCommand(replyOnlyText, out kind, out targetGroup))
+                return true;
+
+            string line = GetFirstNonEmptyLine(replyOnlyText);
+            if (string.IsNullOrEmpty(line)) return false;
+
+            line = line.Replace('\u3000', ' ').Trim();
+            line = line.TrimEnd('。', '！', '？', '!', '?', '.', ',', '，', ';', '；');
+            if (string.IsNullOrEmpty(line) || line.Length > 80) return false;
+            if (BodyNegationRegex.IsMatch(line)) return false;
+
+            if (BodyStatusRegex.IsMatch(line))
+            {
+                kind = MailCommandKind.Status;
+                return true;
+            }
+
+            if (BodyPackAllRegex.IsMatch(line))
+            {
+                kind = MailCommandKind.Pack;
+                targetGroup = string.Empty;
+                return true;
+            }
+
+            Match tm = BodyPackTargetRegex.Match(line);
+            if (tm.Success)
+            {
+                string tgt = tm.Groups[1].Value.Trim();
+                tgt = tgt.Trim('"', '\'', '“', '”', '「', '」', '『', '』', '《', '》');
+                if (!string.IsNullOrEmpty(tgt))
+                {
+                    kind = MailCommandKind.Pack;
+                    targetGroup = tgt;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static string StripQuotedReplyText(string plainBody)
+        {
+            if (string.IsNullOrEmpty(plainBody)) return string.Empty;
+            string[] lines = plainBody.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string trimmed = lines[i].Trim();
+                if (trimmed.Length == 0)
+                {
+                    if (sb.Length > 0) sb.AppendLine();
+                    continue;
+                }
+
+                if (trimmed.StartsWith(">", StringComparison.Ordinal) ||
+                    trimmed.IndexOf("原始邮件", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    trimmed.IndexOf("Original Message", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    trimmed.IndexOf("引力核 (GravityCore", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    trimmed.IndexOf("【本时段已捕获待打包汇总】", StringComparison.Ordinal) >= 0 ||
+                    trimmed.IndexOf("各窗口收集明细", StringComparison.Ordinal) >= 0 ||
+                    QuoteCnDateWroteRegex.IsMatch(trimmed) ||
+                    QuoteEnOnWroteRegex.IsMatch(trimmed) ||
+                    trimmed.StartsWith("发件人:", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("发件人：", StringComparison.Ordinal) ||
+                    trimmed.StartsWith("From:", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("Sent:", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("发送时间:", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("发送时间：", StringComparison.Ordinal))
+                {
+                    break;
+                }
+
+                if (trimmed.Length >= 8 && trimmed.Trim('-').Length == 0)
+                {
+                    break;
+                }
+
+                sb.AppendLine(trimmed);
+            }
+            return sb.ToString().Trim();
+        }
+
+        private static string GetFirstNonEmptyLine(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string t = lines[i].Trim();
+                if (t.Length > 0) return t;
+            }
+            return string.Empty;
+        }
+
+        private static string ExtractFetchLiteralPayload(List<string> fetchLines)
+        {
+            if (fetchLines == null || fetchLines.Count == 0) return string.Empty;
+            int startIdx = -1;
+            for (int i = 0; i < fetchLines.Count; i++)
+            {
+                string line = fetchLines[i];
+                if (line.StartsWith("* ", StringComparison.Ordinal) && line.IndexOf("FETCH", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    startIdx = i + 1;
+                    break;
+                }
+            }
+            if (startIdx < 0 || startIdx >= fetchLines.Count) return string.Empty;
+
+            int endIdx = fetchLines.Count - 1;
+            while (endIdx >= startIdx)
+            {
+                string tail = fetchLines[endIdx];
+                if (Regex.IsMatch(tail, @"^A\d{4}\s+"))
+                {
+                    endIdx--;
+                    continue;
+                }
+                if (tail == ")")
+                {
+                    endIdx--;
+                    break;
+                }
+                break;
+            }
+            if (endIdx < startIdx) return string.Empty;
+
+            StringBuilder sb = new StringBuilder();
+            for (int i = startIdx; i <= endIdx; i++)
+            {
+                sb.Append(fetchLines[i]).Append("\r\n");
+            }
+            return sb.ToString();
+        }
+
+        public static string ExtractPlainTextFromRawMessage(string rawMime)
+        {
+            if (string.IsNullOrEmpty(rawMime)) return string.Empty;
+            string headerBlock;
+            string bodyBlock;
+            SplitMimeHeaderAndBody(rawMime, out headerBlock, out bodyBlock);
+            if (string.IsNullOrEmpty(headerBlock))
+                return rawMime;
+
+            Dictionary<string, string> headers = ParseMimeHeaders(headerBlock);
+            string contentType = GetDictValue(headers, "content-type");
+            if (string.IsNullOrEmpty(contentType)) contentType = "text/plain; charset=utf-8";
+
+            if (contentType.IndexOf("multipart/", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                string boundary = ExtractMimeParam(contentType, "boundary");
+                if (!string.IsNullOrEmpty(boundary))
+                {
+                    return ExtractFromMultipart(bodyBlock, boundary, 0);
+                }
+            }
+
+            string cte = GetDictValue(headers, "content-transfer-encoding");
+            string charset = ExtractMimeParam(contentType, "charset");
+            string decoded = DecodeMimePartBody(bodyBlock, cte, charset);
+            if (contentType.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0)
+                return HtmlToPlainText(decoded);
+            return decoded;
+        }
+
+        private static string ExtractFromMultipart(string body, string boundary, int depth)
+        {
+            if (string.IsNullOrEmpty(body) || string.IsNullOrEmpty(boundary) || depth > 3)
+                return string.Empty;
+
+            string delim = "--" + boundary;
+            string[] parts = body.Split(new string[] { delim }, StringSplitOptions.None);
+            string htmlFallback = string.Empty;
+
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string part = parts[i];
+                if (part.StartsWith("--", StringComparison.Ordinal)) break;
+                if (part.StartsWith("\r\n", StringComparison.Ordinal)) part = part.Substring(2);
+                else if (part.StartsWith("\n", StringComparison.Ordinal)) part = part.Substring(1);
+
+                string pHeader;
+                string pBody;
+                SplitMimeHeaderAndBody(part, out pHeader, out pBody);
+                if (string.IsNullOrEmpty(pHeader)) continue;
+
+                Dictionary<string, string> headers = ParseMimeHeaders(pHeader);
+                string ct = GetDictValue(headers, "content-type");
+                if (string.IsNullOrEmpty(ct)) ct = "text/plain; charset=utf-8";
+
+                if (ct.IndexOf("multipart/", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    string subBoundary = ExtractMimeParam(ct, "boundary");
+                    if (!string.IsNullOrEmpty(subBoundary))
+                    {
+                        string nested = ExtractFromMultipart(pBody, subBoundary, depth + 1);
+                        if (!string.IsNullOrEmpty(nested)) return nested;
+                    }
+                    continue;
+                }
+
+                string cte = GetDictValue(headers, "content-transfer-encoding");
+                string charset = ExtractMimeParam(ct, "charset");
+                if (ct.IndexOf("text/plain", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    string txt = DecodeMimePartBody(pBody, cte, charset);
+                    if (!string.IsNullOrEmpty(txt.Trim())) return txt;
+                }
+                else if (ct.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0 && string.IsNullOrEmpty(htmlFallback))
+                {
+                    string html = DecodeMimePartBody(pBody, cte, charset);
+                    htmlFallback = HtmlToPlainText(html);
+                }
+            }
+
+            return htmlFallback;
+        }
+
+        private static void SplitMimeHeaderAndBody(string raw, out string headerBlock, out string bodyBlock)
+        {
+            headerBlock = string.Empty;
+            bodyBlock = raw ?? string.Empty;
+            if (string.IsNullOrEmpty(raw)) return;
+
+            int idx = raw.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            if (idx >= 0)
+            {
+                headerBlock = raw.Substring(0, idx);
+                bodyBlock = raw.Substring(idx + 4);
+                return;
+            }
+            idx = raw.IndexOf("\n\n", StringComparison.Ordinal);
+            if (idx >= 0)
+            {
+                headerBlock = raw.Substring(0, idx);
+                bodyBlock = raw.Substring(idx + 2);
+            }
+        }
+
+        private static Dictionary<string, string> ParseMimeHeaders(string headerBlock)
+        {
+            Dictionary<string, string> dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(headerBlock)) return dict;
+
+            string[] lines = headerBlock.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            List<string> unfolded = new List<string>();
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string l = lines[i];
+                if (l.Length == 0) continue;
+                if ((l[0] == ' ' || l[0] == '\t') && unfolded.Count > 0)
+                {
+                    unfolded[unfolded.Count - 1] = unfolded[unfolded.Count - 1] + " " + l.Trim();
+                }
+                else
+                {
+                    unfolded.Add(l);
+                }
+            }
+
+            for (int i = 0; i < unfolded.Count; i++)
+            {
+                int colon = unfolded[i].IndexOf(':');
+                if (colon <= 0) continue;
+                string key = unfolded[i].Substring(0, colon).Trim();
+                string val = unfolded[i].Substring(colon + 1).Trim();
+                dict[key] = val;
+            }
+            return dict;
+        }
+
+        private static string GetDictValue(Dictionary<string, string> dict, string key)
+        {
+            string val;
+            if (dict != null && dict.TryGetValue(key, out val)) return val ?? string.Empty;
+            return string.Empty;
+        }
+
+        private static string ExtractMimeParam(string headerVal, string paramName)
+        {
+            if (string.IsNullOrEmpty(headerVal) || string.IsNullOrEmpty(paramName)) return string.Empty;
+            Match m = Regex.Match(headerVal, paramName + @"\s*=\s*(?:""([^""]*)""|'([^']*)'|([^;\s]+))", RegexOptions.IgnoreCase);
+            if (!m.Success) return string.Empty;
+            if (m.Groups[1].Success) return m.Groups[1].Value.Trim();
+            if (m.Groups[2].Success) return m.Groups[2].Value.Trim();
+            return m.Groups[3].Value.Trim();
+        }
+
+        private static string DecodeMimePartBody(string body, string transferEncoding, string charset)
+        {
+            if (string.IsNullOrEmpty(body)) return string.Empty;
+            Encoding enc = ResolveEncoding(charset);
+            string cte = (transferEncoding ?? string.Empty).Trim().ToLowerInvariant();
+            try
+            {
+                if (cte == "base64")
+                {
+                    StringBuilder cleaned = new StringBuilder(body.Length);
+                    for (int i = 0; i < body.Length; i++)
+                    {
+                        char c = body[i];
+                        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                            (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=')
+                        {
+                            cleaned.Append(c);
+                        }
+                    }
+                    string b64 = cleaned.ToString();
+                    int rem = b64.Length % 4;
+                    if (rem != 0) b64 = b64.Substring(0, b64.Length - rem);
+                    if (b64.Length == 0) return string.Empty;
+                    byte[] bytes = Convert.FromBase64String(b64);
+                    return enc.GetString(bytes);
+                }
+                if (cte == "quoted-printable")
+                {
+                    string unfolded = body.Replace("=\r\n", string.Empty).Replace("=\n", string.Empty);
+                    byte[] bytes = DecodeQuotedPrintableBytes(unfolded);
+                    return enc.GetString(bytes);
+                }
+            }
+            catch { }
+            return body;
+        }
+
+        private static string HtmlToPlainText(string html)
+        {
+            if (string.IsNullOrEmpty(html)) return string.Empty;
+            string s = HtmlStripBlockRegex.Replace(html, string.Empty);
+            s = HtmlBreakRegex.Replace(s, "\n");
+            s = HtmlTagRegex.Replace(s, string.Empty);
+            s = s.Replace("&nbsp;", " ")
+                 .Replace("&lt;", "<")
+                 .Replace("&gt;", ">")
+                 .Replace("&amp;", "&")
+                 .Replace("&quot;", "\"")
+                 .Replace("&#39;", "'");
+            return s;
+        }
+
         public static string DecodeMimeHeader(string raw)
         {
             if (string.IsNullOrEmpty(raw)) return string.Empty;
@@ -583,7 +1021,7 @@ namespace WindowDockHub
             writer.WriteLine(tag + " " + command);
             writer.Flush();
 
-            for (int i = 0; i < 400; i++)
+            for (int i = 0; i < 3000; i++)
             {
                 string line = reader.ReadLine();
                 if (line == null) break;

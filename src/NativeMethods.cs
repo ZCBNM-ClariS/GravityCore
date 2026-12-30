@@ -643,6 +643,122 @@ namespace WindowDockHub
         [DllImport("imm32.dll")]
         public static extern bool ImmAssociateContextEx(IntPtr hWnd, IntPtr hIMC, uint dwFlags);
 
+        public const uint CFS_POINT = 0x0002;
+        public const uint CFS_FORCE_POSITION = 0x0020;
+        public const uint CFS_CANDIDATEPOS = 0x0040;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct COMPOSITIONFORM
+        {
+            public uint dwStyle;
+            public POINT ptCurrentPos;
+            public RECT rcArea;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct CANDIDATEFORM
+        {
+            public uint dwIndex;
+            public uint dwStyle;
+            public POINT ptCurrentPos;
+            public RECT rcArea;
+        }
+
+        [DllImport("imm32.dll")]
+        public static extern bool ImmSetCompositionWindow(IntPtr hIMC, ref COMPOSITIONFORM lpCompForm);
+
+        [DllImport("imm32.dll")]
+        public static extern bool ImmGetCompositionWindow(IntPtr hIMC, out COMPOSITIONFORM lpCompForm);
+
+        [DllImport("imm32.dll")]
+        public static extern bool ImmSetCandidateWindow(IntPtr hIMC, ref CANDIDATEFORM lpCandidate);
+
+        public const uint INPUT_KEYBOARD = 1;
+        public const uint KEYEVENTF_KEYUP = 0x0002;
+        public const ushort VK_CONTROL_USHORT = 0x11;
+        public const ushort VK_RETURN_USHORT = 0x0D;
+        public const ushort VK_V_USHORT = 0x56;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MOUSEINPUT
+        {
+            public int dx;
+            public int dy;
+            public uint mouseData;
+            public uint dwFlags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KEYBDINPUT
+        {
+            public ushort wVk;
+            public ushort wScan;
+            public uint dwFlags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct HARDWAREINPUT
+        {
+            public uint uMsg;
+            public ushort wParamL;
+            public ushort wParamH;
+        }
+
+        [StructLayout(LayoutKind.Explicit)]
+        public struct InputUnion
+        {
+            [FieldOffset(0)]
+            public MOUSEINPUT mi;
+            [FieldOffset(0)]
+            public KEYBDINPUT ki;
+            [FieldOffset(0)]
+            public HARDWAREINPUT hi;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct INPUT
+        {
+            public uint type;
+            public InputUnion u;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+        private static INPUT MakeKeyInput(ushort vk, bool keyUp)
+        {
+            INPUT inp = new INPUT();
+            inp.type = INPUT_KEYBOARD;
+            inp.u.ki.wVk = vk;
+            inp.u.ki.wScan = 0;
+            inp.u.ki.dwFlags = keyUp ? KEYEVENTF_KEYUP : 0;
+            inp.u.ki.time = 0;
+            inp.u.ki.dwExtraInfo = IntPtr.Zero;
+            return inp;
+        }
+
+        public static void SendCtrlV()
+        {
+            INPUT[] inputs = new INPUT[4];
+            inputs[0] = MakeKeyInput(VK_CONTROL_USHORT, false);
+            inputs[1] = MakeKeyInput(VK_V_USHORT, false);
+            inputs[2] = MakeKeyInput(VK_V_USHORT, true);
+            inputs[3] = MakeKeyInput(VK_CONTROL_USHORT, true);
+            SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        public static void SendEnterKey()
+        {
+            INPUT[] inputs = new INPUT[2];
+            inputs[0] = MakeKeyInput(VK_RETURN_USHORT, false);
+            inputs[1] = MakeKeyInput(VK_RETURN_USHORT, true);
+            SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        }
+
         [DllImport("kernel32.dll")]
         public static extern uint GetCurrentThreadId();
 

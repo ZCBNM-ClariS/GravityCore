@@ -8,6 +8,22 @@ using System.Windows.Threading;
 
 namespace WindowDockHub
 {
+    public class ChatCaptureStatsSnapshot
+    {
+        public string AppId;
+        public int MessageCount;
+        public int ImageCount;
+        public int FileCount;
+        public DateTime PeriodStartLocal;
+        public DateTime? NextPackLocal;
+        public bool IsPacking;
+        public bool HasTargetGroup;
+        public bool HasError;
+        public string ErrorMessage;
+        public WeChatDecryptConnectionState ConnectionState;
+        public string ConnectionMessage;
+    }
+
     public class ChatWindowCollector : IDisposable
     {
         private const int TitlePollMs = 3000;
@@ -37,6 +53,7 @@ namespace WindowDockHub
         private readonly Dictionary<string, int> _unreadCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _unreadSummaries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, TitleTrackState> _titleTracks = new Dictionary<string, TitleTrackState>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _lastErrors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         private Timer _titlePollTimer;
         private bool _disposed;
@@ -45,6 +62,7 @@ namespace WindowDockHub
         public event Action<MailToastEventArgs> MailResultToastRequested;
         public event Action<WeChatDecryptStatusSnapshot> WeChatDecryptStatusChanged;
         public event Action UnreadStateChanged;
+        public event Action<string> CaptureStatsChanged;
 
         public ChatWindowCollector(
             Dispatcher dispatcher,
@@ -71,6 +89,7 @@ namespace WindowDockHub
             {
                 Action<WeChatDecryptStatusSnapshot> h = WeChatDecryptStatusChanged;
                 if (h != null) h(snap);
+                RaiseCaptureStatsChanged(null);
             };
 
             _packager = new SchedulePackager(getConfig, getState);
@@ -88,20 +107,50 @@ namespace WindowDockHub
 
             _decryptClient.ErrorOccurred += delegate(string key, string err)
             {
+                lock (_lock)
+                {
+                    if (!string.IsNullOrEmpty(key)) _lastErrors[key] = err ?? string.Empty;
+                }
                 _heartbeatMailer.NotifyError(key, err);
+                RaiseCaptureStatsChanged(null);
             };
             _decryptClient.Recovered += delegate(string key)
             {
+                lock (_lock)
+                {
+                    if (!string.IsNullOrEmpty(key)) _lastErrors.Remove(key);
+                }
                 _heartbeatMailer.ClearError(key);
+                RaiseCaptureStatsChanged(null);
             };
 
             _packager.PackOrMailErrorOccurred += delegate(string appId, string err)
             {
-                _heartbeatMailer.NotifyError(GetWindowNameForApp(appId), err);
+                string winKey = GetWindowNameForApp(appId);
+                lock (_lock)
+                {
+                    if (!string.IsNullOrEmpty(winKey)) _lastErrors[winKey] = err ?? string.Empty;
+                }
+                _heartbeatMailer.NotifyError(winKey, err);
+                RaiseCaptureStatsChanged(appId);
             };
             _packager.PackOrMailSucceeded += delegate(string appId)
             {
-                _heartbeatMailer.ClearError(GetWindowNameForApp(appId));
+                string winKey = GetWindowNameForApp(appId);
+                lock (_lock)
+                {
+                    if (!string.IsNullOrEmpty(winKey)) _lastErrors.Remove(winKey);
+                }
+                _heartbeatMailer.ClearError(winKey);
+                RaiseCaptureStatsChanged(appId);
+            };
+            _packager.WatermarkUpdated += delegate(string appId)
+            {
+                RaiseCaptureStatsChanged(appId);
+            };
+            _packager.PackingStateChanged += delegate(string appId)
+            {
+                RaiseCaptureStatsChanged(appId);
             };
 
             _packager.SchedulePromptRequested += delegate(SchedulePromptEventArgs args)
@@ -124,6 +173,88 @@ namespace WindowDockHub
         public WeChatDecryptStatusSnapshot GetWeChatDecryptStatus()
         {
             return _decryptClient.GetStatusSnapshot();
+        }
+
+        public ChatCaptureStatsSnapshot GetCaptureStatsSnapshot(string appId)
+        {
+            ChatCaptureStatsSnapshot snap = new ChatCaptureStatsSnapshot();
+            snap.AppId = appId ?? string.Empty;
+            DateTime now = DateTime.Now;
+            ManagedAppState st = (!string.IsNullOrEmpty(appId) && _getState != null) ? _getState(appId) : null;
+            AppItemConfig app = st != null ? st.Config : null;
+
+            ChatScheduleSlotConfig matchedSlot;
+            DateTime periodStart = SchedulePackager.ResolveCurrentPeriodStartLocal(app, now, out matchedSlot);
+            snap.PeriodStartLocal = periodStart;
+            snap.NextPackLocal = SchedulePackager.GetNextScheduleTimeLocal(app, now);
+            snap.IsPacking = _packager.IsPackingApp(appId);
+            snap.HasTargetGroup = app != null && app.ChatCollector != null &&
+                (!string.IsNullOrEmpty(app.ChatCollector.WeChatDecryptTargetTalker) ||
+                 !string.IsNullOrEmpty(app.ChatCollector.WeChatDecryptTargetGroupName));
+
+            WeChatDecryptStatusSnapshot connSnap = _decryptClient.GetStatusSnapshot();
+            if (connSnap != null)
+            {
+                snap.ConnectionState = connSnap.State;
+                snap.ConnectionMessage = connSnap.Message ?? string.Empty;
+            }
+
+            if (!string.IsNullOrEmpty(appId))
+            {
+                string winKey = GetWindowNameForApp(appId);
+                lock (_lock)
+                {
+                    string errMsg;
+                    if (!string.IsNullOrEmpty(winKey) && _lastErrors.TryGetValue(winKey, out errMsg))
+                    {
+                        snap.HasError = true;
+                        snap.ErrorMessage = errMsg;
+                    }
+                    else if (_lastErrors.TryGetValue("wechat_decrypt_go", out errMsg))
+                    {
+                        snap.HasError = true;
+                        snap.ErrorMessage = errMsg;
+                    }
+                }
+
+                try
+                {
+                    List<StagedChatMessage> msgs = WeChatDecryptClient.QueryMessagesForRange(appId, periodStart, now);
+                    snap.MessageCount = msgs != null ? msgs.Count : 0;
+                }
+                catch { }
+
+                try
+                {
+                    List<StagedFileRecord> files = WeChatDecryptClient.QueryStagedFiles(appId, periodStart, now);
+                    if (files != null)
+                    {
+                        int img = 0;
+                        int doc = 0;
+                        for (int i = 0; i < files.Count; i++)
+                        {
+                            StagedFileRecord f = files[i];
+                            if (f == null) continue;
+                            if (string.Equals(f.Category, "images", StringComparison.OrdinalIgnoreCase))
+                                img++;
+                            else
+                                doc++;
+                        }
+                        snap.ImageCount = img;
+                        snap.FileCount = doc;
+                    }
+                }
+                catch { }
+            }
+
+            return snap;
+        }
+
+        private void RaiseCaptureStatsChanged(string appId)
+        {
+            if (_disposed) return;
+            Action<string> h = CaptureStatsChanged;
+            if (h != null) h(appId);
         }
 
         public void SyncWithConfig()
@@ -313,6 +444,7 @@ namespace WindowDockHub
         private void OnAgentMessageCaptured(string appId, string summary)
         {
             if (_disposed || string.IsNullOrEmpty(appId)) return;
+            RaiseCaptureStatsChanged(appId);
             RecordMessageSignal(appId, 1, summary);
         }
 

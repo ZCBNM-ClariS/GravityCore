@@ -820,6 +820,32 @@ namespace WindowDockHub
             radCard.Child = radSp;
             stack.Children.Add(radCard);
 
+            // IME fallback card (v1.4.4)
+            Border imeCard = CreateGroupCard(4);
+            StackPanel imeSp = new StackPanel();
+            imeSp.Children.Add(BuildSwitchRow(
+                L.T("settings.ime_fallback_enable"),
+                L.T("settings.ime_fallback_desc"),
+                _manager.Config.EnableFloatingImeFallback,
+                delegate(bool val)
+                {
+                    _manager.Config.EnableFloatingImeFallback = val;
+                    _manager.SaveConfigChanges();
+                },
+                true));
+            imeSp.Children.Add(BuildSwitchRow(
+                L.T("settings.ime_auto_send"),
+                L.T("settings.ime_auto_send_desc"),
+                _manager.Config.FloatingImeAutoSend,
+                delegate(bool val)
+                {
+                    _manager.Config.FloatingImeAutoSend = val;
+                    _manager.SaveConfigChanges();
+                },
+                false));
+            imeCard.Child = imeSp;
+            stack.Children.Add(imeCard);
+
             // Hibernation card
             stack.Children.Add(BuildHibernationSection());
         }

@@ -31,6 +31,7 @@ namespace WindowDockHub
         public IntPtr EdgeOverlayHwnd;
         public IntPtr ChildHwnd;
         public uint ChildPid;
+        public bool SuppressTopResizeEdge;
 
         public IntPtr OrigParent;
         public long OrigStyle;
@@ -72,7 +73,7 @@ namespace WindowDockHub
             return IsDarkTheme ? 0x00181514u : 0x00FBF4F0u;
         }
 
-        private static int EdgeResizeCode(int x, int y, int width, int height, double scale)
+        private static int EdgeResizeCode(int x, int y, int width, int height, double scale, bool suppressTop)
         {
             if (x < 0 || y < 0 || x >= width || y >= height || width <= 0 || height <= 0)
                 return 0;
@@ -80,13 +81,13 @@ namespace WindowDockHub
             int border = Math.Max(EDGE_BORDER_DIP, (int)Math.Round(EDGE_BORDER_DIP * scale));
             int corner = Math.Max(EDGE_CORNER_DIP, (int)Math.Round(EDGE_CORNER_DIP * scale));
 
-            bool onTop = y < border;
+            bool onTop = !suppressTop && y < border;
             bool onBottom = y >= height - border;
             bool onRight = x >= width - border;
 
-            if (onTop && x >= width - corner) return NativeMethods.HTTOPRIGHT;
+            if (!suppressTop && onTop && x >= width - corner) return NativeMethods.HTTOPRIGHT;
             if (onBottom && x >= width - corner) return NativeMethods.HTBOTTOMRIGHT;
-            if (onRight && y < corner) return NativeMethods.HTTOPRIGHT;
+            if (!suppressTop && onRight && y < corner) return NativeMethods.HTTOPRIGHT;
             if (onRight && y >= height - corner) return NativeMethods.HTBOTTOMRIGHT;
             if (onTop) return NativeMethods.HTTOP;
             if (onBottom) return NativeMethods.HTBOTTOM;
@@ -165,7 +166,7 @@ namespace WindowDockHub
                             if (NativeMethods.GetClientRect(hwnd, out cr))
                             {
                                 double scale = NativeMethods.GetDpiScaleForWindow(hwnd);
-                                if (EdgeResizeCode(px, py, cr.Right, cr.Bottom, scale) != 0)
+                                if (EdgeResizeCode(px, py, cr.Right, cr.Bottom, scale, ep.SuppressTopResizeEdge) != 0)
                                     inEdge = true;
                             }
                         }
@@ -215,7 +216,9 @@ namespace WindowDockHub
             if (!NativeMethods.GetClientRect(pane, out cr)) return 0;
 
             double scale = NativeMethods.GetDpiScaleForWindow(pane);
-            return EdgeResizeCode(pt.X, pt.Y, cr.Right, cr.Bottom, scale);
+            EmbeddedPane ep;
+            bool suppressTop = _paneMap.TryGetValue(pane, out ep) && ep != null && ep.SuppressTopResizeEdge;
+            return EdgeResizeCode(pt.X, pt.Y, cr.Right, cr.Bottom, scale, suppressTop);
         }
 
         private static IntPtr EdgeWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -663,8 +666,9 @@ namespace WindowDockHub
 
             double scale = NativeMethods.GetDpiScaleForWindow(PaneHwnd);
             int border = Math.Max(EDGE_BORDER_DIP, (int)Math.Round(EDGE_BORDER_DIP * scale));
+            int topBorder = SuppressTopResizeEdge ? 0 : border;
             IntPtr outer = NativeMethods.CreateRectRgn(0, 0, cr.Right, cr.Bottom);
-            IntPtr inner = NativeMethods.CreateRectRgn(0, border, cr.Right - border, cr.Bottom - border);
+            IntPtr inner = NativeMethods.CreateRectRgn(0, topBorder, cr.Right - border, cr.Bottom - border);
             if (outer != IntPtr.Zero && inner != IntPtr.Zero)
             {
                 NativeMethods.CombineRgn(outer, outer, inner, NativeMethods.RGN_DIFF);
@@ -1039,6 +1043,156 @@ namespace WindowDockHub
 
                 SyncScreenPos(forceSyncPos);
                 return focused;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public bool TryAnchorImmCompositionWindow(IntPtr targetHwnd)
+        {
+            if (!IsValid) return false;
+            if (targetHwnd == IntPtr.Zero || !NativeMethods.IsWindow(targetHwnd))
+                targetHwnd = ChildHwnd;
+
+            NativeMethods.RECT childRect;
+            if (!NativeMethods.GetClientRect(ChildHwnd, out childRect)) return false;
+            int childW = childRect.Right - childRect.Left;
+            int childH = childRect.Bottom - childRect.Top;
+            if (childW <= 40 || childH <= 40) return false;
+
+            double dpi = NativeMethods.GetDpiScaleForWindow(PaneHwnd);
+            if (dpi <= 0.01) dpi = 1.0;
+
+            NativeMethods.POINT anchorPt = new NativeMethods.POINT();
+            anchorPt.X = Math.Max(24, Math.Min(childW - 80, (int)Math.Round(36.0 * dpi)));
+            anchorPt.Y = Math.Max(24, childH - (int)Math.Round(100.0 * dpi));
+
+            if (targetHwnd != ChildHwnd)
+            {
+                if (NativeMethods.ClientToScreen(ChildHwnd, ref anchorPt) &&
+                    NativeMethods.ScreenToClient(targetHwnd, ref anchorPt))
+                {
+                    NativeMethods.RECT tRect;
+                    if (NativeMethods.GetClientRect(targetHwnd, out tRect))
+                    {
+                        int tw = tRect.Right - tRect.Left;
+                        int th = tRect.Bottom - tRect.Top;
+                        if (tw > 20 && th > 20)
+                        {
+                            if (anchorPt.X < 4) anchorPt.X = 4;
+                            if (anchorPt.Y < 4) anchorPt.Y = 4;
+                            if (anchorPt.X > tw - 4) anchorPt.X = tw - 4;
+                            if (anchorPt.Y > th - 4) anchorPt.Y = th - 4;
+                        }
+                    }
+                }
+            }
+
+            IntPtr himc = IntPtr.Zero;
+            try
+            {
+                himc = NativeMethods.ImmGetContext(targetHwnd);
+                if (himc == IntPtr.Zero && !IsChromiumTopWindow(ChildHwnd))
+                {
+                    NativeMethods.ImmAssociateContextEx(targetHwnd, IntPtr.Zero, NativeMethods.IACE_DEFAULT);
+                    himc = NativeMethods.ImmGetContext(targetHwnd);
+                }
+                if (himc == IntPtr.Zero) return false;
+
+                NativeMethods.COMPOSITIONFORM cf = new NativeMethods.COMPOSITIONFORM();
+                cf.dwStyle = NativeMethods.CFS_FORCE_POSITION;
+                cf.ptCurrentPos = anchorPt;
+                bool okComp = NativeMethods.ImmSetCompositionWindow(himc, ref cf);
+
+                NativeMethods.CANDIDATEFORM cand = new NativeMethods.CANDIDATEFORM();
+                cand.dwIndex = 0;
+                cand.dwStyle = NativeMethods.CFS_CANDIDATEPOS;
+                cand.ptCurrentPos = anchorPt;
+                NativeMethods.ImmSetCandidateWindow(himc, ref cand);
+                return okComp;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (himc != IntPtr.Zero)
+                {
+                    try { NativeMethods.ImmReleaseContext(targetHwnd, himc); } catch { }
+                }
+            }
+        }
+
+        public bool CheckAndRepairImeState(out bool focusInvalid, out bool caretOutOfBounds, out bool immFixed)
+        {
+            focusInvalid = false;
+            caretOutOfBounds = false;
+            immFixed = false;
+            if (!IsValid || NativeMethods.IsHungAppWindow(ChildHwnd)) return false;
+
+            try
+            {
+                uint pid;
+                uint targetTid = NativeMethods.GetWindowThreadProcessId(ChildHwnd, out pid);
+                NativeMethods.GUITHREADINFO gti = new NativeMethods.GUITHREADINFO();
+                gti.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.GUITHREADINFO));
+                bool gotGti = targetTid != 0 && NativeMethods.GetGUIThreadInfo(targetTid, ref gti);
+
+                focusInvalid = !gotGti ||
+                               gti.hwndFocus == IntPtr.Zero ||
+                               !IsWindowInSubtree(ChildHwnd, gti.hwndFocus) ||
+                               IsLegacyOrDummyChild(gti.hwndFocus);
+
+                RectPx paneScreen;
+                bool hasPaneRect = NativeMethods.GetClientScreenRect(PaneHwnd, out paneScreen);
+                bool caretZero = (gti.rcCaret.Left == 0 && gti.rcCaret.Top == 0 && gti.rcCaret.Right == 0 && gti.rcCaret.Bottom == 0);
+
+                if (gotGti && hasPaneRect && gti.hwndCaret != IntPtr.Zero && NativeMethods.IsWindow(gti.hwndCaret))
+                {
+                    if (!caretZero)
+                    {
+                        NativeMethods.POINT pt = new NativeMethods.POINT { X = gti.rcCaret.Left, Y = gti.rcCaret.Top };
+                        if (NativeMethods.ClientToScreen(gti.hwndCaret, ref pt))
+                        {
+                            if (pt.X < paneScreen.Left - 24 || pt.X > paneScreen.Right + 24 ||
+                                pt.Y < paneScreen.Top - 24 || pt.Y > paneScreen.Bottom + 24)
+                            {
+                                caretOutOfBounds = true;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        NativeMethods.POINT origin = new NativeMethods.POINT { X = 0, Y = 0 };
+                        if (NativeMethods.ClientToScreen(gti.hwndCaret, ref origin))
+                        {
+                            if ((origin.X == 0 && origin.Y == 0) ||
+                                origin.X < paneScreen.Left - 24 || origin.X > paneScreen.Right + 24 ||
+                                origin.Y < paneScreen.Top - 24 || origin.Y > paneScreen.Bottom + 24)
+                            {
+                                caretOutOfBounds = true;
+                            }
+                        }
+                    }
+                }
+
+                bool isChromium = IsChromiumTopWindow(ChildHwnd);
+                if (focusInvalid || caretOutOfBounds || (!isChromium && caretZero))
+                {
+                    SyncScreenPos(true);
+                    IntPtr anchorTarget = (!focusInvalid && gotGti && gti.hwndFocus != IntPtr.Zero) ? gti.hwndFocus : ChildHwnd;
+                    immFixed = TryAnchorImmCompositionWindow(anchorTarget);
+                    if (!immFixed && anchorTarget != ChildHwnd)
+                        immFixed = TryAnchorImmCompositionWindow(ChildHwnd);
+                }
+
+                if (focusInvalid) return true;
+                if (caretOutOfBounds) return true;
+                if (!isChromium && caretZero && !immFixed) return true;
+                return false;
             }
             catch
             {

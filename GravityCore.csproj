@@ -99,6 +99,7 @@
     <Compile Include="src\HotkeySettingsDialog.cs" />
     <Compile Include="src\UpdateDialog.cs" />
     <Compile Include="src\SplitPickerDialog.cs" />
+    <Compile Include="src\FloatingImeBar.cs" />
     <Compile Include="src\SidebarWindow.cs" />
     <Compile Include="src\Program.cs" />
   </ItemGroup>

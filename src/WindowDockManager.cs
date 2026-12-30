@@ -180,9 +180,74 @@ namespace WindowDockHub
             get { return _hibernation; }
         }
 
+        public const double ChatCaptureBarHeightDip = 30.0;
+
         public ChatWindowCollector ChatCollector
         {
             get { return _chatCollector; }
+        }
+
+        public bool IsChatCollectorBarActiveForApp(ManagedAppState st)
+        {
+            return _config != null &&
+                   _config.ChatCollectionFeatureEnabled &&
+                   st != null &&
+                   st.Config != null &&
+                   !st.Config.IsWebView &&
+                   st.Config.ChatCollector != null &&
+                   st.Config.ChatCollector.Enabled &&
+                   ResolveEffectiveRole(st.Config) == WindowRole.Chat;
+        }
+
+        public bool IsChatCollectorBarActiveForApp(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return false;
+            return IsChatCollectorBarActiveForApp(GetState(appId));
+        }
+
+        public bool IsSplitDisabledForApp(ManagedAppState st)
+        {
+            return IsChatCollectorBarActiveForApp(st);
+        }
+
+        public bool IsSplitDisabledForApp(string appId)
+        {
+            return IsChatCollectorBarActiveForApp(appId);
+        }
+
+        public bool ShouldShowActiveCaptureBar(out ManagedAppState activeChatState)
+        {
+            activeChatState = null;
+            if (_isSplitScreen) return false;
+            ManagedAppState active = GetActiveState();
+            if (active == null || !active.IsEmbedded) return false;
+            if (!IsChatCollectorBarActiveForApp(active)) return false;
+            activeChatState = active;
+            return true;
+        }
+
+        public int GetCaptureBarHeightPxForActive(double dpiScale)
+        {
+            ManagedAppState st;
+            if (!ShouldShowActiveCaptureBar(out st)) return 0;
+            if (dpiScale <= 0.01) dpiScale = 1.0;
+            return Math.Max(28, (int)Math.Round(ChatCaptureBarHeightDip * dpiScale));
+        }
+
+        public bool IsChatAppForImeFallback(ManagedAppState st)
+        {
+            if (st == null || st.Config == null || st.Config.IsWebView) return false;
+            if (st.Pane == null || !st.Pane.IsValid) return false;
+            return ResolveEffectiveRole(st.Config) == WindowRole.Chat ||
+                   WindowRoleClassifier.IsChatProcess(st.Config.ProcessName);
+        }
+
+        public ManagedAppState GetActiveEmbeddedAppState()
+        {
+            ManagedAppState active = GetActiveState();
+            if (active == null || active.Config == null || active.Config.IsWebView) return null;
+            if (active.Pane == null || !active.Pane.IsValid) return null;
+            return active;
         }
 
         public bool IsImmersiveFullscreen
@@ -1003,13 +1068,26 @@ namespace WindowDockHub
             if (initial != null && initial.IsRunning)
                 _activeAppId = initial.Config.Id;
 
-            // Item 11: Restore remembered split-screen state & ratio on startup
+            // Item 11: Restore remembered split-screen state & ratio on startup (skip if either pane is a collecting Chat window)
             if (_config.LastSplitEnabled &&
                 (!string.IsNullOrEmpty(_config.LastSplitLeftAppId) || !string.IsNullOrEmpty(_config.LastSplitRightAppId)))
             {
-                _splitLeftAppId = _config.LastSplitLeftAppId;
-                _splitSecondaryAppId = _config.LastSplitRightAppId;
-                _isSplitScreen = true;
+                if (IsSplitDisabledForApp(_config.LastSplitLeftAppId) || IsSplitDisabledForApp(_config.LastSplitRightAppId))
+                {
+                    _isSplitScreen = false;
+                    _splitLeftAppId = null;
+                    _splitSecondaryAppId = null;
+                    _config.LastSplitEnabled = false;
+                    _config.LastSplitLeftAppId = string.Empty;
+                    _config.LastSplitRightAppId = string.Empty;
+                    ConfigStore.Save(_config);
+                }
+                else
+                {
+                    _splitLeftAppId = _config.LastSplitLeftAppId;
+                    _splitSecondaryAppId = _config.LastSplitRightAppId;
+                    _isSplitScreen = true;
+                }
             }
 
             LayoutEmbeddedPanes(false);
@@ -1241,6 +1319,21 @@ namespace WindowDockHub
                 }
                 else if (st.Pane != null && st.Pane.IsValid)
                 {
+                    int barPx = 0;
+                    if (!_isSplitScreen && visible && isActivePane && IsChatCollectorBarActiveForApp(st))
+                    {
+                        double effScale = dpiScale <= 0.01 ? 1.0 : dpiScale;
+                        barPx = Math.Max(28, (int)Math.Round(ChatCaptureBarHeightDip * effScale));
+                        if (targetRect.Height > barPx + 40)
+                        {
+                            targetRect = new RectPx(targetRect.Left, targetRect.Top + barPx, targetRect.Right, targetRect.Bottom);
+                        }
+                        else
+                        {
+                            barPx = 0;
+                        }
+                    }
+                    st.Pane.SuppressTopResizeEdge = (barPx > 0);
                     if (!st.Pane.Place(targetRect, visible, isActivePane, resizing) && isActivePane)
                         needFitRetry = true;
                 }
@@ -1513,6 +1606,11 @@ namespace WindowDockHub
         {
             ManagedAppState target = GetState(appId);
             if (target == null) return;
+            if (IsSplitDisabledForApp(target))
+            {
+                EmitStatus(L.T("collector.split_disabled"));
+                return;
+            }
             EnsureAppStartedOrEmbedded(target);
             if (target.Config.IsDetached)
             {
@@ -1523,6 +1621,8 @@ namespace WindowDockHub
             if (!_isSplitScreen)
             {
                 string prevActive = _activeAppId;
+                if (!string.IsNullOrEmpty(prevActive) && IsSplitDisabledForApp(prevActive))
+                    prevActive = null;
                 _isSplitScreen = true;
                 if (isLeft)
                 {
@@ -1570,6 +1670,11 @@ namespace WindowDockHub
 
         public void EnterSplitLeftRight(string leftAppId, string rightAppId, double ratio)
         {
+            if (IsSplitDisabledForApp(leftAppId) || IsSplitDisabledForApp(rightAppId))
+            {
+                EmitStatus(L.T("collector.split_disabled"));
+                return;
+            }
             if (ratio < 0.25 || ratio > 0.75) ratio = 0.5;
             _config.SplitRatio = ratio;
             _splitLeftAppId = leftAppId;
@@ -2047,6 +2152,11 @@ namespace WindowDockHub
             if (primary == null || !primary.IsEmbedded)
             {
                 EmitStatus("请先启动并接入一个应用");
+                return;
+            }
+            if (IsSplitDisabledForApp(primary))
+            {
+                EmitStatus(L.T("collector.split_disabled"));
                 return;
             }
 
@@ -2554,15 +2664,15 @@ namespace WindowDockHub
             if (!string.IsNullOrEmpty(_previousAppId) && _previousAppId != primaryId)
             {
                 ManagedAppState prev = GetState(_previousAppId);
-                if (prev != null) return prev;
+                if (prev != null && !IsSplitDisabledForApp(prev)) return prev;
             }
             for (int i = 0; i < _apps.Count; i++)
             {
-                if (_apps[i].Config.Id != primaryId && _apps[i].IsEmbedded) return _apps[i];
+                if (_apps[i].Config.Id != primaryId && _apps[i].IsEmbedded && !IsSplitDisabledForApp(_apps[i])) return _apps[i];
             }
             for (int i = 0; i < _apps.Count; i++)
             {
-                if (_apps[i].Config.Id != primaryId) return _apps[i];
+                if (_apps[i].Config.Id != primaryId && !IsSplitDisabledForApp(_apps[i])) return _apps[i];
             }
             return null;
         }
@@ -3910,6 +4020,11 @@ namespace WindowDockHub
                 }
             }
             if (_chatCollector != null) _chatCollector.SyncWithConfig();
+            if (_isSplitScreen && (IsSplitDisabledForApp(_splitLeftAppId) || IsSplitDisabledForApp(_splitSecondaryAppId)))
+            {
+                ExitSplitScreen();
+                return;
+            }
             LayoutEmbeddedPanes(false);
             NotifyStateChanged();
         }

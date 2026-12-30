@@ -283,6 +283,22 @@ namespace WindowDockHub
             Add("hk.toggle_sidebar", "折叠 / 展开侧栏", "Toggle sidebar");
             Add("hk.open_settings", "打开设置面板", "Open settings");
             Add("hk.jump_unread", "跳转到有通知 / 待交互应用", "Jump to alert / unread app");
+            Add("hk.toggle_floating_ime", "唤起 / 收起固定位置输入法兜底条", "Toggle floating IME input bar");
+            Add("settings.ime_fallback_enable", "输入法无法捕捉聊天框时自动启用固定位置输入条", "Auto-open floating IME bar when chat input loses IME");
+            Add("settings.ime_fallback_desc", "当外部聊天软件嵌入后出现候选框丢失或坐标异常时，先尝试 IMM32 固定坐标修正，仍异常则自动弹出原生中转输入条（也可随时按 Alt+I 手动唤起）", "First anchors IMM32 candidate window to chat bottom; if IME still fails, opens a native floating input bar (or press Alt+I anytime)");
+            Add("settings.ime_auto_send", "中转输入完成后自动按回车发送（关闭则仅填入输入框）", "Auto-press Enter to send after pasting (off = paste only)");
+            Add("settings.ime_auto_send_desc", "开启后在浮动输入条按 Enter 将直接粘贴并发送消息；默认关闭以防误发", "When on, Enter pastes and sends immediately; off by default to prevent accidental sends");
+            Add("imebar.placeholder", "输入中文内容，Enter 填入聊天框，Shift+Enter 换行，Esc 收起", "Type here · Enter to paste · Shift+Enter newline · Esc close");
+            Add("imebar.placeholder_autosend", "输入中文内容，Enter 填入并发送，Shift+Enter 换行，Esc 收起", "Type here · Enter to paste & send · Shift+Enter newline · Esc close");
+            Add("imebar.send_tip", "填入聊天框 (Enter)", "Paste into chat (Enter)");
+            Add("imebar.send_tip_auto", "填入并发送 (Enter)", "Paste & Send (Enter)");
+            Add("imebar.mode_paste", "仅填入", "Paste");
+            Add("imebar.mode_send", "填入并发送", "Auto-Send");
+            Add("imebar.drag_tip", "拖动调整位置，双击恢复默认锚定", "Drag to move · Double-click to reset position");
+            Add("imebar.menu_open", "唤起固定输入条 (Alt+I)", "Open Floating Input Bar (Alt+I)");
+            Add("imebar.bar_btn", "输入条", "IME");
+            Add("imebar.bar_btn_tip", "唤起 / 收起固定位置中文输入兜底条 (Alt+I)", "Toggle floating IME input bar (Alt+I)");
+            Add("imebar.no_embedded", "当前没有已嵌入的活跃窗口", "No active embedded window");
 
             // Update dialog
             Add("upd.title", "检查更新", "Software Update");
@@ -356,7 +372,6 @@ namespace WindowDockHub
             Add("menu.new_window_app", "新开一个窗口", "Open New Window");
             Add("menu.win_manage", "窗口管理", "Window Management");
             Add("menu.attach_reconnect", "吸附/重连窗口", "Attach / Reconnect Window");
-            Add("menu.refresh_ime", "刷新输入法焦点", "Refresh IME & Focus");
             Add("menu.mark_as_chat", "标记为独立聊天框", "Mark as Standalone Chat");
             Add("menu.unmark_as_chat", "取消独立聊天框标记", "Unmark as Standalone Chat");
             Add("menu.open_win_mgr", "打开窗口管理面板…", "Open Window Manager…");
@@ -457,6 +472,18 @@ namespace WindowDockHub
             Add("collector.invalid_time", "请输入有效的 HH:mm 时间格式（如 09:00、22:30）", "Enter valid HH:mm time (e.g. 09:00, 22:30)");
             Add("collector.slot_silent_tag", "静默", "Silent");
             Add("collector.slot_prompt_tag", "弹窗询问", "Prompt");
+            Add("collector.bar_collecting", "正在收集", "Collecting");
+            Add("collector.bar_waiting", "等待连接", "Waiting");
+            Add("collector.bar_connecting", "连接中…", "Connecting…");
+            Add("collector.bar_no_target", "未绑定目标群", "No group bound");
+            Add("collector.bar_error", "采集异常", "Capture error");
+            Add("collector.bar_stats_fmt", "本时段已捕获：{0} 条消息 | {1} 张图片 | {2} 个文件", "Captured this period: {0} msgs | {1} images | {2} files");
+            Add("collector.bar_since_fmt", "自 {0} 起", "Since {0}");
+            Add("collector.bar_since_next_fmt", "自 {0} 起 · 下次打包 {1}", "Since {0} · Next pack {1}");
+            Add("collector.bar_pack_now", "立即打包", "Pack & Send");
+            Add("collector.bar_packing", "打包中…", "Packing…");
+            Add("collector.bar_pack_tip", "立即打包并发送本时段已捕获的聊天记录与文件", "Pack and send messages & files captured in this period now");
+            Add("collector.split_disabled", "已开启资料收集的聊天窗口不支持分屏显示", "Chat windows with data collection enabled cannot enter split view");
 
             Add("prompt.title", "即将收集打包 · {0}", "Scheduled Pack · {0}");
             Add("prompt.body", "时段 {0} - {1} 即将结束，超时将自动打包发送。", "Window {0} - {1} is ending soon. Will auto-pack at timeout.");
@@ -474,7 +501,6 @@ namespace WindowDockHub
             Add("toast.archive_saved_no_mail", "「{0}」已归档至本地（未配置发件/收件邮箱）", "\"{0}\" archived locally (email not configured)");
             Add("toast.collector_enabled_tag", "收集中", "Collecting");
             Add("toast.collector_dnd_tag", "收集中 · 免打扰", "Collecting · DND");
-            Add("toast.ime_refreshed", "已刷新输入法焦点，可继续输入中文", "Input method focus refreshed");
             Add("toast.collector_paused_tag", "已隐藏", "Hidden");
             Add("toast.wechat_autobind_title", "微信图片目录已自动绑定", "WeChat Image Folder Bound");
             Add("toast.wechat_autobind_ok", "已自动识别并绑定「{0}」的图片缓存目录", "Auto-detected and bound image cache folder for \"{0}\"");

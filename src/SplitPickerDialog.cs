@@ -233,6 +233,7 @@ namespace WindowDockHub
             {
                 ManagedAppState st = apps[i];
                 if (st == null || st.Config == null || !st.Config.Enabled || st.Config.IsEphemeralSplit) continue;
+                if (_manager.IsSplitDisabledForApp(st)) continue;
 
                 Border card = new Border();
                 card.Background = Palette.Muted;
