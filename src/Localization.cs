@@ -432,8 +432,8 @@ namespace WindowDockHub
             Add("collector.wdg_testing", "正在探测健康状态并拉取会话列表…", "Checking health and fetching sessions…");
             Add("collector.wdg_test_ok", "已连接 {0} · 获取到 {1} 个会话", "Connected ({0}) · {1} session(s)");
             Add("collector.wdg_role_warning", "安全边界保护：请先在微信中将该目标群「单独弹出为独立窗口」并嵌入引力核（标记为 Chat 独立聊天窗），严禁监听整个主微信客户端。", "Boundary rule: Pop out the target group as a standalone window and dock it as Chat first.");
-            Add("cc.wdg_card_title", "wechat_decrypt_go 本地只读解密服务（多账号隔离）", "wechat_decrypt_go Local Decrypt Service (Multi-Account)");
-            Add("cc.wdg_refresh_accounts", "扫描本机账号 / 刷新状态", "Scan Accounts / Refresh");
+            Add("cc.wdg_card_title", "wechat_decrypt_go 本地只读解密（仅识别已嵌入引力核的微信）", "wechat_decrypt_go Local Decrypt (Embedded WeChat Only)");
+            Add("cc.wdg_refresh_accounts", "刷新已嵌入窗口", "Refresh Embedded");
             Add("settings.cat_appearance", "外观与界面", "Appearance");
             Add("settings.cat_general", "常规与窗口", "General & Window");
             Add("settings.cat_mail_collect", "邮件与收集", "Mail & Collector");

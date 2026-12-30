@@ -127,6 +127,142 @@ namespace WindowDockHub
         }
     }
 
+    public class EmbeddedWeChatAccountEntry
+    {
+        public WeChatDecryptAccountConfig Account { get; set; }
+        public uint EmbeddedPid { get; set; }
+        public List<string> EmbeddedWindowNames { get; set; }
+
+        public EmbeddedWeChatAccountEntry()
+        {
+            EmbeddedWindowNames = new List<string>();
+        }
+    }
+
+    internal static class RestartManagerFileProbe
+    {
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct RM_UNIQUE_PROCESS
+        {
+            public int dwProcessId;
+            public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime;
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private struct RM_PROCESS_INFO
+        {
+            public RM_UNIQUE_PROCESS Process;
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 256)]
+            public string strAppName;
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 64)]
+            public string strServiceShortName;
+            public int ApplicationType;
+            public uint AppStatus;
+            public uint TSSessionId;
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+            public bool bRestartable;
+        }
+
+        [System.Runtime.InteropServices.DllImport("rstrtmgr.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int RmStartSession(out uint pSessionHandle, int dwSessionFlags, string strSessionKey);
+
+        [System.Runtime.InteropServices.DllImport("rstrtmgr.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int RmRegisterResources(uint pSessionHandle, uint nFiles, string[] rgsFilenames, uint nApplications, IntPtr rgApplications, uint nServices, string[] rgsServiceNames);
+
+        [System.Runtime.InteropServices.DllImport("rstrtmgr.dll")]
+        private static extern int RmGetList(uint dwSessionHandle, out uint pnProcInfoNeeded, ref uint pnProcInfo, [System.Runtime.InteropServices.In, System.Runtime.InteropServices.Out] RM_PROCESS_INFO[] rgAffectedApps, ref uint lpdwRebootReasons);
+
+        [System.Runtime.InteropServices.DllImport("rstrtmgr.dll")]
+        private static extern int RmEndSession(uint pSessionHandle);
+
+        private static readonly object _cacheLock = new object();
+        private static readonly Dictionary<string, CachedPidSet> _cache = new Dictionary<string, CachedPidSet>(StringComparer.OrdinalIgnoreCase);
+
+        private class CachedPidSet
+        {
+            public DateTime ExpireUtc;
+            public HashSet<uint> Pids;
+        }
+
+        public static HashSet<uint> GetLockingPids(string[] filePaths)
+        {
+            HashSet<uint> pids = new HashSet<uint>();
+            if (filePaths == null || filePaths.Length == 0) return pids;
+            List<string> existing = new List<string>();
+            for (int i = 0; i < filePaths.Length; i++)
+            {
+                string f = filePaths[i];
+                if (!string.IsNullOrEmpty(f) && File.Exists(f))
+                    existing.Add(f);
+            }
+            if (existing.Count == 0) return pids;
+
+            uint handle = 0;
+            try
+            {
+                int startRc = RmStartSession(out handle, 0, Guid.NewGuid().ToString("N"));
+                if (startRc != 0) return pids;
+                try
+                {
+                    int regRc = RmRegisterResources(handle, (uint)existing.Count, existing.ToArray(), 0, IntPtr.Zero, 0, null);
+                    if (regRc != 0) return pids;
+                    uint needed = 0;
+                    uint count = 0;
+                    uint reason = 0;
+                    int listRc = RmGetList(handle, out needed, ref count, null, ref reason);
+                    if (listRc == 234 && needed > 0)
+                    {
+                        RM_PROCESS_INFO[] infos = new RM_PROCESS_INFO[needed];
+                        count = needed;
+                        if (RmGetList(handle, out needed, ref count, infos, ref reason) == 0)
+                        {
+                            for (int i = 0; i < count; i++)
+                            {
+                                if (infos[i].Process.dwProcessId > 0)
+                                    pids.Add((uint)infos[i].Process.dwProcessId);
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    RmEndSession(handle);
+                }
+            }
+            catch { }
+            return pids;
+        }
+
+        public static HashSet<uint> GetAccountLockingPids(string dbDir, bool useCache)
+        {
+            if (string.IsNullOrEmpty(dbDir)) return new HashSet<uint>();
+            if (useCache)
+            {
+                lock (_cacheLock)
+                {
+                    CachedPidSet cp;
+                    if (_cache.TryGetValue(dbDir, out cp) && cp != null && DateTime.UtcNow < cp.ExpireUtc)
+                        return new HashSet<uint>(cp.Pids);
+                }
+            }
+            string[] files = new string[]
+            {
+                Path.Combine(dbDir, "session", "session.db"),
+                Path.Combine(dbDir, "session", "session.db-wal"),
+                Path.Combine(dbDir, "session", "session.db-shm")
+            };
+            HashSet<uint> res = GetLockingPids(files);
+            lock (_cacheLock)
+            {
+                CachedPidSet nc = new CachedPidSet();
+                nc.ExpireUtc = DateTime.UtcNow.AddSeconds(5);
+                nc.Pids = new HashSet<uint>(res);
+                _cache[dbDir] = nc;
+            }
+            return res;
+        }
+    }
+
     public class WeChatDecryptClient : IDisposable
     {
         public const int DefaultBasePort = 5678;
@@ -344,6 +480,87 @@ namespace WindowDockHub
         public static string GetFilesIndexPath(string appId)
         {
             return Path.Combine(GetAppStagingDir(appId), "files_index.tsv");
+        }
+
+        public static bool IsWeChatProcessName(string processName)
+        {
+            if (string.IsNullOrEmpty(processName)) return false;
+            string pn = processName.Trim();
+            if (pn.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                pn = pn.Substring(0, pn.Length - 4);
+            return string.Equals(pn, "Weixin", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(pn, "WeChat", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static List<EmbeddedWeChatAccountEntry> DiscoverEmbeddedWeChatAccounts(
+            WindowDockManager manager,
+            DockConfig cfg,
+            out bool configChanged)
+        {
+            configChanged = false;
+            List<EmbeddedWeChatAccountEntry> entries = new List<EmbeddedWeChatAccountEntry>();
+            if (manager == null || cfg == null) return entries;
+
+            Dictionary<uint, List<string>> embeddedPidToNames = new Dictionary<uint, List<string>>();
+            List<ManagedAppState> apps = manager.Apps;
+            if (apps != null)
+            {
+                for (int i = 0; i < apps.Count; i++)
+                {
+                    ManagedAppState st = apps[i];
+                    if (st == null || st.Config == null || st.Config.IsWebView || st.Config.IsEphemeralSplit) continue;
+                    if (st.Pane == null || !st.Pane.IsValid || st.Pane.ChildPid == 0) continue;
+                    if (!IsWeChatProcessName(st.Config.ProcessName) && !IsWeChatProcessName(st.Pane.ProcessName)) continue;
+
+                    uint pid = st.Pane.ChildPid;
+                    string winName = !string.IsNullOrEmpty(st.Config.Name) ? st.Config.Name : st.Config.ProcessName;
+                    if (string.IsNullOrEmpty(winName)) winName = "微信窗口";
+                    List<string> names;
+                    if (!embeddedPidToNames.TryGetValue(pid, out names))
+                    {
+                        names = new List<string>();
+                        embeddedPidToNames[pid] = names;
+                    }
+                    bool exists = false;
+                    for (int j = 0; j < names.Count; j++)
+                    {
+                        if (string.Equals(names[j], winName, StringComparison.OrdinalIgnoreCase)) { exists = true; break; }
+                    }
+                    if (!exists) names.Add(winName);
+                }
+            }
+
+            if (embeddedPidToNames.Count == 0)
+                return entries;
+
+            List<WeChatDecryptAccountConfig> allLocal = DiscoverLocalWeChatAccounts(cfg.WeChatDecryptAccounts, out configChanged);
+            cfg.WeChatDecryptAccounts = allLocal;
+
+            HashSet<string> matchedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < allLocal.Count; i++)
+            {
+                WeChatDecryptAccountConfig acct = allLocal[i];
+                if (acct == null || string.IsNullOrEmpty(acct.DbDir)) continue;
+                HashSet<uint> lockPids = RestartManagerFileProbe.GetAccountLockingPids(acct.DbDir, false);
+                foreach (uint lp in lockPids)
+                {
+                    List<string> winNames;
+                    if (embeddedPidToNames.TryGetValue(lp, out winNames))
+                    {
+                        if (matchedIds.Add(acct.AccountId))
+                        {
+                            EmbeddedWeChatAccountEntry entry = new EmbeddedWeChatAccountEntry();
+                            entry.Account = acct;
+                            entry.EmbeddedPid = lp;
+                            entry.EmbeddedWindowNames.AddRange(winNames);
+                            entries.Add(entry);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            return entries;
         }
 
         public static List<WeChatDecryptAccountConfig> DiscoverLocalWeChatAccounts(List<WeChatDecryptAccountConfig> existing)
@@ -1009,25 +1226,16 @@ namespace WindowDockHub
         public static string GuessWeChatAccountIdForPid(uint pid, List<WeChatDecryptAccountConfig> accounts)
         {
             if (pid == 0 || accounts == null || accounts.Count == 0) return string.Empty;
-            if (accounts.Count == 1) return accounts[0].AccountId ?? string.Empty;
             try
             {
-                string procDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "Tencent", "xwechat", "config");
-                // Try matching command-line hint if any (WeChat 4.x may not expose wxid on cmdline)
-                string cmd = ProcessCommandLineReader.ReadCommandLine(pid);
-                if (!string.IsNullOrEmpty(cmd))
+                for (int i = 0; i < accounts.Count; i++)
                 {
-                    for (int i = 0; i < accounts.Count; i++)
-                    {
-                        string aid = accounts[i].AccountId;
-                        if (!string.IsNullOrEmpty(aid) && cmd.IndexOf(aid, StringComparison.OrdinalIgnoreCase) >= 0)
-                            return aid;
-                    }
+                    WeChatDecryptAccountConfig acct = accounts[i];
+                    if (acct == null || string.IsNullOrEmpty(acct.DbDir)) continue;
+                    HashSet<uint> lockingPids = RestartManagerFileProbe.GetAccountLockingPids(acct.DbDir, true);
+                    if (lockingPids.Contains(pid))
+                        return acct.AccountId ?? string.Empty;
                 }
-                string dummy = procDir;
-                if (dummy == null) return string.Empty;
             }
             catch { }
             return string.Empty;

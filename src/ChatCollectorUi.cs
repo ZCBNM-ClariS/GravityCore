@@ -464,142 +464,171 @@ namespace WindowDockHub
                 wdgRefreshVersion++;
                 int myVer = wdgRefreshVersion;
                 wdgAcctsPanel.Children.Clear();
-                bool changed;
-                List<WeChatDecryptAccountConfig> list = WeChatDecryptClient.DiscoverLocalWeChatAccounts(cfg.WeChatDecryptAccounts, out changed);
-                cfg.WeChatDecryptAccounts = list;
-                if (changed)
+
+                TextBlock loadingTb = new TextBlock();
+                loadingTb.Text = "正在识别已嵌入引力核的微信窗口…";
+                loadingTb.FontSize = 12.6;
+                loadingTb.Foreground = palette.Minor;
+                wdgAcctsPanel.Children.Add(loadingTb);
+
+                Task.Run(delegate()
                 {
-                    ConfigStore.Save(cfg);
-                }
-
-                if (list.Count == 0)
-                {
-                    TextBlock empty = new TextBlock();
-                    empty.Text = "未检测到本机 xwechat_files 账号目录，请确认微信 4.x 已登录。";
-                    empty.FontSize = 12.8;
-                    empty.Foreground = palette.Minor;
-                    wdgAcctsPanel.Children.Add(empty);
-                    return;
-                }
-
-                for (int i = 0; i < list.Count; i++)
-                {
-                    WeChatDecryptAccountConfig acct = list[i];
-                    WeChatDecryptAccountRuntimeStatus rs = WeChatDecryptClient.GetLocalAccountStatusFast(acct);
-
-                    Border row = new Border();
-                    row.Background = palette.Muted;
-                    row.BorderBrush = palette.Divider;
-                    row.BorderThickness = new Thickness(1);
-                    row.CornerRadius = new CornerRadius(8);
-                    row.Padding = new Thickness(9, 6, 8, 6);
-                    row.Margin = new Thickness(0, 0, 0, 5);
-
-                    DockPanel dp = new DockPanel();
-                    StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-
-                    WeChatDecryptAccountConfig capAcct = acct;
-                    Button extractBtn = UiFactory.PillButton(L.T("collector.wdg_extract_btn"), palette, !rs.HasDbKeys, false);
-                    extractBtn.Height = 25;
-                    extractBtn.FontSize = 12.4;
-                    extractBtn.Padding = new Thickness(9, 0, 9, 0);
-                    extractBtn.Margin = new Thickness(0, 0, 5, 0);
-                    extractBtn.Click += delegate(object s, RoutedEventArgs e)
+                    bool changed;
+                    List<EmbeddedWeChatAccountEntry> found = WeChatDecryptClient.DiscoverEmbeddedWeChatAccounts(manager, cfg, out changed);
+                    if (changed)
                     {
-                        extractBtn.IsEnabled = false;
-                        WeChatDecryptClient.RunElevatedKeyExtractionAsync(cfg, capAcct, 0)
-                            .ContinueWith(delegate(Task<WeChatDecryptKeyExtractResult> t)
-                            {
-                                owner.Dispatcher.BeginInvoke(new Action(delegate()
-                                {
-                                    if (wdgOwnerClosed) return;
-                                    extractBtn.IsEnabled = true;
-                                    WeChatDecryptKeyExtractResult er = (!t.IsFaulted && t.Result != null) ? t.Result : null;
-                                    string msg = er != null ? er.Message : (t.Exception != null ? t.Exception.Message : "提取异常");
-                                    MessageBox.Show(msg, "wechat_decrypt_go 密钥提取", MessageBoxButton.OK,
-                                        (er != null && er.Success) ? MessageBoxImage.Information : MessageBoxImage.Warning);
-                                    rebuildWdgAccounts();
-                                }));
-                            });
-                    };
-                    btns.Children.Add(extractBtn);
-
-                    Button startBtn = UiFactory.PillButton(L.T("collector.wdg_start_btn"), palette, false, false);
-                    startBtn.Height = 25;
-                    startBtn.FontSize = 12.4;
-                    startBtn.Padding = new Thickness(9, 0, 9, 0);
-                    startBtn.IsEnabled = false;
-                    startBtn.Click += delegate(object s, RoutedEventArgs e)
-                    {
-                        startBtn.IsEnabled = false;
-                        Task.Run(delegate()
-                        {
-                            string err;
-                            bool ok = WeChatDecryptClient.EnsureAccountDaemonRunning(cfg, capAcct, out err);
-                            return ok ? string.Empty : err;
-                        }).ContinueWith(delegate(Task<string> t)
-                        {
-                            owner.Dispatcher.BeginInvoke(new Action(delegate()
-                            {
-                                if (wdgOwnerClosed) return;
-                                string err = !t.IsFaulted ? t.Result : (t.Exception != null ? t.Exception.Message : "启动异常");
-                                if (!string.IsNullOrEmpty(err))
-                                    MessageBox.Show(err, "wechat_decrypt_go", MessageBoxButton.OK, MessageBoxImage.Warning);
-                                rebuildWdgAccounts();
-                            }));
-                        });
-                    };
-                    btns.Children.Add(startBtn);
-                    DockPanel.SetDock(btns, Dock.Right);
-                    dp.Children.Add(btns);
-
-                    StackPanel info = new StackPanel { Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-                    TextBlock nm = new TextBlock();
-                    string activeBadge = rs.IsRecentlyActive ? "  [活跃]" : string.Empty;
-                    nm.Text = string.Format("{0}  ·  端口 {1}{2}", acct.AccountId, acct.Port, activeBadge);
-                    nm.FontSize = 13.4;
-                    nm.FontWeight = FontWeights.Medium;
-                    nm.Foreground = palette.Ink;
-                    info.Children.Add(nm);
-
-                    TextBlock stTb = new TextBlock();
-                    stTb.Text = string.Format("DB密钥:{0} · 图片密钥:{1} · {2}",
-                        rs.HasDbKeys ? "已提取" : "未提取",
-                        rs.HasImageKey ? "已提取" : "未提取",
-                        rs.Message);
-                    stTb.FontSize = 12.0;
-                    stTb.Foreground = palette.Minor;
-                    stTb.TextWrapping = TextWrapping.Wrap;
-                    info.Children.Add(stTb);
-
-                    dp.Children.Add(info);
-                    row.Child = dp;
-                    wdgAcctsPanel.Children.Add(row);
-
-                    if (rs.HasDbKeys)
-                    {
-                        TextBlock capStTb = stTb;
-                        Button capStartBtn = startBtn;
-                        WeChatDecryptClient.ProbeAccountStatusAsync(capAcct).ContinueWith(delegate(Task<WeChatDecryptAccountRuntimeStatus> pt)
-                        {
-                            if (pt.IsFaulted || pt.Result == null) return;
-                            WeChatDecryptAccountRuntimeStatus prs = pt.Result;
-                            owner.Dispatcher.BeginInvoke(new Action(delegate()
-                            {
-                                if (wdgOwnerClosed || myVer != wdgRefreshVersion) return;
-                                capStTb.Text = string.Format("DB密钥:{0} · 图片密钥:{1} · {2}",
-                                    prs.HasDbKeys ? "已提取" : "未提取",
-                                    prs.HasImageKey ? "已提取" : "未提取",
-                                    prs.Message);
-                                capStTb.Foreground = prs.ServiceOnline
-                                    ? (Brush)new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E))
-                                    : palette.Minor;
-                                capStartBtn.Content = prs.ServiceOnline ? "在线" : L.T("collector.wdg_start_btn");
-                                capStartBtn.IsEnabled = !prs.ServiceOnline && prs.HasDbKeys;
-                            }));
-                        });
+                        try { ConfigStore.Save(cfg); } catch { }
                     }
-                }
+                    return found;
+                }).ContinueWith(delegate(Task<List<EmbeddedWeChatAccountEntry>> dt)
+                {
+                    owner.Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (wdgOwnerClosed || myVer != wdgRefreshVersion) return;
+                        wdgAcctsPanel.Children.Clear();
+                        List<EmbeddedWeChatAccountEntry> list = (!dt.IsFaulted && dt.Result != null)
+                            ? dt.Result
+                            : new List<EmbeddedWeChatAccountEntry>();
+
+                        if (list.Count == 0)
+                        {
+                            TextBlock empty = new TextBlock();
+                            empty.Text = "当前未检测到已嵌入引力核的微信窗口（已屏蔽外部未嵌入微信与历史离线账号）。请先将目标微信群聊单独弹出成独立窗口并嵌入引力核，再点击刷新。";
+                            empty.FontSize = 12.6;
+                            empty.Foreground = palette.Minor;
+                            empty.TextWrapping = TextWrapping.Wrap;
+                            wdgAcctsPanel.Children.Add(empty);
+                            return;
+                        }
+
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            EmbeddedWeChatAccountEntry entry = list[i];
+                            WeChatDecryptAccountConfig acct = entry.Account;
+                            WeChatDecryptAccountRuntimeStatus rs = WeChatDecryptClient.GetLocalAccountStatusFast(acct);
+
+                            Border row = new Border();
+                            row.Background = palette.Muted;
+                            row.BorderBrush = palette.Divider;
+                            row.BorderThickness = new Thickness(1);
+                            row.CornerRadius = new CornerRadius(8);
+                            row.Padding = new Thickness(9, 6, 8, 6);
+                            row.Margin = new Thickness(0, 0, 0, 5);
+
+                            DockPanel dp = new DockPanel();
+                            StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+                            WeChatDecryptAccountConfig capAcct = acct;
+                            uint capPid = entry.EmbeddedPid;
+                            Button extractBtn = UiFactory.PillButton(L.T("collector.wdg_extract_btn"), palette, !rs.HasDbKeys, false);
+                            extractBtn.Height = 25;
+                            extractBtn.FontSize = 12.4;
+                            extractBtn.Padding = new Thickness(9, 0, 9, 0);
+                            extractBtn.Margin = new Thickness(0, 0, 5, 0);
+                            extractBtn.Click += delegate(object s, RoutedEventArgs e)
+                            {
+                                extractBtn.IsEnabled = false;
+                                WeChatDecryptClient.RunElevatedKeyExtractionAsync(cfg, capAcct, capPid)
+                                    .ContinueWith(delegate(Task<WeChatDecryptKeyExtractResult> t)
+                                    {
+                                        owner.Dispatcher.BeginInvoke(new Action(delegate()
+                                        {
+                                            if (wdgOwnerClosed) return;
+                                            extractBtn.IsEnabled = true;
+                                            WeChatDecryptKeyExtractResult er = (!t.IsFaulted && t.Result != null) ? t.Result : null;
+                                            string msg = er != null ? er.Message : (t.Exception != null ? t.Exception.Message : "提取异常");
+                                            MessageBox.Show(msg, "wechat_decrypt_go 密钥提取", MessageBoxButton.OK,
+                                                (er != null && er.Success) ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                                            rebuildWdgAccounts();
+                                        }));
+                                    });
+                            };
+                            btns.Children.Add(extractBtn);
+
+                            Button startBtn = UiFactory.PillButton(L.T("collector.wdg_start_btn"), palette, false, false);
+                            startBtn.Height = 25;
+                            startBtn.FontSize = 12.4;
+                            startBtn.Padding = new Thickness(9, 0, 9, 0);
+                            startBtn.IsEnabled = false;
+                            startBtn.Click += delegate(object s, RoutedEventArgs e)
+                            {
+                                startBtn.IsEnabled = false;
+                                Task.Run(delegate()
+                                {
+                                    string err;
+                                    bool ok = WeChatDecryptClient.EnsureAccountDaemonRunning(cfg, capAcct, out err);
+                                    return ok ? string.Empty : err;
+                                }).ContinueWith(delegate(Task<string> t)
+                                {
+                                    owner.Dispatcher.BeginInvoke(new Action(delegate()
+                                    {
+                                        if (wdgOwnerClosed) return;
+                                        string err = !t.IsFaulted ? t.Result : (t.Exception != null ? t.Exception.Message : "启动异常");
+                                        if (!string.IsNullOrEmpty(err))
+                                            MessageBox.Show(err, "wechat_decrypt_go", MessageBoxButton.OK, MessageBoxImage.Warning);
+                                        rebuildWdgAccounts();
+                                    }));
+                                });
+                            };
+                            btns.Children.Add(startBtn);
+                            DockPanel.SetDock(btns, Dock.Right);
+                            dp.Children.Add(btns);
+
+                            StackPanel info = new StackPanel { Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                            string winLabel = (entry.EmbeddedWindowNames != null && entry.EmbeddedWindowNames.Count > 0)
+                                ? string.Join("、", entry.EmbeddedWindowNames.ToArray())
+                                : "微信窗口";
+                            TextBlock nm = new TextBlock();
+                            nm.Text = string.Format("嵌入窗口：{0}  ·  PID {1}  ·  端口 {2}", winLabel, entry.EmbeddedPid, acct.Port);
+                            nm.FontSize = 13.3;
+                            nm.FontWeight = FontWeights.Medium;
+                            nm.Foreground = palette.Ink;
+                            nm.TextWrapping = TextWrapping.Wrap;
+                            info.Children.Add(nm);
+
+                            TextBlock stTb = new TextBlock();
+                            stTb.Text = string.Format("{0}  ·  DB密钥:{1} · 图片密钥:{2} · {3}",
+                                acct.AccountId,
+                                rs.HasDbKeys ? "已提取" : "未提取",
+                                rs.HasImageKey ? "已提取" : "未提取",
+                                rs.Message);
+                            stTb.FontSize = 11.9;
+                            stTb.Foreground = palette.Minor;
+                            stTb.TextWrapping = TextWrapping.Wrap;
+                            info.Children.Add(stTb);
+
+                            dp.Children.Add(info);
+                            row.Child = dp;
+                            wdgAcctsPanel.Children.Add(row);
+
+                            if (rs.HasDbKeys)
+                            {
+                                TextBlock capStTb = stTb;
+                                Button capStartBtn = startBtn;
+                                string capAcctId = acct.AccountId;
+                                WeChatDecryptClient.ProbeAccountStatusAsync(capAcct).ContinueWith(delegate(Task<WeChatDecryptAccountRuntimeStatus> pt)
+                                {
+                                    if (pt.IsFaulted || pt.Result == null) return;
+                                    WeChatDecryptAccountRuntimeStatus prs = pt.Result;
+                                    owner.Dispatcher.BeginInvoke(new Action(delegate()
+                                    {
+                                        if (wdgOwnerClosed || myVer != wdgRefreshVersion) return;
+                                        capStTb.Text = string.Format("{0}  ·  DB密钥:{1} · 图片密钥:{2} · {3}",
+                                            capAcctId,
+                                            prs.HasDbKeys ? "已提取" : "未提取",
+                                            prs.HasImageKey ? "已提取" : "未提取",
+                                            prs.Message);
+                                        capStTb.Foreground = prs.ServiceOnline
+                                            ? (Brush)new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E))
+                                            : palette.Minor;
+                                        capStartBtn.Content = prs.ServiceOnline ? "在线" : L.T("collector.wdg_start_btn");
+                                        capStartBtn.IsEnabled = !prs.ServiceOnline && prs.HasDbKeys;
+                                    }));
+                                });
+                            }
+                        }
+                    }));
+                });
             };
 
             wdgRefreshBtn.Click += delegate(object s, RoutedEventArgs e) { rebuildWdgAccounts(); };
@@ -1379,9 +1408,35 @@ namespace WindowDockHub
                 }
             }
 
-            List<WeChatDecryptAccountConfig> discovered = WeChatDecryptClient.DiscoverLocalWeChatAccounts(_manager.Config.WeChatDecryptAccounts);
-            _manager.Config.WeChatDecryptAccounts = discovered;
-            _accounts.AddRange(discovered);
+            bool discChanged;
+            List<EmbeddedWeChatAccountEntry> embeddedEntries = WeChatDecryptClient.DiscoverEmbeddedWeChatAccounts(_manager, _manager.Config, out discChanged);
+            if (discChanged)
+            {
+                try { ConfigStore.Save(_manager.Config); } catch { }
+            }
+            for (int i = 0; i < embeddedEntries.Count; i++)
+            {
+                if (embeddedEntries[i] != null && embeddedEntries[i].Account != null)
+                    _accounts.Add(embeddedEntries[i].Account);
+            }
+            // Fallback: keep previously bound account if window is temporarily offline
+            if (!string.IsNullOrEmpty(_selectedAccountId))
+            {
+                bool alreadyListed = false;
+                for (int i = 0; i < _accounts.Count; i++)
+                {
+                    if (string.Equals(_accounts[i].AccountId, _selectedAccountId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        alreadyListed = true;
+                        break;
+                    }
+                }
+                if (!alreadyListed)
+                {
+                    WeChatDecryptAccountConfig bound = WeChatDecryptClient.FindAccountById(_manager.Config, _selectedAccountId);
+                    if (bound != null) _accounts.Add(bound);
+                }
+            }
 
             BuildBody(src);
 
