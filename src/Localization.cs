@@ -136,6 +136,7 @@ namespace WindowDockHub
             Add("status.detached", "已弹出独立窗口", "Detached window");
             Add("status.hibernated", "已休眠保护", "Hibernated");
             Add("status.muted", "已静音", "Muted");
+            Add("status.playing_audio", "正在播放音频", "Playing audio");
             Add("status.unread_count", "{0} 条未读", "{0} unread");
             Add("status.downloading", "下载中 {0}%", "Downloading {0}%");
             Add("status.downloading_indet", "正在下载…", "Downloading…");

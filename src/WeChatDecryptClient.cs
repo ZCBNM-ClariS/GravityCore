@@ -77,6 +77,8 @@ namespace WindowDockHub
         public bool HasImageKey { get; set; }
         public bool ServiceOnline { get; set; }
         public int SessionCount { get; set; }
+        public DateTime LastActiveLocal { get; set; }
+        public bool IsRecentlyActive { get; set; }
         public string Message { get; set; }
     }
 
@@ -346,6 +348,13 @@ namespace WindowDockHub
 
         public static List<WeChatDecryptAccountConfig> DiscoverLocalWeChatAccounts(List<WeChatDecryptAccountConfig> existing)
         {
+            bool changed;
+            return DiscoverLocalWeChatAccounts(existing, out changed);
+        }
+
+        public static List<WeChatDecryptAccountConfig> DiscoverLocalWeChatAccounts(List<WeChatDecryptAccountConfig> existing, out bool changed)
+        {
+            changed = false;
             List<WeChatDecryptAccountConfig> result = new List<WeChatDecryptAccountConfig>();
             Dictionary<string, WeChatDecryptAccountConfig> byId = new Dictionary<string, WeChatDecryptAccountConfig>(StringComparer.OrdinalIgnoreCase);
             HashSet<int> usedPorts = new HashSet<int>();
@@ -418,9 +427,9 @@ namespace WindowDockHub
                     WeChatDecryptAccountConfig existingAcct;
                     if (byId.TryGetValue(acctName, out existingAcct))
                     {
-                        if (string.IsNullOrEmpty(existingAcct.DbDir)) existingAcct.DbDir = dbStorage;
-                        if (string.IsNullOrEmpty(existingAcct.WeChatBaseDir)) existingAcct.WeChatBaseDir = acctDir;
-                        if (string.IsNullOrEmpty(existingAcct.BaseUrl)) existingAcct.BaseUrl = BuildBaseUrlForPort(existingAcct.Port);
+                        if (string.IsNullOrEmpty(existingAcct.DbDir)) { existingAcct.DbDir = dbStorage; changed = true; }
+                        if (string.IsNullOrEmpty(existingAcct.WeChatBaseDir)) { existingAcct.WeChatBaseDir = acctDir; changed = true; }
+                        if (string.IsNullOrEmpty(existingAcct.BaseUrl)) { existingAcct.BaseUrl = BuildBaseUrlForPort(existingAcct.Port); changed = true; }
                         EnsureAccountConfigJson(existingAcct);
                         continue;
                     }
@@ -441,10 +450,34 @@ namespace WindowDockHub
                     EnsureAccountConfigJson(acct);
                     byId[acctName] = acct;
                     result.Add(acct);
+                    changed = true;
                 }
             }
 
+            result.Sort(delegate(WeChatDecryptAccountConfig a, WeChatDecryptAccountConfig b)
+            {
+                DateTime ta = GetAccountLastActiveLocal(a);
+                DateTime tb = GetAccountLastActiveLocal(b);
+                int cmp = tb.CompareTo(ta);
+                if (cmp != 0) return cmp;
+                return string.Compare(a != null ? a.AccountId : string.Empty, b != null ? b.AccountId : string.Empty, StringComparison.OrdinalIgnoreCase);
+            });
+
             return result;
+        }
+
+        public static DateTime GetAccountLastActiveLocal(WeChatDecryptAccountConfig acct)
+        {
+            if (acct == null || string.IsNullOrEmpty(acct.DbDir)) return DateTime.MinValue;
+            try
+            {
+                string wal = Path.Combine(acct.DbDir, "session", "session.db-wal");
+                if (File.Exists(wal)) return File.GetLastWriteTime(wal);
+                string db = Path.Combine(acct.DbDir, "session", "session.db");
+                if (File.Exists(db)) return File.GetLastWriteTime(db);
+            }
+            catch { }
+            return DateTime.MinValue;
         }
 
         private static string ShortAccountDisplayName(string accountId)
@@ -487,9 +520,12 @@ namespace WindowDockHub
                 if (!dict.ContainsKey("wechat_process"))
                     dict["wechat_process"] = "Weixin.exe";
 
-                JavaScriptSerializer js = new JavaScriptSerializer();
-                string json = js.Serialize(dict);
-                File.WriteAllText(cfgPath, json, new UTF8Encoding(false));
+                if (!File.Exists(cfgPath))
+                {
+                    JavaScriptSerializer js = new JavaScriptSerializer();
+                    string json = js.Serialize(dict);
+                    File.WriteAllText(cfgPath, json, new UTF8Encoding(false));
+                }
             }
             catch (Exception ex)
             {
@@ -521,7 +557,7 @@ namespace WindowDockHub
             catch { }
         }
 
-        public static WeChatDecryptAccountRuntimeStatus ProbeAccountStatus(WeChatDecryptAccountConfig acct)
+        public static WeChatDecryptAccountRuntimeStatus GetLocalAccountStatusFast(WeChatDecryptAccountConfig acct)
         {
             WeChatDecryptAccountRuntimeStatus st = new WeChatDecryptAccountRuntimeStatus();
             if (acct == null)
@@ -538,12 +574,65 @@ namespace WindowDockHub
             CheckAccountKeys(acct, out dbk, out imgk);
             st.HasDbKeys = dbk;
             st.HasImageKey = imgk;
+            st.LastActiveLocal = GetAccountLastActiveLocal(acct);
+            st.IsRecentlyActive = st.LastActiveLocal > DateTime.Now.AddHours(-24);
+
+            if (!dbk) st.Message = "尚未提取数据库密钥";
+            else st.Message = "密钥就绪，正在检测服务状态…";
+            return st;
+        }
+
+        private static bool IsTcpPortOpenFast(string host, int port, int timeoutMs)
+        {
+            try
+            {
+                using (System.Net.Sockets.TcpClient tcp = new System.Net.Sockets.TcpClient())
+                {
+                    IAsyncResult ar = tcp.BeginConnect(host, port, null, null);
+                    bool ok = ar.AsyncWaitHandle.WaitOne(timeoutMs);
+                    if (!ok) return false;
+                    tcp.EndConnect(ar);
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static Task<WeChatDecryptAccountRuntimeStatus> ProbeAccountStatusAsync(WeChatDecryptAccountConfig acct)
+        {
+            return Task.Run(delegate() { return ProbeAccountStatus(acct); });
+        }
+
+        public static WeChatDecryptAccountRuntimeStatus ProbeAccountStatus(WeChatDecryptAccountConfig acct)
+        {
+            WeChatDecryptAccountRuntimeStatus st = GetLocalAccountStatusFast(acct);
+            if (acct == null || !st.HasDbKeys)
+            {
+                return st;
+            }
 
             try
             {
+                Uri uri;
+                string host = "127.0.0.1";
+                int port = st.Port;
+                if (Uri.TryCreate(st.BaseUrl, UriKind.Absolute, out uri))
+                {
+                    if (!string.IsNullOrEmpty(uri.Host)) host = uri.Host;
+                    if (uri.Port > 0) port = uri.Port;
+                }
+                if (!IsTcpPortOpenFast(host, port, 250))
+                {
+                    st.Message = "密钥就绪，本地解密服务未启动";
+                    return st;
+                }
+
                 using (HttpClient client = new HttpClient())
                 {
-                    client.Timeout = TimeSpan.FromSeconds(2);
+                    client.Timeout = TimeSpan.FromSeconds(1);
                     using (HttpResponseMessage resp = client.GetAsync(st.BaseUrl + "/api/health").GetAwaiter().GetResult())
                     {
                         if (resp.IsSuccessStatusCode)
@@ -562,9 +651,50 @@ namespace WindowDockHub
             }
             catch { }
 
-            if (!dbk) st.Message = "尚未提取数据库密钥（需管理员权限提取一次）";
-            else st.Message = "密钥就绪，本地解密服务未启动";
+            st.Message = "密钥就绪，本地解密服务未启动";
             return st;
+        }
+
+        private static string ReadLogTailSummary(string logPath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(logPath) || !File.Exists(logPath)) return string.Empty;
+                string[] lines = File.ReadAllLines(logPath, Encoding.UTF8);
+                List<string> tail = new List<string>();
+                for (int i = lines.Length - 1; i >= 0 && tail.Count < 3; i--)
+                {
+                    string s = (lines[i] ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(s)) tail.Insert(0, s);
+                }
+                return string.Join("\r\n", tail.ToArray());
+            }
+            catch { return string.Empty; }
+        }
+
+        private static int RunExtractionScript(string batPath, string acctDir, bool elevated)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo();
+            psi.FileName = "cmd.exe";
+            psi.Arguments = "/c \"" + batPath + "\"";
+            psi.WorkingDirectory = acctDir;
+            if (elevated)
+            {
+                psi.Verb = "runas";
+                psi.UseShellExecute = true;
+            }
+            else
+            {
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+            }
+            using (Process p = Process.Start(psi))
+            {
+                if (p == null) return -1;
+                p.WaitForExit();
+                return p.ExitCode;
+            }
         }
 
         public static Task<WeChatDecryptKeyExtractResult> RunElevatedKeyExtractionAsync(
@@ -621,41 +751,43 @@ namespace WindowDockHub
 
                 try
                 {
-                    ProcessStartInfo psi = new ProcessStartInfo();
-                    psi.FileName = "cmd.exe";
-                    psi.Arguments = "/c \"" + batPath + "\"";
-                    psi.WorkingDirectory = acctDir;
-                    psi.Verb = "runas";
-                    psi.UseShellExecute = true;
+                    // Try normal same-user privilege first (works silently for non-elevated Weixin.exe 4.2+)
+                    int exitCode = RunExtractionScript(batPath, acctDir, false);
+                    bool dbk;
+                    bool imgk;
+                    CheckAccountKeys(acct, out dbk, out imgk);
 
-                    using (Process p = Process.Start(psi))
+                    if (!dbk && exitCode != 0)
                     {
-                        if (p == null)
+                        string tailFirst = ReadLogTailSummary(logPath);
+                        bool needElevation = tailFirst.IndexOf("无法打开", StringComparison.Ordinal) >= 0 ||
+                                             tailFirst.IndexOf("Access", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                             tailFirst.IndexOf("管理员", StringComparison.Ordinal) >= 0;
+                        if (needElevation)
                         {
-                            res.Message = "未能启动管理员提权进程";
-                            return res;
+                            exitCode = RunExtractionScript(batPath, acctDir, true);
+                            CheckAccountKeys(acct, out dbk, out imgk);
                         }
-                        p.WaitForExit();
-                        bool dbk;
-                        bool imgk;
-                        CheckAccountKeys(acct, out dbk, out imgk);
-                        if (p.ExitCode == 0 && dbk)
-                        {
-                            res.Success = true;
-                            res.Message = imgk
-                                ? "密钥提取与初始解密全部完成（含图片 AES 密钥）"
-                                : "数据库密钥提取完成（提示：如未获取到图片密钥，可在微信打开 2-3 张大图后重试）";
-                        }
-                        else if (dbk)
-                        {
-                            res.Success = true;
-                            res.Message = "数据库密钥已提取（退出码 " + p.ExitCode + "），图片密钥可稍后补提";
-                        }
-                        else
-                        {
-                            res.Success = false;
-                            res.Message = "提取未成功（退出码 " + p.ExitCode + "），请查看日志：" + logPath;
-                        }
+                    }
+
+                    if (exitCode == 0 && dbk)
+                    {
+                        res.Success = true;
+                        res.Message = imgk
+                            ? "密钥提取与初始解密全部完成（含图片 AES 密钥）"
+                            : "数据库密钥提取完成（提示：如未获取到图片密钥，可在微信打开 2-3 张大图后重试）";
+                    }
+                    else if (dbk)
+                    {
+                        res.Success = true;
+                        res.Message = "数据库密钥已提取（退出码 " + exitCode + "），图片密钥可稍后补提";
+                    }
+                    else
+                    {
+                        res.Success = false;
+                        string tail = ReadLogTailSummary(logPath);
+                        res.Message = "提取未成功（退出码 " + exitCode + "），请查看日志：" + logPath +
+                                      (string.IsNullOrEmpty(tail) ? string.Empty : ("\r\n\r\n" + tail));
                     }
                 }
                 catch (System.ComponentModel.Win32Exception wex)

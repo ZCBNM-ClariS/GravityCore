@@ -23,6 +23,16 @@ namespace WindowDockHub
         private readonly Ellipse _topLeftDot;
         private readonly SolidColorBrush _topLeftFill;
 
+        // Top-left active audio playback badge: dark micro disc + animated #3B82F6 3-bar equalizer + opaque cutout base
+        private readonly Grid _audioPlayHost;
+        private readonly Ellipse _audioPlayCutout;
+        private readonly Ellipse _audioPlayBg;
+        private readonly ScaleTransform _audioBar1Scale;
+        private readonly ScaleTransform _audioBar2Scale;
+        private readonly ScaleTransform _audioBar3Scale;
+        private bool _isPlayingAudio;
+        private bool _audioWaveRunning;
+
         // Top-right badge: persistent mode / switch status (e.g., proxy active/off/error) with opaque cutout base
         private readonly Grid _topRightHost;
         private readonly ScaleTransform _topRightScale;
@@ -175,6 +185,83 @@ namespace WindowDockHub
             _topLeftDot.VerticalAlignment = VerticalAlignment.Center;
             _topLeftHost.Children.Add(_topLeftDot);
             Children.Add(_topLeftHost);
+
+            // Top-left audio playback indicator (replaces online dot while Chromium browser is playing audio)
+            double audioInner = Math.Max(12.0, _badgeSize + 2.5);
+            double audioOuter = audioInner + cutoutPad * 2.0;
+            _audioPlayHost = new Grid();
+            _audioPlayHost.Width = audioOuter;
+            _audioPlayHost.Height = audioOuter;
+            _audioPlayHost.HorizontalAlignment = HorizontalAlignment.Left;
+            _audioPlayHost.VerticalAlignment = VerticalAlignment.Top;
+            _audioPlayHost.Margin = new Thickness(badgeOffset, badgeOffset, 0, 0);
+            _audioPlayHost.IsHitTestVisible = false;
+            _audioPlayHost.Visibility = Visibility.Collapsed;
+            Panel.SetZIndex(_audioPlayHost, 22);
+
+            _audioPlayCutout = new Ellipse();
+            _audioPlayCutout.Width = audioOuter;
+            _audioPlayCutout.Height = audioOuter;
+            _audioPlayCutout.Fill = badgeStrokeBrush;
+            _audioPlayCutout.HorizontalAlignment = HorizontalAlignment.Center;
+            _audioPlayCutout.VerticalAlignment = VerticalAlignment.Center;
+            _audioPlayHost.Children.Add(_audioPlayCutout);
+
+            _audioPlayBg = new Ellipse();
+            _audioPlayBg.Width = audioInner;
+            _audioPlayBg.Height = audioInner;
+            _audioPlayBg.Fill = new SolidColorBrush(Color.FromArgb(238, 16, 20, 26));
+            _audioPlayBg.HorizontalAlignment = HorizontalAlignment.Center;
+            _audioPlayBg.VerticalAlignment = VerticalAlignment.Center;
+            _audioPlayHost.Children.Add(_audioPlayBg);
+
+            double barMaxH = Math.Round(audioInner * 0.56);
+            double barW = circleSize >= 36.0 ? 1.8 : 1.5;
+            SolidColorBrush barBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6));
+            StackPanel wavePanel = new StackPanel();
+            wavePanel.Orientation = Orientation.Horizontal;
+            wavePanel.HorizontalAlignment = HorizontalAlignment.Center;
+            wavePanel.VerticalAlignment = VerticalAlignment.Center;
+            wavePanel.Height = barMaxH;
+
+            _audioBar1Scale = new ScaleTransform(1.0, 0.35);
+            Border bar1 = new Border();
+            bar1.Width = barW;
+            bar1.Height = barMaxH;
+            bar1.CornerRadius = new CornerRadius(0.9);
+            bar1.Background = barBrush;
+            bar1.VerticalAlignment = VerticalAlignment.Bottom;
+            bar1.Margin = new Thickness(0, 0, 0.65, 0);
+            bar1.RenderTransformOrigin = new Point(0.5, 1.0);
+            bar1.RenderTransform = _audioBar1Scale;
+            wavePanel.Children.Add(bar1);
+
+            _audioBar2Scale = new ScaleTransform(1.0, 0.72);
+            Border bar2 = new Border();
+            bar2.Width = barW;
+            bar2.Height = barMaxH;
+            bar2.CornerRadius = new CornerRadius(0.9);
+            bar2.Background = barBrush;
+            bar2.VerticalAlignment = VerticalAlignment.Bottom;
+            bar2.Margin = new Thickness(0.65, 0, 0.65, 0);
+            bar2.RenderTransformOrigin = new Point(0.5, 1.0);
+            bar2.RenderTransform = _audioBar2Scale;
+            wavePanel.Children.Add(bar2);
+
+            _audioBar3Scale = new ScaleTransform(1.0, 0.45);
+            Border bar3 = new Border();
+            bar3.Width = barW;
+            bar3.Height = barMaxH;
+            bar3.CornerRadius = new CornerRadius(0.9);
+            bar3.Background = barBrush;
+            bar3.VerticalAlignment = VerticalAlignment.Bottom;
+            bar3.Margin = new Thickness(0.65, 0, 0, 0);
+            bar3.RenderTransformOrigin = new Point(0.5, 1.0);
+            bar3.RenderTransform = _audioBar3Scale;
+            wavePanel.Children.Add(bar3);
+
+            _audioPlayHost.Children.Add(wavePanel);
+            Children.Add(_audioPlayHost);
 
             // Top-right badge: persistent mode / switch status (proxy on/off/error, etc.) with opaque cutout base
             double trOuter = _badgeSize + cutoutPad * 2.0;
@@ -417,13 +504,18 @@ namespace WindowDockHub
             _unreadHost.Child = _unreadBadge;
             Children.Add(_unreadHost);
 
-            Unloaded += delegate(object s, RoutedEventArgs e) { StopSpinner(); StopDlSpin(); };
+            Unloaded += delegate(object s, RoutedEventArgs e) { StopSpinner(); StopDlSpin(); StopAudioWaveAnim(); };
             Loaded += delegate(object s, RoutedEventArgs e)
             {
                 if (_isActive && _transientStatus == AppWorkStatus.Working && !_unreadVisible)
                 {
                     _spinnerRunning = false;
                     StartSpinner();
+                }
+                if (_isActive && _isPlayingAudio)
+                {
+                    _audioWaveRunning = false;
+                    StartAudioWaveAnim();
                 }
             };
         }
@@ -555,6 +647,7 @@ namespace WindowDockHub
             // Top-left dot color transition (running / stopped)
             Color topLeftTarget = isActive ? palette.BadgeOnline.Color : palette.BadgeOffline.Color;
             AnimateBrushColor(_topLeftFill, topLeftTarget, useAnim, dur, ease);
+            ApplyTopLeftAudioVisibility();
 
             // Top-right persistent mode/switch badge (remains visible even when bottom split buttons show on hover)
             UpdateTopRightPersistentBadge(isActive, persistentStatus, palette, useAnim, dur, ease);
@@ -738,6 +831,7 @@ namespace WindowDockHub
         {
             if (badgeStrokeBrush == null) return;
             _topLeftCutout.Fill = badgeStrokeBrush;
+            _audioPlayCutout.Fill = badgeStrokeBrush;
             _topRightCutout.Fill = badgeStrokeBrush;
             _bottomRightCutout.Fill = badgeStrokeBrush;
             _dlRingCutout.Fill = badgeStrokeBrush;
@@ -825,7 +919,14 @@ namespace WindowDockHub
 
         public void UpdateBrowserBadges(BrowserDownloadVisualState downloadState, double progress, int unreadCount, bool doNotDisturb, Brush badgeStrokeBrush)
         {
+            UpdateBrowserBadges(downloadState, progress, unreadCount, doNotDisturb, badgeStrokeBrush, false);
+        }
+
+        public void UpdateBrowserBadges(BrowserDownloadVisualState downloadState, double progress, int unreadCount, bool doNotDisturb, Brush badgeStrokeBrush, bool isPlayingAudio)
+        {
             ApplyCutoutBrush(badgeStrokeBrush);
+            _isPlayingAudio = isPlayingAudio;
+            ApplyTopLeftAudioVisibility();
 
             // Bottom-left 3-state download indicator: Downloading (progress ring) / Completed (#3B82F6 dot) / Idle (hidden)
             if (downloadState == BrowserDownloadVisualState.Downloading)
@@ -911,6 +1012,64 @@ namespace WindowDockHub
                     }
                 }
             }
+        }
+
+        private void ApplyTopLeftAudioVisibility()
+        {
+            bool showAudio = _isActive && _isPlayingAudio;
+            if (showAudio)
+            {
+                _topLeftHost.Visibility = Visibility.Collapsed;
+                _audioPlayHost.Visibility = Visibility.Visible;
+                StartAudioWaveAnim();
+            }
+            else
+            {
+                StopAudioWaveAnim();
+                _audioPlayHost.Visibility = Visibility.Collapsed;
+                _topLeftHost.Visibility = Visibility.Visible;
+            }
+        }
+
+        private void StartAudioWaveAnim()
+        {
+            if (_audioWaveRunning) return;
+            _audioWaveRunning = true;
+            SineEase ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+
+            DoubleAnimation a1 = new DoubleAnimation(0.30, 0.88, TimeSpan.FromMilliseconds(420));
+            a1.AutoReverse = true;
+            a1.RepeatBehavior = RepeatBehavior.Forever;
+            a1.BeginTime = TimeSpan.FromMilliseconds(0);
+            a1.EasingFunction = ease;
+
+            DoubleAnimation a2 = new DoubleAnimation(0.45, 1.00, TimeSpan.FromMilliseconds(340));
+            a2.AutoReverse = true;
+            a2.RepeatBehavior = RepeatBehavior.Forever;
+            a2.BeginTime = TimeSpan.FromMilliseconds(110);
+            a2.EasingFunction = ease;
+
+            DoubleAnimation a3 = new DoubleAnimation(0.28, 0.82, TimeSpan.FromMilliseconds(480));
+            a3.AutoReverse = true;
+            a3.RepeatBehavior = RepeatBehavior.Forever;
+            a3.BeginTime = TimeSpan.FromMilliseconds(210);
+            a3.EasingFunction = ease;
+
+            _audioBar1Scale.BeginAnimation(ScaleTransform.ScaleYProperty, a1);
+            _audioBar2Scale.BeginAnimation(ScaleTransform.ScaleYProperty, a2);
+            _audioBar3Scale.BeginAnimation(ScaleTransform.ScaleYProperty, a3);
+        }
+
+        private void StopAudioWaveAnim()
+        {
+            if (!_audioWaveRunning) return;
+            _audioWaveRunning = false;
+            _audioBar1Scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _audioBar2Scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _audioBar3Scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _audioBar1Scale.ScaleY = 0.35;
+            _audioBar2Scale.ScaleY = 0.72;
+            _audioBar3Scale.ScaleY = 0.45;
         }
 
         private void StartDlSpin()

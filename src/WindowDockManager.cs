@@ -1400,6 +1400,11 @@ namespace WindowDockHub
             ManagedAppState target = GetState(appId);
             if (target == null) return;
 
+            if (_browserMonitor != null)
+            {
+                _browserMonitor.ClearDownloadCompleted(target.Config.Id);
+            }
+
             string prevActiveLog = _activeAppId;
 
             if (!fromRouter && _linkRouter != null && !string.Equals(appId, _activeAppId, StringComparison.OrdinalIgnoreCase))

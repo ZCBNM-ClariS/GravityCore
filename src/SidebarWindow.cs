@@ -915,6 +915,8 @@ namespace WindowDockHub
             string result = displayName + hotkeyHint + " · " + tipState;
             if (!string.IsNullOrEmpty(workLbl))
                 result += " · " + workLbl;
+            if (st.IsRunning && _manager.BrowserMonitor != null && _manager.BrowserMonitor.GetMetrics(st.Config.Id).IsPlayingAudio)
+                result += " · " + L.T("status.playing_audio");
             if (_manager.IsAppAutoDoNotDisturb(st.Config))
                 result += " · " + L.T("toast.collector_dnd_tag");
             return result;
@@ -943,7 +945,12 @@ namespace WindowDockHub
             }
 
             if (st.IsEmbedded)
-                return !string.IsNullOrEmpty(workLbl) ? ("已接入 · " + workLbl) : "已接入 · 运行中";
+            {
+                bool playingAudio = _manager.BrowserMonitor != null && _manager.BrowserMonitor.GetMetrics(st.Config.Id).IsPlayingAudio;
+                if (!string.IsNullOrEmpty(workLbl))
+                    return "已接入 · " + workLbl + (playingAudio ? (" · " + L.T("status.playing_audio")) : string.Empty);
+                return playingAudio ? ("已接入 · " + L.T("status.playing_audio")) : "已接入 · 运行中";
+            }
             if (st.IsLaunching)
                 return "正在启动…";
             return "未启动 · 点击拉起";
@@ -1109,7 +1116,8 @@ namespace WindowDockHub
                         bm.DownloadProgress,
                         _manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                         _manager.Config.DoNotDisturb,
-                        _palette.SidebarBadgeStroke);
+                        _palette.SidebarBadgeStroke,
+                        st.IsRunning && bm.IsPlayingAudio);
                 }
 
                 ScaleTransform stf = new ScaleTransform(1.0, 1.0);
@@ -1419,7 +1427,8 @@ namespace WindowDockHub
                             bm.DownloadProgress,
                             _manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                             _manager.Config.DoNotDisturb,
-                            _palette.SidebarBadgeStroke);
+                            _palette.SidebarBadgeStroke,
+                            st.IsRunning && bm.IsPlayingAudio);
                     }
                     if (refs.NameTb != null)
                         refs.NameTb.FontWeight = isActive ? FontWeights.Medium : FontWeights.Medium;
@@ -2680,7 +2689,8 @@ namespace WindowDockHub
                             bm.DownloadProgress,
                             _manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                             _manager.Config.DoNotDisturb,
-                            _palette.SidebarBadgeStroke);
+                            _palette.SidebarBadgeStroke,
+                            st.IsRunning && bm.IsPlayingAudio);
                     }
                     refs.Row.ToolTip = FormatAppTooltip(st, i);
                     if (refs.StatusTb != null)
@@ -4000,20 +4010,25 @@ namespace WindowDockHub
                     bool isActive = (st.Config.Id == manager.ActiveAppId);
                     AppWorkStatus ws = st.IsRunning ? st.WorkStatus : AppWorkStatus.Idle;
                     badge.UpdateState(st.IsRunning, ws, isActive, p, p.HoverRailBadgeStroke, true);
+                    bool hoverAudioPlaying = false;
                     if (manager.BrowserMonitor != null)
                     {
                         BrowserAppMetrics bm = manager.BrowserMonitor.GetMetrics(st.Config.Id);
+                        hoverAudioPlaying = st.IsRunning && bm.IsPlayingAudio;
                         badge.UpdateBrowserBadges(
                             bm.DownloadState,
                             bm.DownloadProgress,
                             manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                             manager.Config.DoNotDisturb,
-                            p.HoverRailBadgeStroke);
+                            p.HoverRailBadgeStroke,
+                            hoverAudioPlaying);
                     }
                     string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(ws) : string.Empty;
                     string tipSt = st.IsRestarting ? L.T("status.restarting") : (st.IsEmbedded ? L.T("status.embedded") : (st.Config.IsDetached ? L.T("status.detached") : L.T("status.unconnected")));
                     string tipName = (manager.ResolveEffectiveRole(st.Config, st.Hwnd) == WindowRole.Chat && !string.IsNullOrEmpty(st.Config.BoundTitle)) ? st.Config.BoundTitle : st.Config.Name;
                     string hoverTip = tipName + " · " + tipSt + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty);
+                    if (hoverAudioPlaying)
+                        hoverTip += " · " + L.T("status.playing_audio");
                     if (manager.IsAppAutoDoNotDisturb(st.Config))
                         hoverTip += " · " + L.T("toast.collector_dnd_tag");
                     badge.ToolTip = hoverTip;
@@ -4064,9 +4079,17 @@ namespace WindowDockHub
                 host.UseExternalSelectionRing = false;
                 host.Margin = new Thickness(0, 4, 0, 4);
                 host.Cursor = Cursors.Hand;
+                bool hostAudioPlaying = false;
+                if (manager.BrowserMonitor != null)
+                {
+                    BrowserAppMetrics bm = manager.BrowserMonitor.GetMetrics(st.Config.Id);
+                    hostAudioPlaying = st.IsRunning && bm.IsPlayingAudio;
+                }
                 string tipSt = st.IsRestarting ? L.T("status.restarting") : (st.IsEmbedded ? L.T("status.embedded") : (st.Config.IsDetached ? L.T("status.detached") : L.T("status.unconnected")));
                 string tipName = (manager.ResolveEffectiveRole(st.Config, st.Hwnd) == WindowRole.Chat && !string.IsNullOrEmpty(st.Config.BoundTitle)) ? st.Config.BoundTitle : st.Config.Name;
                 string hoverTip = tipName + " · " + tipSt + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty);
+                if (hostAudioPlaying)
+                    hoverTip += " · " + L.T("status.playing_audio");
                 if (manager.IsAppAutoDoNotDisturb(st.Config))
                     hoverTip += " · " + L.T("toast.collector_dnd_tag");
                 host.ToolTip = hoverTip;
@@ -4080,7 +4103,8 @@ namespace WindowDockHub
                         bm.DownloadProgress,
                         manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                         manager.Config.DoNotDisturb,
-                        p.HoverRailBadgeStroke);
+                        p.HoverRailBadgeStroke,
+                        hostAudioPlaying);
                 }
                 _hoverBadges[st.Config.Id] = host;
                 ManagedAppState cap = st;

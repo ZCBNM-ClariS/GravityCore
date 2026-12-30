@@ -39,7 +39,8 @@ async function pushState(extra) {
       activeTitle: '',
       tabCreated: false,
       protocolUrl: '',
-      completedDownloadFile: ''
+      completedDownloadFile: '',
+      isAudible: false
     }, extra || {});
 
     await fetch(BRIDGE_URL, {
@@ -141,9 +142,10 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  if (changeInfo.title) {
+  if (changeInfo.title || typeof changeInfo.audible === 'boolean') {
     const tabs = await chrome.tabs.query({});
     const unreadExtra = parseUnreadFromTabs(tabs);
+    unreadExtra.isAudible = tabs.some(t => !!(t.audible && !(t.mutedInfo && t.mutedInfo.muted)));
     const url = changeInfo.url || (tab && (tab.url || tab.pendingUrl)) || '';
     const title = changeInfo.title || (tab && tab.title) || '';
     unreadExtra.activeUrl = url;
@@ -160,6 +162,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 setInterval(async () => {
   const tabs = await chrome.tabs.query({});
   const unreadExtra = parseUnreadFromTabs(tabs);
+  unreadExtra.isAudible = tabs.some(t => !!(t.audible && !(t.mutedInfo && t.mutedInfo.muted)));
   const activeTab = tabs.find(t => t.active) || null;
   if (activeTab) {
     unreadExtra.activeUrl = activeTab.url || activeTab.pendingUrl || '';

@@ -454,13 +454,23 @@ namespace WindowDockHub
             StackPanel wdgAcctsPanel = new StackPanel();
             wdgSp.Children.Add(wdgAcctsPanel);
 
+            int wdgRefreshVersion = 0;
+            bool wdgOwnerClosed = false;
+            owner.Closed += delegate(object s, EventArgs e) { wdgOwnerClosed = true; };
+
             Action rebuildWdgAccounts = null;
             rebuildWdgAccounts = delegate()
             {
+                wdgRefreshVersion++;
+                int myVer = wdgRefreshVersion;
                 wdgAcctsPanel.Children.Clear();
-                List<WeChatDecryptAccountConfig> list = WeChatDecryptClient.DiscoverLocalWeChatAccounts(cfg.WeChatDecryptAccounts);
+                bool changed;
+                List<WeChatDecryptAccountConfig> list = WeChatDecryptClient.DiscoverLocalWeChatAccounts(cfg.WeChatDecryptAccounts, out changed);
                 cfg.WeChatDecryptAccounts = list;
-                manager.SaveConfigChanges();
+                if (changed)
+                {
+                    ConfigStore.Save(cfg);
+                }
 
                 if (list.Count == 0)
                 {
@@ -475,7 +485,7 @@ namespace WindowDockHub
                 for (int i = 0; i < list.Count; i++)
                 {
                     WeChatDecryptAccountConfig acct = list[i];
-                    WeChatDecryptAccountRuntimeStatus rs = WeChatDecryptClient.ProbeAccountStatus(acct);
+                    WeChatDecryptAccountRuntimeStatus rs = WeChatDecryptClient.GetLocalAccountStatusFast(acct);
 
                     Border row = new Border();
                     row.Background = palette.Muted;
@@ -502,6 +512,7 @@ namespace WindowDockHub
                             {
                                 owner.Dispatcher.BeginInvoke(new Action(delegate()
                                 {
+                                    if (wdgOwnerClosed) return;
                                     extractBtn.IsEnabled = true;
                                     WeChatDecryptKeyExtractResult er = (!t.IsFaulted && t.Result != null) ? t.Result : null;
                                     string msg = er != null ? er.Message : (t.Exception != null ? t.Exception.Message : "提取异常");
@@ -513,11 +524,11 @@ namespace WindowDockHub
                     };
                     btns.Children.Add(extractBtn);
 
-                    Button startBtn = UiFactory.PillButton(rs.ServiceOnline ? "在线" : L.T("collector.wdg_start_btn"), palette, false, false);
+                    Button startBtn = UiFactory.PillButton(L.T("collector.wdg_start_btn"), palette, false, false);
                     startBtn.Height = 25;
                     startBtn.FontSize = 12.4;
                     startBtn.Padding = new Thickness(9, 0, 9, 0);
-                    startBtn.IsEnabled = !rs.ServiceOnline && rs.HasDbKeys;
+                    startBtn.IsEnabled = false;
                     startBtn.Click += delegate(object s, RoutedEventArgs e)
                     {
                         startBtn.IsEnabled = false;
@@ -530,6 +541,7 @@ namespace WindowDockHub
                         {
                             owner.Dispatcher.BeginInvoke(new Action(delegate()
                             {
+                                if (wdgOwnerClosed) return;
                                 string err = !t.IsFaulted ? t.Result : (t.Exception != null ? t.Exception.Message : "启动异常");
                                 if (!string.IsNullOrEmpty(err))
                                     MessageBox.Show(err, "wechat_decrypt_go", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -543,7 +555,8 @@ namespace WindowDockHub
 
                     StackPanel info = new StackPanel { Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
                     TextBlock nm = new TextBlock();
-                    nm.Text = string.Format("{0}  ·  端口 {1}", acct.AccountId, acct.Port);
+                    string activeBadge = rs.IsRecentlyActive ? "  [活跃]" : string.Empty;
+                    nm.Text = string.Format("{0}  ·  端口 {1}{2}", acct.AccountId, acct.Port, activeBadge);
                     nm.FontSize = 13.4;
                     nm.FontWeight = FontWeights.Medium;
                     nm.Foreground = palette.Ink;
@@ -555,15 +568,37 @@ namespace WindowDockHub
                         rs.HasImageKey ? "已提取" : "未提取",
                         rs.Message);
                     stTb.FontSize = 12.0;
-                    stTb.Foreground = rs.ServiceOnline
-                        ? (Brush)new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E))
-                        : palette.Minor;
+                    stTb.Foreground = palette.Minor;
                     stTb.TextWrapping = TextWrapping.Wrap;
                     info.Children.Add(stTb);
 
                     dp.Children.Add(info);
                     row.Child = dp;
                     wdgAcctsPanel.Children.Add(row);
+
+                    if (rs.HasDbKeys)
+                    {
+                        TextBlock capStTb = stTb;
+                        Button capStartBtn = startBtn;
+                        WeChatDecryptClient.ProbeAccountStatusAsync(capAcct).ContinueWith(delegate(Task<WeChatDecryptAccountRuntimeStatus> pt)
+                        {
+                            if (pt.IsFaulted || pt.Result == null) return;
+                            WeChatDecryptAccountRuntimeStatus prs = pt.Result;
+                            owner.Dispatcher.BeginInvoke(new Action(delegate()
+                            {
+                                if (wdgOwnerClosed || myVer != wdgRefreshVersion) return;
+                                capStTb.Text = string.Format("DB密钥:{0} · 图片密钥:{1} · {2}",
+                                    prs.HasDbKeys ? "已提取" : "未提取",
+                                    prs.HasImageKey ? "已提取" : "未提取",
+                                    prs.Message);
+                                capStTb.Foreground = prs.ServiceOnline
+                                    ? (Brush)new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E))
+                                    : palette.Minor;
+                                capStartBtn.Content = prs.ServiceOnline ? "在线" : L.T("collector.wdg_start_btn");
+                                capStartBtn.IsEnabled = !prs.ServiceOnline && prs.HasDbKeys;
+                            }));
+                        });
+                    }
                 }
             };
 

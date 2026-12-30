@@ -26,6 +26,7 @@ namespace WindowDockHub
         public double DownloadProgress { get; set; } // 0..1 or -1 indeterminate
         public int ActiveDownloadCount { get; set; }
         public int UnreadCount { get; set; }
+        public bool IsPlayingAudio { get; set; }
 
         public BrowserAppMetrics()
         {
@@ -75,6 +76,9 @@ namespace WindowDockHub
 
         [DataMember(Name = "completedDownloadFile")]
         public string CompletedDownloadFile { get; set; }
+
+        [DataMember(Name = "isAudible")]
+        public bool IsAudible { get; set; }
     }
 
     [DataContract]
@@ -98,11 +102,15 @@ namespace WindowDockHub
         private readonly Dictionary<string, long> _crdownloadPrevBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _lastActiveUrlByApp = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _lastActiveTitleByApp = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DateTime> _lastAudioActiveUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
+        private const double AudioHoldSeconds = 1.8;
         private Timer _pollTimer;
         private HttpListener _listener;
         private CancellationTokenSource _cts;
         private DateTime _lastBridgePushUtc = DateTime.MinValue;
+        private DateTime _lastSlowPollUtc = DateTime.MinValue;
+        private int _pollBusy;
         private bool _disposed;
 
         private DateTime _lastWpnWriteUtc = DateTime.MinValue;
@@ -130,7 +138,7 @@ namespace WindowDockHub
         {
             if (_disposed) return;
             _cts = new CancellationTokenSource();
-            _pollTimer = new Timer(PollTick, null, 1200, 1500);
+            _pollTimer = new Timer(PollTick, null, 1000, 1000);
             StartBridgeListener();
         }
 
@@ -245,6 +253,7 @@ namespace WindowDockHub
             c.DownloadProgress = m.DownloadProgress;
             c.ActiveDownloadCount = m.ActiveDownloadCount;
             c.UnreadCount = m.UnreadCount;
+            c.IsPlayingAudio = m.IsPlayingAudio;
             return c;
         }
 
@@ -411,6 +420,16 @@ namespace WindowDockHub
                     changed = true;
                 }
 
+                if (p.IsAudible && browserApp.IsRunning && !browserApp.Config.IsMuted)
+                {
+                    _lastAudioActiveUtc[appId] = DateTime.UtcNow;
+                    if (!m.IsPlayingAudio)
+                    {
+                        m.IsPlayingAudio = true;
+                        changed = true;
+                    }
+                }
+
                 if (changed) snap = CloneMetrics(m);
             }
 
@@ -469,29 +488,97 @@ namespace WindowDockHub
         private void PollTick(object state)
         {
             if (_disposed || _getApps == null) return;
+            if (Interlocked.CompareExchange(ref _pollBusy, 1, 0) != 0) return;
             try
             {
                 List<ManagedAppState> apps = _getApps();
                 if (apps == null || apps.Count == 0) return;
 
-                // Native zero-config checks run whenever extension bridge hasn't pushed in last 4s
-                bool bridgeFresh = (DateTime.UtcNow - _lastBridgePushUtc).TotalSeconds < 4.0;
+                DateTime nowUtc = DateTime.UtcNow;
+                bool bridgeFresh = (nowUtc - _lastBridgePushUtc).TotalSeconds < 4.0;
+                bool runSlowPoll = !bridgeFresh && (nowUtc - _lastSlowPollUtc).TotalMilliseconds >= 1450.0;
 
                 int crCount = 0;
                 double estProgress = -1.0;
-                if (!bridgeFresh)
+                if (runSlowPoll)
                 {
+                    _lastSlowPollUtc = nowUtc;
                     ScanDownloadsDirectory(out crCount, out estProgress);
                 }
 
+                List<ManagedAppState> runningChromium = new List<ManagedAppState>();
                 for (int i = 0; i < apps.Count; i++)
                 {
                     ManagedAppState st = apps[i];
-                    if (st == null || st.Config == null || !st.IsRunning) continue;
+                    if (st == null || st.Config == null) continue;
                     if (!AppStatusRegistry.IsChromiumBrowserApp(st.Config)) continue;
 
+                    if (st.IsRunning)
+                    {
+                        runningChromium.Add(st);
+                    }
+                    else
+                    {
+                        // Clear residual audio/download indicators when browser exits
+                        string exitAppId = st.Config.Id;
+                        BrowserAppMetrics snapExit = null;
+                        lock (_lock)
+                        {
+                            _lastAudioActiveUtc.Remove(exitAppId);
+                            BrowserAppMetrics m;
+                            if (_metrics.TryGetValue(exitAppId, out m) && m != null)
+                            {
+                                if (m.IsPlayingAudio || m.HasActiveDownload || m.DownloadState != BrowserDownloadVisualState.Idle)
+                                {
+                                    m.IsPlayingAudio = false;
+                                    m.HasActiveDownload = false;
+                                    m.DownloadState = BrowserDownloadVisualState.Idle;
+                                    m.ActiveDownloadCount = 0;
+                                    m.DownloadProgress = -1.0;
+                                    snapExit = CloneMetrics(m);
+                                }
+                            }
+                        }
+                        if (snapExit != null) RaiseMetricsChanged(exitAppId, snapExit);
+                    }
+                }
+
+                HashSet<string> audibleNow = AudioMuteHelper.DetectAudibleAppIds(runningChromium);
+
+                for (int i = 0; i < runningChromium.Count; i++)
+                {
+                    ManagedAppState st = runningChromium[i];
                     string appId = st.Config.Id;
-                    if (!bridgeFresh)
+                    bool isMuted = st.Config.IsMuted;
+                    bool coreAudible = (!isMuted && audibleNow.Contains(appId));
+
+                    BrowserAppMetrics snapAudio = null;
+                    lock (_lock)
+                    {
+                        if (isMuted)
+                        {
+                            _lastAudioActiveUtc.Remove(appId);
+                        }
+                        else if (coreAudible)
+                        {
+                            _lastAudioActiveUtc[appId] = nowUtc;
+                        }
+
+                        DateTime lastAud;
+                        bool holdActive = !isMuted &&
+                                          _lastAudioActiveUtc.TryGetValue(appId, out lastAud) &&
+                                          (nowUtc - lastAud).TotalSeconds <= AudioHoldSeconds;
+
+                        BrowserAppMetrics m = GetOrCreate(appId);
+                        if (m.IsPlayingAudio != holdActive)
+                        {
+                            m.IsPlayingAudio = holdActive;
+                            snapAudio = CloneMetrics(m);
+                        }
+                    }
+                    if (snapAudio != null) RaiseMetricsChanged(appId, snapAudio);
+
+                    if (runSlowPoll)
                     {
                         BrowserAppMetrics snapDl = null;
                         lock (_lock)
@@ -533,13 +620,17 @@ namespace WindowDockHub
                     }
                 }
 
-                if (!bridgeFresh)
+                if (runSlowPoll)
                 {
                     // Read-only badge counter sync; never intercepts or suppresses native Windows notifications
                     CheckWindowsNotificationsDb();
                 }
             }
             catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _pollBusy, 0);
+            }
         }
 
         private void ScanDownloadsDirectory(out int activeCount, out double progress)
