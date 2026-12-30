@@ -485,6 +485,7 @@ namespace WindowDockHub
             Add("toast.pack_started", "正在为「{0}」收集并打包资料…", "Collecting & packing \"{0}\"…");
             Add("toast.archive_saved_no_mail", "「{0}」已归档至本地（未配置发件/收件邮箱）", "\"{0}\" archived locally (email not configured)");
             Add("toast.collector_enabled_tag", "收集中", "Collecting");
+            Add("toast.collector_dnd_tag", "收集中 · 免打扰", "Collecting · DND");
             Add("toast.collector_paused_tag", "已隐藏", "Hidden");
             Add("toast.wechat_autobind_title", "微信图片目录已自动绑定", "WeChat Image Folder Bound");
             Add("toast.wechat_autobind_ok", "已自动识别并绑定「{0}」的图片缓存目录", "Auto-detected and bound image cache folder for \"{0}\"");

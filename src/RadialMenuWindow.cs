@@ -60,6 +60,8 @@ namespace WindowDockHub
             Height = CanvasSize;
             Left = centerScreenDipX - CanvasSize / 2.0;
             Top = centerScreenDipY - CanvasSize / 2.0;
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             _canvas = new Canvas();
             _canvas.Width = CanvasSize;

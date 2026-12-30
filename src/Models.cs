@@ -883,6 +883,29 @@ namespace WindowDockHub
         [DataMember]
         public string GeminiCliPromptTemplate { get; set; }
 
+        public bool IsAppAutoDoNotDisturb(AppItemConfig app)
+        {
+            return ChatCollectionFeatureEnabled &&
+                   app != null &&
+                   app.ChatCollector != null &&
+                   app.ChatCollector.Enabled;
+        }
+
+        public bool IsAppAutoDoNotDisturb(string appId)
+        {
+            if (!ChatCollectionFeatureEnabled || string.IsNullOrEmpty(appId) || Apps == null)
+                return false;
+            for (int i = 0; i < Apps.Count; i++)
+            {
+                AppItemConfig app = Apps[i];
+                if (app != null && string.Equals(app.Id, appId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return IsAppAutoDoNotDisturb(app);
+                }
+            }
+            return false;
+        }
+
         public DockConfig()
         {
             Apps = new List<AppItemConfig>();
@@ -1239,7 +1262,7 @@ namespace WindowDockHub
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "GravityCore";
 
-        public const string AppVersion = "1.3.3";
+        public const string AppVersion = "1.3.4";
         public const string DeveloperName = "ClariS";
         public const string DefaultUpdateRepo = "ZCBNM-ClariS/GravityCore";
         public const string DefaultGeminiUrl = "https://gemini.google.com";

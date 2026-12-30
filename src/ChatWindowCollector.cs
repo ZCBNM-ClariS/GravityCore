@@ -141,21 +141,36 @@ namespace WindowDockHub
 
             bool anySchedules = false;
             bool anyMonitorTitle = false;
+            bool unreadCleared = false;
 
             for (int i = 0; i < apps.Count; i++)
             {
                 AppItemConfig a = apps[i];
                 if (a == null) continue;
                 bool colOn = masterOn && a.ChatCollector != null && a.ChatCollector.Enabled;
-                if (colOn && a.ChatCollector.Schedules != null && a.ChatCollector.Schedules.Count > 0)
+                if (colOn)
                 {
-                    anySchedules = true;
+                    if (a.ChatCollector.Schedules != null && a.ChatCollector.Schedules.Count > 0)
+                    {
+                        anySchedules = true;
+                    }
+                    lock (_lock)
+                    {
+                        if (_unreadCounts.Remove(a.Id)) unreadCleared = true;
+                        _unreadSummaries.Remove(a.Id);
+                    }
                 }
                 if (a.IsHiddenFromSidebar)
                 {
                     // Lightweight Win32 title check ONLY for hidden apps (zero UIA / file watcher overhead)
                     anyMonitorTitle = true;
                 }
+            }
+
+            if (unreadCleared)
+            {
+                Action unreadHandler = UnreadStateChanged;
+                if (unreadHandler != null) unreadHandler();
             }
 
             _agentClient.SyncWithConfig();
@@ -183,9 +198,17 @@ namespace WindowDockHub
             return _heartbeatMailer.SendHeartbeatNowAsync(recipientOverride, isCommandResponse);
         }
 
+        public bool IsAppAutoDoNotDisturb(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return false;
+            DockConfig cfg = _getConfig != null ? _getConfig() : null;
+            return cfg != null && cfg.IsAppAutoDoNotDisturb(appId);
+        }
+
         public int GetUnreadCount(string appId)
         {
             if (string.IsNullOrEmpty(appId)) return 0;
+            if (IsAppAutoDoNotDisturb(appId)) return 0;
             lock (_lock)
             {
                 int cnt;
@@ -196,6 +219,7 @@ namespace WindowDockHub
         public string GetUnreadSummary(string appId)
         {
             if (string.IsNullOrEmpty(appId)) return string.Empty;
+            if (IsAppAutoDoNotDisturb(appId)) return string.Empty;
             lock (_lock)
             {
                 string s;
@@ -206,6 +230,7 @@ namespace WindowDockHub
         public int GetTotalHiddenUnreadCount(List<ManagedAppState> hiddenApps)
         {
             if (hiddenApps == null || hiddenApps.Count == 0) return 0;
+            DockConfig cfg = _getConfig != null ? _getConfig() : null;
             int total = 0;
             lock (_lock)
             {
@@ -213,6 +238,7 @@ namespace WindowDockHub
                 {
                     ManagedAppState st = hiddenApps[i];
                     if (st == null || st.Config == null) continue;
+                    if (cfg != null && cfg.IsAppAutoDoNotDisturb(st.Config)) continue;
                     int cnt;
                     if (_unreadCounts.TryGetValue(st.Config.Id, out cnt)) total += cnt;
                 }
@@ -356,6 +382,9 @@ namespace WindowDockHub
 
             ManagedAppState st = _getState != null ? _getState(appId) : null;
             if (st == null || st.Config == null) return;
+
+            DockConfig cfg = _getConfig != null ? _getConfig() : null;
+            if (cfg != null && cfg.IsAppAutoDoNotDisturb(st.Config)) return;
 
             lock (_lock)
             {

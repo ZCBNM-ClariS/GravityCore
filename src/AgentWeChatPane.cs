@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -73,6 +74,8 @@ namespace WindowDockHub
             _rootBorder.SnapsToDevicePixels = true;
             _rootBorder.UseLayoutRounding = true;
             _rootBorder.BorderThickness = new Thickness(0);
+            TextElement.SetFontFamily(_rootBorder, UiFonts.Primary);
+            UiFonts.ApplyTextOptions(_rootBorder);
 
             Grid mainGrid = new Grid();
             mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // header

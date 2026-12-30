@@ -1,7 +1,8 @@
-﻿// GravityCore v1.3.3 Setup - Copyright (c) 2026 ClariS
+﻿// GravityCore v1.3.4 Setup - Copyright (c) 2026 ClariS
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security;
@@ -20,9 +21,9 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("引力核 (GravityCore)")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 ClariS")]
 [assembly: AssemblyTrademark("ClariS")]
-[assembly: AssemblyVersion("1.3.3.0")]
-[assembly: AssemblyFileVersion("1.3.3.0")]
-[assembly: AssemblyInformationalVersion("1.3.3")]
+[assembly: AssemblyVersion("1.3.4.0")]
+[assembly: AssemblyFileVersion("1.3.4.0")]
+[assembly: AssemblyInformationalVersion("1.3.4")]
 
 namespace GravityCoreSetup
 {
@@ -200,6 +201,35 @@ namespace GravityCoreSetup
             }
         }
 
+        public static void ExtractGZipWithOverwrite(string resourceName, string destPath, bool isEnglish)
+        {
+            Assembly asm = Assembly.GetExecutingAssembly();
+            using (Stream s = asm.GetManifestResourceStream(resourceName))
+            {
+                if (s == null)
+                {
+                    string msg = isEnglish
+                        ? ("Missing embedded resource: " + resourceName)
+                        : ("缺少内嵌资源：" + resourceName);
+                    throw new InvalidOperationException(msg);
+                }
+
+                string dir = Path.GetDirectoryName(destPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+
+                string tmpPath = destPath + ".new";
+                using (GZipStream gz = new GZipStream(s, CompressionMode.Decompress))
+                using (FileStream fs = File.Create(tmpPath))
+                {
+                    gz.CopyTo(fs);
+                }
+
+                CopyWithRetry(tmpPath, destPath);
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+            }
+        }
+
         public static void CopyWithRetry(string sourcePath, string destPath)
         {
             Exception lastErr = null;
@@ -255,7 +285,7 @@ namespace GravityCoreSetup
     internal static class InstallEngine
     {
         public const string AppDisplayName = "引力核 (GravityCore)";
-        public const string AppVersion = "1.3.3";
+        public const string AppVersion = "1.3.4";
         public const string PublisherName = "ClariS";
         public const string UninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\GravityCore";
         public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -554,8 +584,8 @@ namespace GravityCoreSetup
 
             if (onProgress != null)
                 onProgress(42, isEnglish
-                    ? (overwriteExisting ? "Overwriting GravityCore v1.3.3 binaries..." : "Extracting GravityCore v1.3.3 files...")
-                    : (overwriteExisting ? "正在覆盖升级引力核 v1.3.3 程序文件…" : "正在释放引力核 v1.3.3 程序文件…"));
+                    ? (overwriteExisting ? "Overwriting GravityCore v1.3.4 binaries..." : "Extracting GravityCore v1.3.4 files...")
+                    : (overwriteExisting ? "正在覆盖升级引力核 v1.3.4 程序文件…" : "正在释放引力核 v1.3.4 程序文件…"));
 
             string exePath = Path.Combine(targetDir, "GravityCore.exe");
             string wv2CorePath = Path.Combine(targetDir, "Microsoft.Web.WebView2.Core.dll");
@@ -571,6 +601,11 @@ namespace GravityCoreSetup
             ResourceHelper.ExtractWithOverwrite("Microsoft.Web.WebView2.Wpf.dll", wv2WpfPath, isEnglish);
             ResourceHelper.ExtractWithOverwrite("WebView2Loader.dll", wv2LoaderPath, isEnglish);
             ResourceHelper.ExtractWithOverwrite("app.ico", icoPath, isEnglish);
+
+            string fontsDir = Path.Combine(targetDir, "Fonts");
+            if (!Directory.Exists(fontsDir)) Directory.CreateDirectory(fontsDir);
+            string fontDest = Path.Combine(fontsDir, "LXGWWenKaiScreen.ttf");
+            ResourceHelper.ExtractGZipWithOverwrite("LXGWWenKaiScreen.ttf.gz", fontDest, isEnglish);
 
             // Clean legacy binary in target directory if present
             if (File.Exists(oldExePath) && !string.Equals(Path.GetFullPath(oldExePath), Path.GetFullPath(exePath), StringComparison.OrdinalIgnoreCase))
@@ -651,6 +686,66 @@ namespace GravityCoreSetup
     internal static class UiHelpers
     {
         private static BitmapImage _cachedIcon;
+        private static FontFamily _cachedFont;
+
+        public static FontFamily GetAppFontFamily()
+        {
+            if (_cachedFont != null) return _cachedFont;
+            const string fallback = "LXGW WenKai Screen, LXGW WenKai, Microsoft YaHei UI, Segoe UI";
+            try
+            {
+                string ttfPath = null;
+                try
+                {
+                    ExistingInstallInfo info = InstallEngine.DetectExistingInstall();
+                    if (info != null && !string.IsNullOrEmpty(info.InstallDir))
+                    {
+                        string existingFont = Path.Combine(info.InstallDir, @"Fonts\LXGWWenKaiScreen.ttf");
+                        if (File.Exists(existingFont) && new FileInfo(existingFont).Length > 10485760)
+                            ttfPath = existingFont;
+                    }
+                }
+                catch { }
+
+                if (string.IsNullOrEmpty(ttfPath))
+                {
+                    string tempFontsDir = Path.Combine(Path.GetTempPath(), "GravityCoreSetupFonts");
+                    string tempTtf = Path.Combine(tempFontsDir, "LXGWWenKaiScreen.ttf");
+                    if (!File.Exists(tempTtf) || new FileInfo(tempTtf).Length <= 10485760)
+                    {
+                        ResourceHelper.ExtractGZipWithOverwrite("LXGWWenKaiScreen.ttf.gz", tempTtf, false);
+                    }
+                    if (File.Exists(tempTtf)) ttfPath = tempTtf;
+                }
+
+                if (!string.IsNullOrEmpty(ttfPath))
+                {
+                    string fontsDir = Path.GetDirectoryName(ttfPath);
+                    string dirWithSlash = fontsDir.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+                    Uri dirUri = new Uri(dirWithSlash, UriKind.Absolute);
+                    string detected = null;
+                    foreach (FontFamily ff in Fonts.GetFontFamilies(dirUri))
+                    {
+                        string src = ff.Source ?? string.Empty;
+                        int hashIdx = src.IndexOf('#');
+                        string cand = (hashIdx >= 0 && hashIdx + 1 < src.Length) ? src.Substring(hashIdx + 1) : src;
+                        if (!string.IsNullOrWhiteSpace(cand))
+                        {
+                            detected = cand.Trim();
+                            if (detected.IndexOf("WenKai", StringComparison.OrdinalIgnoreCase) >= 0)
+                                break;
+                        }
+                    }
+                    if (string.IsNullOrEmpty(detected)) detected = "LXGW WenKai Screen";
+                    _cachedFont = new FontFamily(dirUri, "./#" + detected + ", " + fallback);
+                    return _cachedFont;
+                }
+            }
+            catch { }
+
+            _cachedFont = new FontFamily(fallback);
+            return _cachedFont;
+        }
 
         public static BitmapImage GetAppIcon()
         {
@@ -991,7 +1086,9 @@ namespace GravityCoreSetup
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
-            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontFamily = UiHelpers.GetAppFontFamily();
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 
             BitmapImage appIcon = UiHelpers.GetAppIcon();
             if (appIcon != null) Icon = appIcon;
@@ -1270,7 +1367,9 @@ namespace GravityCoreSetup
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Foreground = UiHelpers.Hex("#F2F4F8");
-            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontFamily = UiHelpers.GetAppFontFamily();
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 
             Closing += delegate(object s, System.ComponentModel.CancelEventArgs e)
             {
@@ -1666,8 +1765,8 @@ namespace GravityCoreSetup
             if (_btnLang != null) _btnLang.Content = _isEnglish ? "中文" : "EN";
             if (_subTitleLbl != null)
                 _subTitleLbl.Text = Tr(
-                    "版本 1.3.3  ·  ClariS  ·  Windows 10/11 (x64)",
-                    "Version 1.3.3  ·  ClariS  ·  Windows 10/11 (x64)");
+                    "版本 1.3.4  ·  ClariS  ·  Windows 10/11 (x64)",
+                    "Version 1.3.4  ·  ClariS  ·  Windows 10/11 (x64)");
             if (_badgeTxtLbl != null)
             {
                 string verStr = string.IsNullOrEmpty(_existing.Version) ? Tr("旧版本", "older version") : ("v" + _existing.Version);
@@ -1880,8 +1979,8 @@ namespace GravityCoreSetup
                             DarkDialog.Show(
                                 this,
                                 overwrite
-                                    ? Tr("引力核 (GravityCore) v1.3.3 已完成覆盖升级，原有应用与配置已保留！", "GravityCore v1.3.3 has been upgraded in-place. Your apps and config have been preserved!")
-                                    : Tr("引力核 (GravityCore) v1.3.3 已成功安装！", "GravityCore v1.3.3 has been installed successfully!"),
+                                    ? Tr("引力核 (GravityCore) v1.3.4 已完成覆盖升级，原有应用与配置已保留！", "GravityCore v1.3.4 has been upgraded in-place. Your apps and config have been preserved!")
+                                    : Tr("引力核 (GravityCore) v1.3.4 已成功安装！", "GravityCore v1.3.4 has been installed successfully!"),
                                 Tr("完成", "Complete"),
                                 MessageBoxButton.OK,
                                 MessageBoxImage.Information,

@@ -29,6 +29,8 @@ namespace WindowDockHub
             Top = screenRectPx.Top / dpiScale;
             Width = Math.Max(120, screenRectPx.Width / dpiScale);
             Height = Math.Max(120, screenRectPx.Height / dpiScale);
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             Grid root = new Grid();
             root.Background = Brushes.Black;

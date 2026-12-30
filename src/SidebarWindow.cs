@@ -292,7 +292,8 @@ namespace WindowDockHub
             {
                 WindowStartupLocation = WindowStartupLocation.CenterScreen;
             }
-            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             try
             {
@@ -913,6 +914,8 @@ namespace WindowDockHub
             string result = displayName + hotkeyHint + " · " + tipState;
             if (!string.IsNullOrEmpty(workLbl))
                 result += " · " + workLbl;
+            if (_manager.IsAppAutoDoNotDisturb(st.Config))
+                result += " · " + L.T("toast.collector_dnd_tag");
             return result;
         }
 
@@ -922,6 +925,11 @@ namespace WindowDockHub
                 return "正在重启…";
 
             string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(st.WorkStatus) : string.Empty;
+            if (_manager.IsAppAutoDoNotDisturb(st.Config))
+            {
+                string dndTag = L.T("toast.collector_dnd_tag");
+                return !string.IsNullOrEmpty(workLbl) ? (workLbl + " · " + dndTag) : dndTag;
+            }
             if (st.Config.IsWebView)
             {
                 if (!st.IsEmbedded)
@@ -1068,7 +1076,7 @@ namespace WindowDockHub
                 bool isActive = (st.Config.Id == _manager.ActiveAppId);
 
                 Border row = new Border();
-                row.Height = expanded ? 60 : 56;
+                row.Height = expanded ? 62 : 58;
                 row.Margin = expanded ? new Thickness(6, 2, 6, 2) : new Thickness(0, 2, 0, 2);
                 row.CornerRadius = new CornerRadius(expanded ? 12 : 0);
                 row.Cursor = Cursors.Hand;
@@ -1080,7 +1088,7 @@ namespace WindowDockHub
                 g.ClipToBounds = false;
                 if (expanded)
                 {
-                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 }
 
@@ -1097,7 +1105,7 @@ namespace WindowDockHub
                     badge.UpdateBrowserBadges(
                         bm.DownloadState,
                         bm.DownloadProgress,
-                        bm.UnreadCount,
+                        _manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                         _manager.Config.DoNotDisturb,
                         _palette.SidebarBadgeStroke);
                 }
@@ -1156,11 +1164,12 @@ namespace WindowDockHub
                     StackPanel textSp = new StackPanel();
                     textSp.VerticalAlignment = VerticalAlignment.Center;
                     textSp.HorizontalAlignment = HorizontalAlignment.Left;
-                    textSp.Margin = new Thickness(2, 0, 10, 0);
+                    textSp.Margin = new Thickness(6, 0, 12, 0);
 
                     nameTb = new TextBlock();
                     nameTb.Text = st.Config.Name;
                     nameTb.FontSize = 14;
+                    nameTb.LineHeight = 19;
                     nameTb.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
                     nameTb.Foreground = _palette.Ink;
                     nameTb.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -1169,6 +1178,7 @@ namespace WindowDockHub
                     statusTb = new TextBlock();
                     statusTb.Text = FormatExpandedSubtitle(st);
                     statusTb.FontSize = 11.5;
+                    statusTb.LineHeight = 16;
                     statusTb.Foreground = _palette.Minor;
                     statusTb.Margin = new Thickness(0, 2, 0, 0);
                     statusTb.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -1405,7 +1415,7 @@ namespace WindowDockHub
                         refs.Badge.UpdateBrowserBadges(
                             bm.DownloadState,
                             bm.DownloadProgress,
-                            bm.UnreadCount,
+                            _manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                             _manager.Config.DoNotDisturb,
                             _palette.SidebarBadgeStroke);
                     }
@@ -1415,6 +1425,7 @@ namespace WindowDockHub
                         refs.StatusTb.Text = FormatExpandedSubtitle(st);
                 }
             }
+            UpdateDrawerButtonVisual(expanded);
             UpdateActiveSlidePill(expanded, true);
         }
 
@@ -1444,8 +1455,8 @@ namespace WindowDockHub
             double animMs = lowOverhead ? 110.0 : 190.0;
             QuinticEase ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
 
-            double rowStride = expanded ? 64.0 : 60.0;
-            double rowH = expanded ? 60.0 : 56.0;
+            double rowStride = expanded ? 66.0 : 62.0;
+            double rowH = expanded ? 62.0 : 58.0;
             double targetY = activeIdx * rowStride + 2.0 + (rowH - _activeSlidePill.Height) / 2.0;
             _activeSlidePill.Background = _palette.Indicator;
             _activeSlidePill.Visibility = Visibility.Visible;
@@ -1482,15 +1493,15 @@ namespace WindowDockHub
             Grid g = new Grid();
             if (expanded)
             {
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             }
 
             Grid tileHost = new Grid();
-            tileHost.Width = 46;
+            tileHost.Width = 56;
             tileHost.Height = 46;
             tileHost.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-            if (expanded) tileHost.Margin = new Thickness(6, 0, 0, 0);
+            if (expanded) tileHost.Margin = new Thickness(2, 0, 0, 0);
             tileHost.VerticalAlignment = VerticalAlignment.Center;
             tileHost.RenderTransform = new ScaleTransform(1.0, 1.0);
             tileHost.RenderTransformOrigin = new Point(0.5, 0.5);
@@ -1529,7 +1540,7 @@ namespace WindowDockHub
                 lbl.Foreground = _palette.RailIcon;
                 lbl.HorizontalAlignment = HorizontalAlignment.Left;
                 lbl.VerticalAlignment = VerticalAlignment.Center;
-                lbl.Margin = new Thickness(2, 0, 10, 0);
+                lbl.Margin = new Thickness(6, 0, 12, 0);
                 Grid.SetColumn(lbl, 1);
                 g.Children.Add(lbl);
             }
@@ -1593,7 +1604,7 @@ namespace WindowDockHub
 
             bool highlight = hiddenCount > 0 || viewingHidden;
             Brush iconFg = highlight ? _palette.Indicator : _palette.RailIcon;
-            Grid glyphHost = new Grid { Width = 22, Height = 22, ClipToBounds = false };
+            Grid glyphHost = new Grid { Width = 24, Height = 24, ClipToBounds = false };
             UIElement ico = VectorIcons.DrawerIcon(iconFg, 18);
             if (ico is FrameworkElement)
             {
@@ -1606,19 +1617,23 @@ namespace WindowDockHub
             if (unreadTotal > 0 || hiddenCount > 0)
             {
                 Border badge = new Border();
-                badge.CornerRadius = new CornerRadius(7);
+                badge.CornerRadius = new CornerRadius(7.5);
                 badge.Background = unreadTotal > 0
                     ? new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44))
                     : _palette.Indicator;
-                badge.MinWidth = 14;
-                badge.Height = 14;
-                badge.Padding = new Thickness(3, 0, 3, 0);
+                badge.BorderBrush = _palette.SidebarBadgeStroke;
+                badge.BorderThickness = new Thickness(1.2);
+                badge.MinWidth = 15;
+                badge.Height = 15;
+                badge.Padding = new Thickness(3.5, 0, 3.5, 0);
                 badge.HorizontalAlignment = HorizontalAlignment.Right;
                 badge.VerticalAlignment = VerticalAlignment.Top;
-                badge.Margin = new Thickness(0, -4, -5, 0);
+                badge.Margin = new Thickness(0, -3, -4, 0);
+                Panel.SetZIndex(badge, 10);
                 TextBlock bt = new TextBlock();
                 bt.Text = unreadTotal > 0 ? (unreadTotal > 99 ? "99+" : unreadTotal.ToString()) : hiddenCount.ToString();
-                bt.FontSize = 8.8;
+                bt.FontFamily = UiFonts.Primary;
+                bt.FontSize = 8.6;
                 bt.FontWeight = FontWeights.Bold;
                 bt.Foreground = Brushes.White;
                 bt.HorizontalAlignment = HorizontalAlignment.Center;
@@ -1682,36 +1697,42 @@ namespace WindowDockHub
             btn.BorderBrush = activeRing ? _palette.Indicator : Brushes.Transparent;
             btn.BorderThickness = new Thickness(activeRing ? 1.5 : 0);
             btn.Background = activeRing ? _palette.RailHover : Brushes.Transparent;
+            btn.VerticalContentAlignment = VerticalAlignment.Center;
+            btn.ClipToBounds = false;
 
             if (expanded)
             {
                 btn.Width = double.NaN;
                 btn.Margin = new Thickness(6, 2, 6, 2);
                 btn.HorizontalAlignment = HorizontalAlignment.Stretch;
-                btn.HorizontalContentAlignment = HorizontalAlignment.Left;
+                btn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
 
-                StackPanel sp = new StackPanel();
-                sp.Orientation = Orientation.Horizontal;
-                sp.HorizontalAlignment = HorizontalAlignment.Left;
-                sp.Margin = new Thickness(16, 0, 12, 0);
+                Grid row = new Grid();
+                row.Margin = new Thickness(14, 0, 12, 0);
+                row.ClipToBounds = false;
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
                 ContentControl ic = new ContentControl();
                 ic.Content = glyph;
-                ic.Width = 20;
-                ic.Height = 20;
+                ic.HorizontalAlignment = HorizontalAlignment.Center;
                 ic.VerticalAlignment = VerticalAlignment.Center;
-                ic.Margin = new Thickness(0, 0, 14, 0);
-                sp.Children.Add(ic);
+                ic.ClipToBounds = false;
+                Grid.SetColumn(ic, 0);
+                row.Children.Add(ic);
 
                 TextBlock tb = new TextBlock();
                 tb.Text = label;
-                tb.FontSize = 13.5;
+                tb.FontSize = 13.2;
                 tb.FontWeight = FontWeights.SemiBold;
                 tb.Foreground = textFg;
                 tb.VerticalAlignment = VerticalAlignment.Center;
-                sp.Children.Add(tb);
+                tb.TextTrimming = TextTrimming.CharacterEllipsis;
+                Grid.SetColumn(tb, 2);
+                row.Children.Add(tb);
 
-                btn.Content = sp;
+                btn.Content = row;
             }
             else
             {
@@ -2657,7 +2678,7 @@ namespace WindowDockHub
                         refs.Badge.UpdateBrowserBadges(
                             bm.DownloadState,
                             bm.DownloadProgress,
-                            bm.UnreadCount,
+                            _manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                             _manager.Config.DoNotDisturb,
                             _palette.SidebarBadgeStroke);
                     }
@@ -2666,6 +2687,8 @@ namespace WindowDockHub
                         refs.StatusTb.Text = FormatExpandedSubtitle(st);
                 }
             }
+
+            UpdateDrawerButtonVisual(_manager.IsRailExpanded);
 
             if (_hoverRailWin != null && _hoverRailWin.IsVisible)
             {
@@ -3835,7 +3858,8 @@ namespace WindowDockHub
             Topmost = true;
             ResizeMode = ResizeMode.NoResize;
             Width = 88;
-            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             _shell = new Border();
             _shell.Margin = new Thickness(10, 10, 10, 10);
@@ -3972,14 +3996,17 @@ namespace WindowDockHub
                         badge.UpdateBrowserBadges(
                             bm.DownloadState,
                             bm.DownloadProgress,
-                            bm.UnreadCount,
+                            manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                             manager.Config.DoNotDisturb,
                             p.HoverRailBadgeStroke);
                     }
                     string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(ws) : string.Empty;
                     string tipSt = st.IsRestarting ? L.T("status.restarting") : (st.IsEmbedded ? L.T("status.embedded") : (st.Config.IsDetached ? L.T("status.detached") : L.T("status.unconnected")));
                     string tipName = (manager.ResolveEffectiveRole(st.Config, st.Hwnd) == WindowRole.Chat && !string.IsNullOrEmpty(st.Config.BoundTitle)) ? st.Config.BoundTitle : st.Config.Name;
-                    badge.ToolTip = tipName + " · " + tipSt + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty);
+                    string hoverTip = tipName + " · " + tipSt + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty);
+                    if (manager.IsAppAutoDoNotDisturb(st.Config))
+                        hoverTip += " · " + L.T("toast.collector_dnd_tag");
+                    badge.ToolTip = hoverTip;
                 }
             }
             UpdateHoverDndButton(manager, p);
@@ -4029,7 +4056,10 @@ namespace WindowDockHub
                 host.Cursor = Cursors.Hand;
                 string tipSt = st.IsRestarting ? L.T("status.restarting") : (st.IsEmbedded ? L.T("status.embedded") : (st.Config.IsDetached ? L.T("status.detached") : L.T("status.unconnected")));
                 string tipName = (manager.ResolveEffectiveRole(st.Config, st.Hwnd) == WindowRole.Chat && !string.IsNullOrEmpty(st.Config.BoundTitle)) ? st.Config.BoundTitle : st.Config.Name;
-                host.ToolTip = tipName + " · " + tipSt + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty);
+                string hoverTip = tipName + " · " + tipSt + (!string.IsNullOrEmpty(workLbl) ? (" · " + workLbl) : string.Empty);
+                if (manager.IsAppAutoDoNotDisturb(st.Config))
+                    hoverTip += " · " + L.T("toast.collector_dnd_tag");
+                host.ToolTip = hoverTip;
                 host.SetContent(st.IconSource, st.Config.IsWebView, st.Config.ShouldApplyGeminiWidescreen(), st.Config.Name, p);
                 host.UpdateState(st.IsRunning, ws, isActive, p, p.HoverRailBadgeStroke, false);
                 if (manager.BrowserMonitor != null)
@@ -4038,7 +4068,7 @@ namespace WindowDockHub
                     host.UpdateBrowserBadges(
                         bm.DownloadState,
                         bm.DownloadProgress,
-                        bm.UnreadCount,
+                        manager.IsAppAutoDoNotDisturb(st.Config) ? 0 : bm.UnreadCount,
                         manager.Config.DoNotDisturb,
                         p.HoverRailBadgeStroke);
                 }

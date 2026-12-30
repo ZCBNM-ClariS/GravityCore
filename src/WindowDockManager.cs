@@ -1847,6 +1847,16 @@ namespace WindowDockHub
             }
         }
 
+        public bool IsAppAutoDoNotDisturb(AppItemConfig app)
+        {
+            return _config != null && _config.IsAppAutoDoNotDisturb(app);
+        }
+
+        public bool IsAppAutoDoNotDisturb(string appId)
+        {
+            return _config != null && _config.IsAppAutoDoNotDisturb(appId);
+        }
+
         public void JumpToNextAlertApp()
         {
             string targetId = null;
@@ -1854,6 +1864,7 @@ namespace WindowDockHub
             {
                 ManagedAppState st = _apps[i];
                 if (st == null || st.Config == null) continue;
+                if (IsAppAutoDoNotDisturb(st.Config)) continue;
                 if (_browserMonitor != null && _browserMonitor.GetMetrics(st.Config.Id).UnreadCount > 0)
                 {
                     targetId = st.Config.Id;
@@ -2217,16 +2228,21 @@ namespace WindowDockHub
                     TrayConsolidator.HasLiveTrayIconForApp(st.Config.Id, st.Config, _selfPid, _hostHwnd);
                 v.IsActive = (st.Config.Id == _activeAppId) || (_isSplitScreen && st.Config.Id == _splitSecondaryAppId);
                 v.DoNotDisturb = _config.DoNotDisturb;
+                bool autoDnd = IsAppAutoDoNotDisturb(st.Config);
                 if (_browserMonitor != null)
                 {
                     BrowserAppMetrics bm = _browserMonitor.GetMetrics(st.Config.Id);
                     v.HasActiveDownload = bm.HasActiveDownload;
                     v.DownloadProgress = bm.DownloadProgress;
-                    v.UnreadCount = bm.UnreadCount;
+                    v.UnreadCount = autoDnd ? 0 : bm.UnreadCount;
                 }
                 string workLbl = st.IsRunning ? AppStatusHelper.GetLabel(st.WorkStatus) : string.Empty;
                 if (st.IsRestarting)
                     v.StatusText = "正在重启…";
+                else if (autoDnd)
+                    v.StatusText = string.IsNullOrEmpty(workLbl)
+                        ? L.T("toast.collector_dnd_tag")
+                        : (workLbl + " · " + L.T("toast.collector_dnd_tag"));
                 else if (!string.IsNullOrEmpty(workLbl))
                     v.StatusText = (v.IsActive ? (_isSplitScreen ? "并排 · " : "当前 · ") : string.Empty) + workLbl;
                 else if (v.IsActive)
@@ -3442,6 +3458,17 @@ namespace WindowDockHub
         {
             ConfigStore.Save(_config);
             RebuildStatesFromConfig();
+            if (_browserMonitor != null && _config != null && _config.Apps != null)
+            {
+                for (int i = 0; i < _config.Apps.Count; i++)
+                {
+                    AppItemConfig app = _config.Apps[i];
+                    if (app != null && _config.IsAppAutoDoNotDisturb(app))
+                    {
+                        _browserMonitor.ClearUnread(app.Id);
+                    }
+                }
+            }
             if (_chatCollector != null) _chatCollector.SyncWithConfig();
             LayoutEmbeddedPanes(false);
             NotifyStateChanged();

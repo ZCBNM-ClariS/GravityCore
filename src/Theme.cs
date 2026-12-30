@@ -12,6 +12,103 @@ using System.Windows.Shapes;
 
 namespace WindowDockHub
 {
+    public static class UiFonts
+    {
+        public const string FallbackChain = "LXGW WenKai Screen, LXGW WenKai, Microsoft YaHei UI, Segoe UI";
+        public const double TitleSize = 18.5;
+        public const double PageTitleSize = 16.0;
+        public const double SectionSize = 13.5;
+        public const double BodySize = 13.0;
+        public const double SubSize = 12.0;
+        public const double CaptionSize = 11.5;
+        public const double BodyLineHeight = 20.0;
+        public const double SubLineHeight = 18.5;
+
+        private static readonly object _sync = new object();
+        private static bool _initialized;
+        private static FontFamily _primary;
+        private static string _xamlValue;
+
+        public static FontFamily Primary
+        {
+            get
+            {
+                EnsureInitialized();
+                return _primary;
+            }
+        }
+
+        public static string XamlFontFamilyValue
+        {
+            get
+            {
+                EnsureInitialized();
+                return _xamlValue;
+            }
+        }
+
+        public static void ApplyTextOptions(DependencyObject target)
+        {
+            if (target == null) return;
+            TextOptions.SetTextRenderingMode(target, TextRenderingMode.ClearType);
+            TextOptions.SetTextFormattingMode(target, TextFormattingMode.Ideal);
+        }
+
+        private static void EnsureInitialized()
+        {
+            if (_initialized) return;
+            lock (_sync)
+            {
+                if (_initialized) return;
+                FontFamily family = null;
+                string xamlVal = FallbackChain;
+                try
+                {
+                    string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                    string fontsDir = System.IO.Path.Combine(baseDir, "Fonts");
+                    string ttfPath = System.IO.Path.Combine(fontsDir, "LXGWWenKaiScreen.ttf");
+                    if (System.IO.File.Exists(ttfPath))
+                    {
+                        string dirWithSlash = fontsDir.TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
+                        Uri dirUri = new Uri(dirWithSlash, UriKind.Absolute);
+                        string detectedName = null;
+                        foreach (FontFamily ff in Fonts.GetFontFamilies(dirUri))
+                        {
+                            string src = ff.Source ?? string.Empty;
+                            int hashIdx = src.IndexOf('#');
+                            string candidate = (hashIdx >= 0 && hashIdx + 1 < src.Length) ? src.Substring(hashIdx + 1) : src;
+                            if (!string.IsNullOrWhiteSpace(candidate))
+                            {
+                                detectedName = candidate.Trim();
+                                if (detectedName.IndexOf("WenKai", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    break;
+                            }
+                        }
+                        if (string.IsNullOrEmpty(detectedName))
+                            detectedName = "LXGW WenKai Screen";
+
+                        string chain = "./#" + detectedName + ", " + FallbackChain;
+                        family = new FontFamily(dirUri, chain);
+                        string absUri = dirUri.AbsoluteUri;
+                        if (!absUri.EndsWith("/")) absUri += "/";
+                        xamlVal = absUri + "#" + detectedName + ", " + FallbackChain;
+                    }
+                }
+                catch { }
+
+                if (family == null)
+                {
+                    family = new FontFamily(FallbackChain);
+                    xamlVal = FallbackChain;
+                }
+
+                _primary = family;
+                _xamlValue = xamlVal;
+                _initialized = true;
+            }
+        }
+    }
+
     public class UiPalette
     {
         public bool IsDark;
@@ -1269,10 +1366,13 @@ namespace WindowDockHub
         {
             Button btn = new Button();
             btn.Content = text;
-            btn.FontSize = 13.5;
+            btn.FontFamily = UiFonts.Primary;
+            btn.FontSize = 13.0;
             btn.FontWeight = FontWeights.SemiBold;
-            btn.Padding = new Thickness(16, 8, 16, 8);
-            btn.Height = 38;
+            btn.Padding = new Thickness(16, 0, 16, 0);
+            btn.HorizontalContentAlignment = HorizontalAlignment.Center;
+            btn.VerticalContentAlignment = VerticalAlignment.Center;
+            btn.Height = 36;
             btn.Cursor = Cursors.Hand;
 
             if (primary)
@@ -1309,9 +1409,12 @@ namespace WindowDockHub
         {
             Button btn = new Button();
             btn.Content = text;
-            btn.FontSize = 13;
+            btn.FontFamily = UiFonts.Primary;
+            btn.FontSize = 12.8;
             btn.FontWeight = FontWeights.SemiBold;
-            btn.Padding = new Thickness(12, 6, 12, 6);
+            btn.Padding = new Thickness(12, 0, 12, 0);
+            btn.HorizontalContentAlignment = HorizontalAlignment.Center;
+            btn.VerticalContentAlignment = VerticalAlignment.Center;
             btn.Height = 32;
             btn.Cursor = Cursors.Hand;
             btn.BorderThickness = new Thickness(0);
@@ -1550,13 +1653,15 @@ namespace WindowDockHub
   </Style>
 
   <Style TargetType=""{x:Type TextBox}"">
+    <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
     <Setter Property=""Background"" Value=""__INPUT_BG__""/>
     <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
     <Setter Property=""BorderBrush"" Value=""__INPUT_BORDER__""/>
     <Setter Property=""BorderThickness"" Value=""1""/>
     <Setter Property=""CaretBrush"" Value=""__CARET__""/>
     <Setter Property=""SelectionBrush"" Value=""__SEL__""/>
-    <Setter Property=""Padding"" Value=""8,4""/>
+    <Setter Property=""Padding"" Value=""9,4""/>
+    <Setter Property=""VerticalContentAlignment"" Value=""Center""/>
     <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
     <Setter Property=""Template"">
       <Setter.Value>
@@ -1581,13 +1686,15 @@ namespace WindowDockHub
   </Style>
 
   <Style TargetType=""{x:Type PasswordBox}"">
+    <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
     <Setter Property=""Background"" Value=""__INPUT_BG__""/>
     <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
     <Setter Property=""BorderBrush"" Value=""__INPUT_BORDER__""/>
     <Setter Property=""BorderThickness"" Value=""1""/>
     <Setter Property=""CaretBrush"" Value=""__CARET__""/>
     <Setter Property=""SelectionBrush"" Value=""__SEL__""/>
-    <Setter Property=""Padding"" Value=""8,4""/>
+    <Setter Property=""Padding"" Value=""9,4""/>
+    <Setter Property=""VerticalContentAlignment"" Value=""Center""/>
     <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
     <Setter Property=""Template"">
       <Setter.Value>
@@ -1612,6 +1719,7 @@ namespace WindowDockHub
   </Style>
 
   <Style TargetType=""{x:Type CheckBox}"">
+    <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
     <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
     <Setter Property=""Cursor"" Value=""Hand""/>
     <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
@@ -1619,12 +1727,16 @@ namespace WindowDockHub
     <Setter Property=""Template"">
       <Setter.Value>
         <ControlTemplate TargetType=""{x:Type CheckBox}"">
-          <StackPanel Orientation=""Horizontal"" VerticalAlignment=""{TemplateBinding VerticalContentAlignment}"" Background=""Transparent"">
-            <Border x:Name=""box"" Width=""16"" Height=""16"" CornerRadius=""4"" Background=""__CB_IDLE_BG__"" BorderBrush=""__CB_IDLE_BORDER__"" BorderThickness=""1"" Margin=""0,0,7,0"" VerticalAlignment=""Center"">
+          <Grid Background=""Transparent"" VerticalAlignment=""{TemplateBinding VerticalContentAlignment}"">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width=""Auto""/>
+              <ColumnDefinition Width=""*""/>
+            </Grid.ColumnDefinitions>
+            <Border x:Name=""box"" Grid.Column=""0"" Width=""16"" Height=""16"" CornerRadius=""4"" Background=""__CB_IDLE_BG__"" BorderBrush=""__CB_IDLE_BORDER__"" BorderThickness=""1"" Margin=""0,0,8,0"" VerticalAlignment=""Center"">
               <Path x:Name=""checkMark"" Data=""M 3 8.2 L 6.3 11.4 L 12.8 4.6"" Stroke=""#FFFFFF"" StrokeThickness=""2"" StrokeStartLineCap=""Round"" StrokeEndLineCap=""Round"" StrokeLineJoin=""Round"" Visibility=""Collapsed""/>
             </Border>
-            <ContentPresenter VerticalAlignment=""Center"" HorizontalAlignment=""Left"" RecognizesAccessKey=""True""/>
-          </StackPanel>
+            <ContentPresenter Grid.Column=""1"" VerticalAlignment=""Center"" HorizontalAlignment=""Left"" RecognizesAccessKey=""True""/>
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property=""IsMouseOver"" Value=""True"">
               <Setter TargetName=""box"" Property=""BorderBrush"" Value=""__CB_HOVER_BORDER__""/>
@@ -1651,10 +1763,12 @@ namespace WindowDockHub
   </Style>
 
   <Style TargetType=""{x:Type ComboBoxItem}"">
+    <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
     <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
     <Setter Property=""Background"" Value=""Transparent""/>
-    <Setter Property=""Padding"" Value=""8,6""/>
+    <Setter Property=""Padding"" Value=""10,7""/>
     <Setter Property=""Margin"" Value=""4,1.5""/>
+    <Setter Property=""VerticalContentAlignment"" Value=""Center""/>
     <Setter Property=""Cursor"" Value=""Hand""/>
     <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
     <Setter Property=""Template"">
@@ -1681,11 +1795,13 @@ namespace WindowDockHub
   </Style>
 
   <Style TargetType=""{x:Type ComboBox}"">
+    <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
     <Setter Property=""Background"" Value=""__INPUT_BG__""/>
     <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
     <Setter Property=""BorderBrush"" Value=""__INPUT_BORDER__""/>
     <Setter Property=""BorderThickness"" Value=""1""/>
-    <Setter Property=""Padding"" Value=""8,0,4,0""/>
+    <Setter Property=""Padding"" Value=""10,0,6,0""/>
+    <Setter Property=""VerticalContentAlignment"" Value=""Center""/>
     <Setter Property=""SnapsToDevicePixels"" Value=""True""/>
     <Setter Property=""ScrollViewer.HorizontalScrollBarVisibility"" Value=""Auto""/>
     <Setter Property=""ScrollViewer.VerticalScrollBarVisibility"" Value=""Auto""/>
@@ -1828,7 +1944,9 @@ namespace WindowDockHub
 
 </ResourceDictionary>";
 
+            string escapedFont = System.Security.SecurityElement.Escape(UiFonts.XamlFontFamilyValue) ?? UiFonts.FallbackChain;
             xaml = xaml
+                .Replace("__FONT_FAMILY__", escapedFont)
                 .Replace("__SB_TRACK_HOVER__", sbTrackHover)
                 .Replace("__SB_THUMB__", sbThumb)
                 .Replace("__SB_THUMB_HOVER__", sbThumbHover)
@@ -1899,15 +2017,16 @@ namespace WindowDockHub
     <Setter Property=""Template"">
       <Setter.Value>
         <ControlTemplate TargetType=""{x:Type ToolTip}"">
-          <Border Margin=""8"" CornerRadius=""6"" Background=""__BG__"" BorderBrush=""__BORDER__"" BorderThickness=""1"" Padding=""10,6"">
+          <Border Margin=""8"" CornerRadius=""6"" Background=""__BG__"" BorderBrush=""__BORDER__"" BorderThickness=""1"" Padding=""11,7"">
             __EFFECT__
             <ContentPresenter>
               <ContentPresenter.Resources>
                 <Style TargetType=""{x:Type TextBlock}"">
                   <Setter Property=""Foreground"" Value=""__FG__""/>
-                  <Setter Property=""FontSize"" Value=""12""/>
-                  <Setter Property=""FontWeight"" Value=""Medium""/>
-                  <Setter Property=""FontFamily"" Value=""Microsoft YaHei UI""/>
+                  <Setter Property=""FontSize"" Value=""12.5""/>
+                  <Setter Property=""LineHeight"" Value=""18""/>
+                  <Setter Property=""FontWeight"" Value=""Normal""/>
+                  <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
                 </Style>
               </ContentPresenter.Resources>
             </ContentPresenter>
@@ -1918,7 +2037,9 @@ namespace WindowDockHub
   </Style>
 </ResourceDictionary>";
 
+                string escapedFont = System.Security.SecurityElement.Escape(UiFonts.XamlFontFamilyValue) ?? UiFonts.FallbackChain;
                 xaml = xaml
+                    .Replace("__FONT_FAMILY__", escapedFont)
                     .Replace("__PLACEMENT__", placement)
                     .Replace("__HOFFSET__", hOffset)
                     .Replace("__BG__", bg)
@@ -2042,7 +2163,8 @@ namespace WindowDockHub
             Topmost = true;
             SizeToContent = SizeToContent.WidthAndHeight;
             ResizeMode = ResizeMode.NoResize;
-            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             SolidColorBrush sepBrush = p.IsDark ? UiPalette.Brush("#2F333D") : UiPalette.Brush("#E2E8F0");
             SolidColorBrush dangerBrush = p.IsDark ? UiPalette.Brush("#F87171") : UiPalette.Brush("#DC2626");
@@ -2111,7 +2233,7 @@ namespace WindowDockHub
                     dp.LastChildFill = true;
 
                     // Fixed 18x18 icon slot for strict text baseline alignment across all items
-                    Border iconSlot = new Border();
+                    Grid iconSlot = new Grid();
                     iconSlot.Width = 18;
                     iconSlot.Height = 18;
                     iconSlot.Margin = new Thickness(0, 0, 10, 0);
@@ -2125,7 +2247,7 @@ namespace WindowDockHub
                         vb.Child = entry.Icon;
                         vb.HorizontalAlignment = HorizontalAlignment.Center;
                         vb.VerticalAlignment = VerticalAlignment.Center;
-                        iconSlot.Child = vb;
+                        iconSlot.Children.Add(vb);
                     }
                     else
                     {
@@ -2137,7 +2259,7 @@ namespace WindowDockHub
                         dot.Fill = entry.IsActiveDot ? p.Accent : Brushes.Transparent;
                         dot.Stroke = entry.IsActiveDot ? Brushes.Transparent : p.Minor;
                         dot.StrokeThickness = entry.IsActiveDot ? 0 : 1;
-                        iconSlot.Child = dot;
+                        iconSlot.Children.Add(dot);
                     }
                     DockPanel.SetDock(iconSlot, Dock.Left);
                     dp.Children.Add(iconSlot);
@@ -2377,7 +2499,8 @@ namespace WindowDockHub
             ResizeMode = ResizeMode.NoResize;
             SizeToContent = SizeToContent.WidthAndHeight;
             IsHitTestVisible = false;
-            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
             Opacity = 0.0;
 
             _pill = new Border();
@@ -2405,7 +2528,8 @@ namespace WindowDockHub
             }
 
             _text = new TextBlock();
-            _text.FontSize = 12.5;
+            _text.FontSize = 12.8;
+            _text.LineHeight = 19;
             _text.FontWeight = FontWeights.SemiBold;
             _text.Foreground = p.IsDark ? UiPalette.Brush("#F3F4F6") : UiPalette.Brush("#1E293B");
             _text.TextWrapping = TextWrapping.Wrap;
@@ -2759,7 +2883,8 @@ namespace WindowDockHub
             Topmost = true;
             SizeToContent = SizeToContent.WidthAndHeight;
             ResizeMode = ResizeMode.NoResize;
-            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             _card = new Border();
             _card.Margin = new Thickness(10, 10, 10, 10);
@@ -2817,8 +2942,8 @@ namespace WindowDockHub
         private Border CreateOption(string label, UIElement icon, bool active, UiPalette p, Action onClick)
         {
             Border b = new Border();
-            b.Width = 68;
-            b.Height = 52;
+            b.Width = 72;
+            b.Height = 58;
             b.CornerRadius = new CornerRadius(10);
             b.Cursor = Cursors.Hand;
             b.Background = active ? p.ActiveCardTint : Brushes.Transparent;
@@ -2930,7 +3055,8 @@ namespace WindowDockHub
             Topmost = true;
             SizeToContent = SizeToContent.WidthAndHeight;
             ResizeMode = ResizeMode.NoResize;
-            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             _card = new Border();
             _card.Margin = new Thickness(12);

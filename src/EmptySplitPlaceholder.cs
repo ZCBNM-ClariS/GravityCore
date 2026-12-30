@@ -21,12 +21,14 @@ namespace WindowDockHub
             BorderThickness = new Thickness(1);
             CornerRadius = new CornerRadius(10);
             Margin = new Thickness(6);
+            UiFonts.ApplyTextOptions(this);
 
             StackPanel center = new StackPanel();
             center.HorizontalAlignment = HorizontalAlignment.Center;
             center.VerticalAlignment = VerticalAlignment.Center;
 
             _titleLbl = new TextBlock();
+            _titleLbl.FontFamily = UiFonts.Primary;
             _titleLbl.Text = L.T("split.empty_title");
             _titleLbl.FontSize = 15;
             _titleLbl.FontWeight = FontWeights.SemiBold;

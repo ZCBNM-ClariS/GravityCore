@@ -132,15 +132,25 @@ namespace WindowDockHub
             StartBridgeListener();
         }
 
+        private bool IsAutoDoNotDisturb(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) return false;
+            DockConfig cfg = _getConfig != null ? _getConfig() : null;
+            return cfg != null && cfg.IsAppAutoDoNotDisturb(appId);
+        }
+
         public BrowserAppMetrics GetMetrics(string appId)
         {
             if (string.IsNullOrEmpty(appId)) return new BrowserAppMetrics();
+            bool autoDnd = IsAutoDoNotDisturb(appId);
             lock (_lock)
             {
                 BrowserAppMetrics m;
                 if (_metrics.TryGetValue(appId, out m) && m != null)
                 {
-                    return CloneMetrics(m);
+                    BrowserAppMetrics copy = CloneMetrics(m);
+                    if (autoDnd) copy.UnreadCount = 0;
+                    return copy;
                 }
             }
             return new BrowserAppMetrics();
@@ -380,7 +390,15 @@ namespace WindowDockHub
                 m.ActiveDownloadCount = p.ActiveDownloads;
                 m.DownloadProgress = prog;
 
-                if (p.UnreadCount > m.UnreadCount && !viewing)
+                if (IsAutoDoNotDisturb(appId))
+                {
+                    if (m.UnreadCount > 0)
+                    {
+                        m.UnreadCount = 0;
+                        changed = true;
+                    }
+                }
+                else if (p.UnreadCount > m.UnreadCount && !viewing)
                 {
                     m.UnreadCount = p.UnreadCount;
                     changed = true;
@@ -589,6 +607,23 @@ namespace WindowDockHub
                 return;
             }
 
+            if (IsAutoDoNotDisturb(appId))
+            {
+                BrowserAppMetrics snapClear = null;
+                lock (_lock)
+                {
+                    _lastTitleUnread[appId] = count;
+                    BrowserAppMetrics cur;
+                    if (_metrics.TryGetValue(appId, out cur) && cur != null && cur.UnreadCount > 0)
+                    {
+                        cur.UnreadCount = 0;
+                        snapClear = CloneMetrics(cur);
+                    }
+                }
+                if (snapClear != null) RaiseMetricsChanged(appId, snapClear);
+                return;
+            }
+
             bool viewing = (_isAppBeingViewed != null && _isAppBeingViewed(appId));
             if (viewing)
             {
@@ -650,7 +685,7 @@ namespace WindowDockHub
                             txt.IndexOf("msedge", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             ManagedAppState br = FindMatchingBrowserApp(txt.IndexOf("msedge", StringComparison.OrdinalIgnoreCase) >= 0 ? "msedge" : "chrome");
-                            if (br != null && br.Config != null && (_isAppBeingViewed == null || !_isAppBeingViewed(br.Config.Id)))
+                            if (br != null && br.Config != null && !IsAutoDoNotDisturb(br.Config.Id) && (_isAppBeingViewed == null || !_isAppBeingViewed(br.Config.Id)))
                             {
                                 BrowserAppMetrics snap = null;
                                 lock (_lock)

@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -19,6 +20,13 @@ namespace WindowDockHub
         protected TextBlock TitleBlock;
         protected ContentPresenter BodyPresenter;
         protected UiPalette Palette;
+        private readonly double _desiredOuterWidth;
+        private readonly double _desiredOuterHeight;
+        private double _minOuterWidth;
+        private double _minOuterHeight;
+        private bool _isResizable;
+        private Grid _resizeOverlayGrid;
+        private bool _boundsAppliedOnce;
 
         protected ChatDialogBase(string title, double width, double height, bool isDark)
             : this(title, width, height, isDark, true)
@@ -30,15 +38,20 @@ namespace WindowDockHub
             Palette = UiPalette.ForDark(isDark, enableGlow);
             DialogStyles.ApplyTo(this, Palette);
             Title = title;
-            Width = width + 28;
-            Height = height + 28;
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            _desiredOuterWidth = width + 28;
+            _desiredOuterHeight = height + 28;
+            _minOuterWidth = Math.Min(_desiredOuterWidth, 320);
+            _minOuterHeight = Math.Min(_desiredOuterHeight, 200);
+            Width = _desiredOuterWidth;
+            Height = _desiredOuterHeight;
+            WindowStartupLocation = WindowStartupLocation.Manual;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
-            FontFamily = new FontFamily("Microsoft YaHei UI");
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             ShellBorder = new Border();
             ShellBorder.Margin = new Thickness(14);
@@ -49,7 +62,7 @@ namespace WindowDockHub
             ShellBorder.Effect = Palette.CreateShadow();
 
             RootGrid = new Grid();
-            RootGrid.Margin = new Thickness(24, 18, 24, 20);
+            RootGrid.Margin = new Thickness(26, 20, 26, 22);
             RootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             RootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -67,13 +80,14 @@ namespace WindowDockHub
 
             HeaderRight = new StackPanel();
             HeaderRight.Orientation = Orientation.Horizontal;
+            HeaderRight.VerticalAlignment = VerticalAlignment.Center;
             HeaderRight.Children.Add(UiFactory.CloseCircleButton(Palette, delegate() { Close(); }));
             DockPanel.SetDock(HeaderRight, Dock.Right);
             header.Children.Add(HeaderRight);
 
             TitleBlock = new TextBlock();
             TitleBlock.Text = title;
-            TitleBlock.FontSize = 18;
+            TitleBlock.FontSize = UiFonts.TitleSize;
             TitleBlock.FontWeight = FontWeights.Bold;
             TitleBlock.Foreground = Palette.Ink;
             TitleBlock.VerticalAlignment = VerticalAlignment.Center;
@@ -86,13 +100,198 @@ namespace WindowDockHub
             Grid.SetRow(BodyPresenter, 1);
             RootGrid.Children.Add(BodyPresenter);
 
-            ShellBorder.Child = RootGrid;
+            _resizeOverlayGrid = new Grid();
+            _resizeOverlayGrid.Children.Add(RootGrid);
+            ShellBorder.Child = _resizeOverlayGrid;
             Content = ShellBorder;
+
+            ApplyWorkAreaBoundsAndCenter();
+            SourceInitialized += delegate(object s, EventArgs e) { ApplyWorkAreaBoundsAndCenter(); };
+            Loaded += delegate(object s, RoutedEventArgs e)
+            {
+                if (!_boundsAppliedOnce)
+                {
+                    _boundsAppliedOnce = true;
+                    ApplyWorkAreaBoundsAndCenter();
+                }
+            };
 
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.Key == Key.Escape) Close();
             };
+        }
+
+        protected void EnableResizable(double minContentWidth, double minContentHeight)
+        {
+            _isResizable = true;
+            _minOuterWidth = Math.Max(320, minContentWidth + 28);
+            _minOuterHeight = Math.Max(220, minContentHeight + 28);
+            ApplyWorkAreaBoundsAndCenter();
+
+            if (_resizeOverlayGrid == null) return;
+
+            ControlTemplate invisibleThumbTpl = new ControlTemplate(typeof(Thumb));
+            FrameworkElementFactory transparentBd = new FrameworkElementFactory(typeof(Border));
+            transparentBd.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+            invisibleThumbTpl.VisualTree = transparentBd;
+
+            Thumb rightEdge = new Thumb();
+            rightEdge.Width = 7;
+            rightEdge.HorizontalAlignment = HorizontalAlignment.Right;
+            rightEdge.VerticalAlignment = VerticalAlignment.Stretch;
+            rightEdge.Margin = new Thickness(0, 18, 0, 18);
+            rightEdge.Cursor = Cursors.SizeWE;
+            rightEdge.Template = invisibleThumbTpl;
+            Panel.SetZIndex(rightEdge, 50);
+            rightEdge.DragDelta += delegate(object s, DragDeltaEventArgs e)
+            {
+                double nw = Width + e.HorizontalChange;
+                if (nw < MinWidth) nw = MinWidth;
+                if (MaxWidth > 0 && !double.IsInfinity(MaxWidth) && nw > MaxWidth) nw = MaxWidth;
+                Width = nw;
+            };
+            _resizeOverlayGrid.Children.Add(rightEdge);
+
+            Thumb bottomEdge = new Thumb();
+            bottomEdge.Height = 7;
+            bottomEdge.HorizontalAlignment = HorizontalAlignment.Stretch;
+            bottomEdge.VerticalAlignment = VerticalAlignment.Bottom;
+            bottomEdge.Margin = new Thickness(18, 0, 18, 0);
+            bottomEdge.Cursor = Cursors.SizeNS;
+            bottomEdge.Template = invisibleThumbTpl;
+            Panel.SetZIndex(bottomEdge, 50);
+            bottomEdge.DragDelta += delegate(object s, DragDeltaEventArgs e)
+            {
+                double nh = Height + e.VerticalChange;
+                if (nh < MinHeight) nh = MinHeight;
+                if (MaxHeight > 0 && !double.IsInfinity(MaxHeight) && nh > MaxHeight) nh = MaxHeight;
+                Height = nh;
+            };
+            _resizeOverlayGrid.Children.Add(bottomEdge);
+
+            ControlTemplate gripTpl = new ControlTemplate(typeof(Thumb));
+            FrameworkElementFactory gripGrid = new FrameworkElementFactory(typeof(Grid));
+            gripGrid.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
+            FrameworkElementFactory gripPath = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path));
+            gripPath.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 11 2 L 2 11 M 11 6 L 6 11 M 11 10 L 10 11"));
+            gripPath.SetValue(System.Windows.Shapes.Path.StrokeProperty, Palette.Minor);
+            gripPath.SetValue(UIElement.OpacityProperty, 0.45);
+            gripPath.SetValue(System.Windows.Shapes.Path.StrokeThicknessProperty, 1.2);
+            gripPath.SetValue(System.Windows.Shapes.Path.StrokeStartLineCapProperty, PenLineCap.Round);
+            gripPath.SetValue(System.Windows.Shapes.Path.StrokeEndLineCapProperty, PenLineCap.Round);
+            gripPath.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right);
+            gripPath.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Bottom);
+            gripPath.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 4, 4));
+            gripGrid.AppendChild(gripPath);
+            gripTpl.VisualTree = gripGrid;
+
+            Thumb cornerGrip = new Thumb();
+            cornerGrip.Width = 18;
+            cornerGrip.Height = 18;
+            cornerGrip.HorizontalAlignment = HorizontalAlignment.Right;
+            cornerGrip.VerticalAlignment = VerticalAlignment.Bottom;
+            cornerGrip.Cursor = Cursors.SizeNWSE;
+            cornerGrip.Template = gripTpl;
+            cornerGrip.ToolTip = "拖拽调整窗口大小";
+            Panel.SetZIndex(cornerGrip, 55);
+            cornerGrip.DragDelta += delegate(object s, DragDeltaEventArgs e)
+            {
+                double nw = Width + e.HorizontalChange;
+                double nh = Height + e.VerticalChange;
+                if (nw < MinWidth) nw = MinWidth;
+                if (MaxWidth > 0 && !double.IsInfinity(MaxWidth) && nw > MaxWidth) nw = MaxWidth;
+                if (nh < MinHeight) nh = MinHeight;
+                if (MaxHeight > 0 && !double.IsInfinity(MaxHeight) && nh > MaxHeight) nh = MaxHeight;
+                Width = nw;
+                Height = nh;
+            };
+            _resizeOverlayGrid.Children.Add(cornerGrip);
+        }
+
+        private Rect GetCurrentMonitorWorkAreaDip()
+        {
+            try
+            {
+                System.Drawing.Point refPt;
+                if (Owner != null && Owner.IsVisible && Owner.ActualWidth > 0 && Owner.ActualHeight > 0)
+                {
+                    PresentationSource ownerSrc = PresentationSource.FromVisual(Owner);
+                    double mx = (ownerSrc != null && ownerSrc.CompositionTarget != null) ? ownerSrc.CompositionTarget.TransformToDevice.M11 : 1.0;
+                    double my = (ownerSrc != null && ownerSrc.CompositionTarget != null) ? ownerSrc.CompositionTarget.TransformToDevice.M22 : 1.0;
+                    refPt = new System.Drawing.Point(
+                        (int)Math.Round((Owner.Left + Owner.ActualWidth / 2.0) * mx),
+                        (int)Math.Round((Owner.Top + Owner.ActualHeight / 2.0) * my));
+                }
+                else
+                {
+                    refPt = System.Windows.Forms.Cursor.Position;
+                }
+
+                System.Windows.Forms.Screen scr = System.Windows.Forms.Screen.FromPoint(refPt);
+                System.Drawing.Rectangle waPx = scr.WorkingArea;
+
+                PresentationSource src = PresentationSource.FromVisual(this);
+                if (src != null && src.CompositionTarget != null)
+                {
+                    Matrix m = src.CompositionTarget.TransformFromDevice;
+                    Point tl = m.Transform(new Point(waPx.Left, waPx.Top));
+                    Point br = m.Transform(new Point(waPx.Right, waPx.Bottom));
+                    if (br.X > tl.X && br.Y > tl.Y)
+                        return new Rect(tl, br);
+                }
+
+                double sx = 1.0;
+                double sy = 1.0;
+                try
+                {
+                    using (System.Drawing.Graphics g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero))
+                    {
+                        sx = g.DpiX / 96.0;
+                        sy = g.DpiY / 96.0;
+                    }
+                }
+                catch { }
+                if (sx <= 0.1) sx = 1.0;
+                if (sy <= 0.1) sy = 1.0;
+                return new Rect(waPx.Left / sx, waPx.Top / sy, waPx.Width / sx, waPx.Height / sy);
+            }
+            catch
+            {
+                return SystemParameters.WorkArea;
+            }
+        }
+
+        private void ApplyWorkAreaBoundsAndCenter()
+        {
+            Rect wa = GetCurrentMonitorWorkAreaDip();
+            if (wa.Width < 320 || wa.Height < 240)
+                wa = SystemParameters.WorkArea;
+
+            double maxW = Math.Floor(wa.Width * 0.90);
+            double maxH = Math.Floor(wa.Height * 0.90);
+            MaxWidth = maxW;
+            MaxHeight = maxH;
+
+            double targetW = Math.Min(_isResizable ? Math.Max(Width, _desiredOuterWidth) : _desiredOuterWidth, maxW);
+            double targetH = Math.Min(_isResizable ? Math.Max(Height, _desiredOuterHeight) : _desiredOuterHeight, maxH);
+            Width = targetW;
+            Height = targetH;
+
+            if (_isResizable)
+            {
+                MinWidth = Math.Min(_minOuterWidth, Width);
+                MinHeight = Math.Min(_minOuterHeight, Height);
+            }
+
+            double left = wa.Left + (wa.Width - Width) / 2.0;
+            double top = wa.Top + (wa.Height - Height) / 2.0;
+            if (left < wa.Left) left = wa.Left;
+            if (top < wa.Top) top = wa.Top;
+            if (left + Width > wa.Right) left = wa.Right - Width;
+            if (top + Height > wa.Bottom) top = wa.Bottom - Height;
+            Left = Math.Round(left);
+            Top = Math.Round(top);
         }
 
         protected void RefreshShellPalette(bool isDark)
@@ -254,13 +453,14 @@ namespace WindowDockHub
         }
 
         public SettingsDialog(WindowDockManager manager, Action onOpenManage, Action onOpenShortcuts, Action onRequestExit, Action onOpenUpdates)
-            : base(L.T("settings.title"), 660, 580, manager.IsDarkTheme, !manager.IsLowOverheadMode)
+            : base(L.T("settings.title"), 820, 680, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _onOpenManage = onOpenManage;
             _onOpenShortcuts = onOpenShortcuts;
             _onRequestExit = onRequestExit;
             _onOpenUpdates = onOpenUpdates;
+            EnableResizable(720, 560);
             BuildContent(false);
         }
 
@@ -273,8 +473,8 @@ namespace WindowDockHub
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             Grid mainArea = new Grid();
-            mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(154) });
-            mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(176) });
+            mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
             mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             // Left vertical category navigation
@@ -301,7 +501,7 @@ namespace WindowDockHub
                 bool active = (_selectedCategory == idx);
                 Border navItem = new Border();
                 navItem.CornerRadius = new CornerRadius(9);
-                navItem.Padding = new Thickness(10, 9, 10, 9);
+                navItem.Padding = new Thickness(12, 10, 12, 10);
                 navItem.Margin = new Thickness(0, 0, 0, ci == catTitles.Length - 1 ? 0 : 4);
                 navItem.Cursor = Cursors.Hand;
                 navItem.Background = active ? Palette.Paper : Brushes.Transparent;
@@ -352,16 +552,16 @@ namespace WindowDockHub
             // Right category content
             ScrollViewer sv = new ScrollViewer();
             sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            sv.Padding = new Thickness(0, 0, 6, 0);
+            sv.Padding = new Thickness(0, 0, 10, 0);
             _scrollViewer = sv;
 
             StackPanel stack = new StackPanel();
             TextBlock pageTitle = new TextBlock();
             pageTitle.Text = catTitles[_selectedCategory];
-            pageTitle.FontSize = 15.5;
+            pageTitle.FontSize = UiFonts.PageTitleSize;
             pageTitle.FontWeight = FontWeights.SemiBold;
             pageTitle.Foreground = Palette.Ink;
-            pageTitle.Margin = new Thickness(2, 0, 0, 12);
+            pageTitle.Margin = new Thickness(2, 0, 0, 14);
             stack.Children.Add(pageTitle);
 
             if (_selectedCategory == 0)
@@ -397,8 +597,8 @@ namespace WindowDockHub
 
             DockPanel footer = new DockPanel();
             Button exitBtn = UiFactory.PillButton(L.T("settings.exit_btn"), Palette, false, true);
-            exitBtn.Height = 32;
-            exitBtn.Padding = new Thickness(14, 0, 14, 0);
+            exitBtn.Height = 34;
+            exitBtn.Padding = new Thickness(16, 0, 16, 0);
             exitBtn.Click += delegate(object s, RoutedEventArgs e)
             {
                 Close();
@@ -408,8 +608,8 @@ namespace WindowDockHub
             footer.Children.Add(exitBtn);
 
             Button doneBtn = UiFactory.PillButton(L.T("common.ok"), Palette, true, false);
-            doneBtn.Height = 32;
-            doneBtn.Width = 86;
+            doneBtn.Height = 34;
+            doneBtn.Width = 96;
             doneBtn.HorizontalAlignment = HorizontalAlignment.Right;
             doneBtn.Click += delegate(object s, RoutedEventArgs e) { Close(); };
             DockPanel.SetDock(doneBtn, Dock.Right);
@@ -437,8 +637,8 @@ namespace WindowDockHub
             card.BorderBrush = Palette.Divider;
             card.BorderThickness = new Thickness(1);
             card.CornerRadius = new CornerRadius(12);
-            card.Padding = new Thickness(14, padVert, 14, padVert);
-            card.Margin = new Thickness(0, 0, 0, 12);
+            card.Padding = new Thickness(16, padVert, 16, padVert);
+            card.Margin = new Thickness(0, 0, 0, 14);
             return card;
         }
 
@@ -649,9 +849,9 @@ namespace WindowDockHub
 
             WrapPanel links = new WrapPanel();
             Button manageBtn = UiFactory.PillButton(L.T("settings.manage_apps"), Palette, false, false);
-            manageBtn.Height = 30;
-            manageBtn.Padding = new Thickness(12, 0, 12, 0);
-            manageBtn.FontSize = 12;
+            manageBtn.Height = 32;
+            manageBtn.Padding = new Thickness(14, 0, 14, 0);
+            manageBtn.FontSize = 12.2;
             manageBtn.Margin = new Thickness(0, 0, 8, 4);
             manageBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -661,9 +861,9 @@ namespace WindowDockHub
             links.Children.Add(manageBtn);
 
             Button hkBtn = UiFactory.PillButton(L.T("settings.manage_shortcuts"), Palette, false, false);
-            hkBtn.Height = 30;
-            hkBtn.Padding = new Thickness(12, 0, 12, 0);
-            hkBtn.FontSize = 12;
+            hkBtn.Height = 32;
+            hkBtn.Padding = new Thickness(14, 0, 14, 0);
+            hkBtn.FontSize = 12.2;
             hkBtn.Margin = new Thickness(0, 0, 8, 4);
             hkBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -673,9 +873,9 @@ namespace WindowDockHub
             links.Children.Add(hkBtn);
 
             Button scBtn = UiFactory.PillButton("重建桌面快捷方式", Palette, false, false);
-            scBtn.Height = 30;
-            scBtn.Padding = new Thickness(12, 0, 12, 0);
-            scBtn.FontSize = 12;
+            scBtn.Height = 32;
+            scBtn.Padding = new Thickness(14, 0, 14, 0);
+            scBtn.FontSize = 12.2;
             scBtn.Margin = new Thickness(0, 0, 0, 4);
             scBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -725,9 +925,9 @@ namespace WindowDockHub
             {
                 bool active = string.Equals(values[i], current, StringComparison.OrdinalIgnoreCase);
                 Button b = UiFactory.PillButton(labels[i], Palette, active, false);
-                b.Height = 28;
-                b.Padding = new Thickness(11, 0, 11, 0);
-                b.FontSize = 11.5;
+                b.Height = 30;
+                b.Padding = new Thickness(12, 0, 12, 0);
+                b.FontSize = 11.8;
                 b.Margin = new Thickness(i == 0 ? 0 : 6, 0, 0, 0);
                 string capVal = values[i];
                 b.Click += delegate(object s, RoutedEventArgs e)
@@ -741,10 +941,11 @@ namespace WindowDockHub
 
             TextBlock lbl = new TextBlock();
             lbl.Text = title;
-            lbl.FontSize = 13;
+            lbl.FontSize = 13.2;
             lbl.FontWeight = FontWeights.SemiBold;
             lbl.Foreground = Palette.Ink;
             lbl.VerticalAlignment = VerticalAlignment.Center;
+            lbl.Margin = new Thickness(0, 0, 16, 0);
             dp.Children.Add(lbl);
 
             row.Child = dp;
@@ -863,8 +1064,8 @@ namespace WindowDockHub
 
             DockPanel repoRow = new DockPanel();
             Button chkBtn = UiFactory.PillButton(L.T("settings.check_update_now"), Palette, true, false);
-            chkBtn.Height = 30;
-            chkBtn.Padding = new Thickness(12, 0, 12, 0);
+            chkBtn.Height = 32;
+            chkBtn.Padding = new Thickness(14, 0, 14, 0);
             chkBtn.Margin = new Thickness(8, 0, 0, 0);
             chkBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -876,10 +1077,10 @@ namespace WindowDockHub
 
             TextBox repoBox = new TextBox();
             repoBox.Text = _manager.Config.UpdateRepo ?? ConfigStore.DefaultUpdateRepo;
-            repoBox.Height = 30;
-            repoBox.FontSize = 12;
+            repoBox.Height = 32;
+            repoBox.FontSize = 12.2;
             repoBox.VerticalContentAlignment = VerticalAlignment.Center;
-            repoBox.Padding = new Thickness(8, 0, 8, 0);
+            repoBox.Padding = new Thickness(9, 0, 9, 0);
             repoBox.TextChanged += delegate(object s, TextChangedEventArgs e)
             {
                 _manager.Config.UpdateRepo = (repoBox.Text ?? string.Empty).Trim();
@@ -902,7 +1103,7 @@ namespace WindowDockHub
         private Border BuildThemeCard(string mode, string label, bool active)
         {
             Border card = new Border();
-            card.Height = 64;
+            card.Height = 72;
             card.CornerRadius = new CornerRadius(12);
             card.Cursor = Cursors.Hand;
             card.Background = active ? (Brush)Palette.ThemeCardActiveBg : Palette.Paper;
@@ -926,7 +1127,7 @@ namespace WindowDockHub
             ContentControl cc = new ContentControl();
             cc.Content = icon;
             cc.HorizontalAlignment = HorizontalAlignment.Center;
-            cc.Margin = new Thickness(0, 0, 0, 4);
+            cc.Margin = new Thickness(0, 0, 0, 6);
             sp.Children.Add(cc);
 
             TextBlock tb = new TextBlock();
@@ -981,10 +1182,11 @@ namespace WindowDockHub
 
             StackPanel textSp = new StackPanel();
             textSp.VerticalAlignment = VerticalAlignment.Center;
-            textSp.Margin = new Thickness(0, 0, 14, 0);
+            textSp.Margin = new Thickness(0, 0, 16, 0);
             TextBlock t = new TextBlock();
             t.Text = title;
-            t.FontSize = 13;
+            t.FontSize = 13.2;
+            t.LineHeight = 19;
             t.FontWeight = FontWeights.SemiBold;
             t.Foreground = Palette.Ink;
             t.TextWrapping = TextWrapping.Wrap;
@@ -994,10 +1196,11 @@ namespace WindowDockHub
             {
                 TextBlock d = new TextBlock();
                 d.Text = desc;
-                d.FontSize = 11.5;
+                d.FontSize = 11.8;
+                d.LineHeight = UiFonts.SubLineHeight;
                 d.Foreground = Palette.Minor;
                 d.TextWrapping = TextWrapping.Wrap;
-                d.Margin = new Thickness(0, 3, 0, 0);
+                d.Margin = new Thickness(0, 4, 0, 0);
                 textSp.Children.Add(d);
             }
 
@@ -1163,6 +1366,7 @@ namespace WindowDockHub
 
                 StackPanel info = new StackPanel();
                 info.VerticalAlignment = VerticalAlignment.Center;
+                info.Margin = new Thickness(0, 0, 10, 0);
                 TextBlock name = new TextBlock();
                 name.Text = st.Config.Name;
                 name.FontSize = 13.5;

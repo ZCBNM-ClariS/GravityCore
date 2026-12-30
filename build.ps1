@@ -9,6 +9,8 @@ $distDir = Join-Path $root 'dist'
 $assetsDir = Join-Path $root 'assets'
 $vendorWv2Dir = Join-Path $root 'vendor\webview2'
 $fetchScript = Join-Path $root 'scripts\fetch_webview2.ps1'
+$vendorFontDir = Join-Path $root 'vendor\fonts'
+$fetchFontScript = Join-Path $root 'scripts\fetch_lxgw_font.ps1'
 
 New-Item -ItemType Directory -Force -Path $distDir, $assetsDir | Out-Null
 
@@ -27,6 +29,17 @@ $wv2Loader = Join-Path $vendorWv2Dir 'WebView2Loader.dll'
 foreach ($f in @($wv2Core, $wv2Wpf, $wv2Loader)) {
     if (-not (Test-Path $f)) { throw "缺少 WebView2 依赖文件: $f" }
 }
+
+# 0b. Ensure LXGW WenKai Screen TTF font is available
+if (-not (Test-Path $fetchFontScript)) {
+    throw "未找到霞鹜文楷字体获取脚本: $fetchFontScript"
+}
+& powershell -ExecutionPolicy Bypass -File $fetchFontScript -TargetDir $vendorFontDir
+if ($LASTEXITCODE -ne 0) {
+    throw "获取 LXGW WenKai Screen 字体失败，退出码: $LASTEXITCODE"
+}
+$vendorFontFile = Join-Path $vendorFontDir 'LXGWWenKaiScreen.ttf'
+if (-not (Test-Path $vendorFontFile)) { throw "缺少字体文件: $vendorFontFile" }
 
 $masterPngPath = Join-Path $assetsDir 'gravitycore_icon.png'
 $iconPath = Join-Path $assetsDir 'app.ico'
@@ -166,10 +179,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "csc.exe 编译失败，退出码: $LASTEXITCODE"
 }
 
-# 4. Copy WebView2 managed and native loader DLLs beside GravityCore.exe
+# 4. Copy WebView2 managed and native loader DLLs + bundled font beside GravityCore.exe
 Copy-Item -Force $wv2Core (Join-Path $distDir 'Microsoft.Web.WebView2.Core.dll')
 Copy-Item -Force $wv2Wpf (Join-Path $distDir 'Microsoft.Web.WebView2.Wpf.dll')
 Copy-Item -Force $wv2Loader (Join-Path $distDir 'WebView2Loader.dll')
+$distFontsDir = Join-Path $distDir 'Fonts'
+New-Item -ItemType Directory -Force -Path $distFontsDir | Out-Null
+Copy-Item -Force $vendorFontFile (Join-Path $distFontsDir 'LXGWWenKaiScreen.ttf')
 
 # 5. Optionally update desktop shortcut only when explicitly requested
 if ($UpdateShortcut) {
@@ -179,7 +195,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.3.3 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.3.4 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

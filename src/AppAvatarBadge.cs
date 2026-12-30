@@ -407,7 +407,8 @@ namespace WindowDockHub
             _unreadBadge.BorderThickness = new Thickness(0);
 
             _unreadText = new TextBlock();
-            _unreadText.FontSize = circleSize >= 36.0 ? 9.0 : 8.0;
+            _unreadText.FontFamily = UiFonts.Primary;
+            _unreadText.FontSize = circleSize >= 36.0 ? 8.8 : 7.8;
             _unreadText.FontWeight = FontWeights.Bold;
             _unreadText.Foreground = Brushes.White;
             _unreadText.HorizontalAlignment = HorizontalAlignment.Center;
@@ -473,6 +474,7 @@ namespace WindowDockHub
             else
             {
                 TextBlock letter = new TextBlock();
+                letter.FontFamily = UiFonts.Primary;
                 letter.Text = string.IsNullOrEmpty(appName) ? "?" : appName.Substring(0, 1);
                 letter.FontSize = _circleSize >= 36.0 ? 15.5 : 11.5;
                 letter.FontWeight = FontWeights.Bold;
@@ -882,6 +884,8 @@ namespace WindowDockHub
             }
             else
             {
+                _unreadHost.BeginAnimation(UIElement.OpacityProperty, null);
+                _unreadHost.Opacity = 0.0;
                 _unreadHost.Visibility = Visibility.Collapsed;
                 if (wasUnread && _isActive && _transientStatus != AppWorkStatus.Idle)
                 {

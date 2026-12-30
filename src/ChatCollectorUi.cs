@@ -176,7 +176,8 @@ namespace WindowDockHub
             Grid.SetColumn(portSp, 2);
             smtpRow.Children.Add(portSp);
 
-            sslCb.Margin = new Thickness(8, 16, 0, 0);
+            sslCb.Margin = new Thickness(10, 0, 0, 6);
+            sslCb.VerticalAlignment = VerticalAlignment.Bottom;
             Grid.SetColumn(sslCb, 3);
             smtpRow.Children.Add(sslCb);
             sp.Children.Add(smtpRow);
@@ -217,9 +218,9 @@ namespace WindowDockHub
             btnRow.Margin = new Thickness(0, 2, 0, 10);
 
             Button saveMailBtn = UiFactory.PillButton(L.T("mail.save_btn"), palette, true, false);
-            saveMailBtn.Height = 28;
-            saveMailBtn.FontSize = 11.5;
-            saveMailBtn.Padding = new Thickness(12, 3, 12, 3);
+            saveMailBtn.Height = 30;
+            saveMailBtn.FontSize = 11.8;
+            saveMailBtn.Padding = new Thickness(14, 0, 14, 0);
             saveMailBtn.Margin = new Thickness(0, 0, 8, 4);
             saveMailBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -230,9 +231,9 @@ namespace WindowDockHub
             btnRow.Children.Add(saveMailBtn);
 
             Button testBtn = UiFactory.PillButton(L.T("mail.test_btn"), palette, false, false);
-            testBtn.Height = 28;
-            testBtn.FontSize = 11.5;
-            testBtn.Padding = new Thickness(12, 3, 12, 3);
+            testBtn.Height = 30;
+            testBtn.FontSize = 11.8;
+            testBtn.Padding = new Thickness(14, 0, 14, 0);
             testBtn.Margin = new Thickness(0, 0, 0, 4);
             testBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -274,10 +275,10 @@ namespace WindowDockHub
             TextBox addrInput = CreateInput(string.Empty, palette);
             addrInput.ToolTip = L.T("mail.addr_placeholder");
             Button addAddrBtn = UiFactory.PillButton(L.T("mail.add_addr"), palette, false, false);
-            addAddrBtn.Height = 28;
-            addAddrBtn.FontSize = 11.2;
-            addAddrBtn.Padding = new Thickness(10, 2, 10, 2);
-            addAddrBtn.Margin = new Thickness(6, 0, 0, 0);
+            addAddrBtn.Height = 30;
+            addAddrBtn.FontSize = 11.6;
+            addAddrBtn.Padding = new Thickness(12, 0, 12, 0);
+            addAddrBtn.Margin = new Thickness(8, 0, 0, 0);
             DockPanel.SetDock(addAddrBtn, Dock.Right);
             abAddRow.Children.Add(addAddrBtn);
             abAddRow.Children.Add(addrInput);
@@ -301,9 +302,9 @@ namespace WindowDockHub
 
                     DockPanel dp = new DockPanel();
                     Button delBtn = UiFactory.PillButton(L.T("mail.remove_addr"), palette, false, true);
-                    delBtn.Height = 22;
-                    delBtn.FontSize = 10.5;
-                    delBtn.Padding = new Thickness(8, 1, 8, 1);
+                    delBtn.Height = 24;
+                    delBtn.FontSize = 11;
+                    delBtn.Padding = new Thickness(8, 0, 8, 0);
                     string cap = email;
                     delBtn.Click += delegate(object s, RoutedEventArgs e)
                     {
@@ -1097,9 +1098,9 @@ namespace WindowDockHub
         {
             TextBox tb = new TextBox();
             tb.Text = text ?? string.Empty;
-            tb.Height = 28;
-            tb.FontSize = 12;
-            tb.Padding = new Thickness(7, 3, 7, 3);
+            tb.Height = 30;
+            tb.FontSize = 12.2;
+            tb.Padding = new Thickness(8, 2, 8, 2);
             tb.VerticalContentAlignment = VerticalAlignment.Center;
             return tb;
         }
@@ -1107,9 +1108,9 @@ namespace WindowDockHub
         internal static PasswordBox CreatePasswordBox(UiPalette p)
         {
             PasswordBox pb = new PasswordBox();
-            pb.Height = 28;
-            pb.FontSize = 12;
-            pb.Padding = new Thickness(7, 3, 7, 3);
+            pb.Height = 30;
+            pb.FontSize = 12.2;
+            pb.Padding = new Thickness(8, 2, 8, 2);
             pb.VerticalContentAlignment = VerticalAlignment.Center;
             return pb;
         }
@@ -1868,8 +1869,10 @@ namespace WindowDockHub
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
             Topmost = true;
-            Width = 286;
+            Width = 300;
             SizeToContent = SizeToContent.Height;
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             Border shell = new Border();
             shell.CornerRadius = new CornerRadius(14);
@@ -1912,8 +1915,9 @@ namespace WindowDockHub
                     ManagedAppState st = hiddenApps[i];
                     if (st == null || st.Config == null) continue;
                     string appId = st.Config.Id;
-                    int unread = collector != null ? collector.GetUnreadCount(appId) : 0;
-                    string summary = collector != null ? collector.GetUnreadSummary(appId) : string.Empty;
+                    bool autoDnd = collector != null && collector.IsAppAutoDoNotDisturb(appId);
+                    int unread = autoDnd ? 0 : (collector != null ? collector.GetUnreadCount(appId) : 0);
+                    string summary = autoDnd ? string.Empty : (collector != null ? collector.GetUnreadSummary(appId) : string.Empty);
                     bool isViewing = string.Equals(activeAppId, appId, StringComparison.OrdinalIgnoreCase);
 
                     Border row = new Border();
@@ -1933,9 +1937,10 @@ namespace WindowDockHub
 
                     DockPanel dp = new DockPanel();
                     Button restoreBtn = UiFactory.PillButton(L.T("drawer.restore"), palette, false, false);
-                    restoreBtn.Height = 24;
-                    restoreBtn.FontSize = 11;
-                    restoreBtn.Padding = new Thickness(9, 1, 9, 1);
+                    restoreBtn.Height = 26;
+                    restoreBtn.FontSize = 11.2;
+                    restoreBtn.Padding = new Thickness(10, 0, 10, 0);
+                    restoreBtn.Margin = new Thickness(8, 0, 0, 0);
                     restoreBtn.VerticalAlignment = VerticalAlignment.Center;
                     restoreBtn.Click += delegate(object s, RoutedEventArgs e)
                     {
@@ -1967,25 +1972,29 @@ namespace WindowDockHub
                     dp.Children.Add(iconHost);
 
                     StackPanel texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                    StackPanel topLine = new StackPanel { Orientation = Orientation.Horizontal };
+                    Grid topLine = new Grid();
+                    topLine.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    topLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     TextBlock nm = new TextBlock();
                     nm.Text = st.Config.Name;
-                    nm.FontSize = 12.2;
+                    nm.FontSize = 12.6;
                     nm.FontWeight = FontWeights.SemiBold;
                     nm.Foreground = palette.Ink;
+                    nm.VerticalAlignment = VerticalAlignment.Center;
                     nm.TextTrimming = TextTrimming.CharacterEllipsis;
-                    nm.MaxWidth = 118;
+                    Grid.SetColumn(nm, 0);
                     topLine.Children.Add(nm);
 
                     if (unread > 0)
                     {
                         Border pill = new Border();
-                        pill.CornerRadius = new CornerRadius(7);
+                        pill.CornerRadius = new CornerRadius(7.5);
                         pill.Background = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
-                        pill.Padding = new Thickness(5, 0, 5, 0);
+                        pill.Padding = new Thickness(5.5, 1, 5.5, 1);
                         pill.Margin = new Thickness(6, 0, 0, 0);
                         pill.VerticalAlignment = VerticalAlignment.Center;
-                        pill.Child = new TextBlock { Text = unread.ToString(), FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Brushes.White };
+                        pill.Child = new TextBlock { Text = unread.ToString(), FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+                        Grid.SetColumn(pill, 1);
                         topLine.Children.Add(pill);
                     }
                     texts.Children.Add(topLine);
@@ -1993,6 +2002,8 @@ namespace WindowDockHub
                     string subText;
                     if (isViewing)
                         subText = L.T("drawer.viewing");
+                    else if (autoDnd)
+                        subText = L.T("toast.collector_dnd_tag");
                     else if (unread > 0 && !string.IsNullOrEmpty(summary))
                         subText = summary;
                     else if (unread > 0)
@@ -2073,8 +2084,10 @@ namespace WindowDockHub
             ShowInTaskbar = false;
             Topmost = true;
             ShowActivated = false;
-            Width = 340;
+            Width = 348;
             SizeToContent = SizeToContent.Height;
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             Border card = new Border();
             card.CornerRadius = new CornerRadius(12);
@@ -2113,9 +2126,9 @@ namespace WindowDockHub
             StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             UiPalette darkPal = UiPalette.ForDark(true);
             Button skipBtn = UiFactory.PillButton(L.T("prompt.skip_btn"), darkPal, false, false);
-            skipBtn.Height = 28;
-            skipBtn.FontSize = 11.2;
-            skipBtn.Padding = new Thickness(10, 2, 10, 2);
+            skipBtn.Height = 30;
+            skipBtn.FontSize = 11.6;
+            skipBtn.Padding = new Thickness(12, 0, 12, 0);
             skipBtn.Margin = new Thickness(0, 0, 8, 0);
             skipBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -2128,9 +2141,9 @@ namespace WindowDockHub
             btns.Children.Add(skipBtn);
 
             Button packBtn = UiFactory.PillButton(L.T("prompt.pack_btn"), darkPal, true, false);
-            packBtn.Height = 28;
-            packBtn.FontSize = 11.2;
-            packBtn.Padding = new Thickness(12, 2, 12, 2);
+            packBtn.Height = 30;
+            packBtn.FontSize = 11.6;
+            packBtn.Padding = new Thickness(14, 0, 14, 0);
             packBtn.Click += delegate(object s, RoutedEventArgs e)
             {
                 if (_decided) return;
@@ -2212,8 +2225,10 @@ namespace WindowDockHub
             ShowInTaskbar = false;
             Topmost = true;
             ShowActivated = false;
-            Width = 326;
+            Width = 336;
             SizeToContent = SizeToContent.Height;
+            FontFamily = UiFonts.Primary;
+            UiFonts.ApplyTextOptions(this);
 
             Border card = new Border();
             card.CornerRadius = new CornerRadius(12);
