@@ -320,8 +320,8 @@ namespace WindowDockHub
                         AppItemConfig a = enabledApps[i];
                         string nm = a.Name ?? string.Empty;
                         string bt = a.BoundTitle ?? string.Empty;
-                        string gname = a.ChatCollector != null ? (a.ChatCollector.AgentWeChatTargetGroupName ?? string.Empty) : string.Empty;
-                        string gid = a.ChatCollector != null ? (a.ChatCollector.AgentWeChatTargetGroupId ?? string.Empty) : string.Empty;
+                        string gname = a.ChatCollector != null ? (a.ChatCollector.WeChatDecryptTargetGroupName ?? string.Empty) : string.Empty;
+                        string gid = a.ChatCollector != null ? (a.ChatCollector.WeChatDecryptTargetTalker ?? string.Empty) : string.Empty;
                         if (nm.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 ||
                             bt.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 ||
                             gname.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 ||

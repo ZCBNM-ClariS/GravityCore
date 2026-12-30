@@ -47,14 +47,14 @@ namespace WindowDockHub
 
             TextBlock header = new TextBlock();
             header.Text = L.T("mail.sec_title");
-            header.FontSize = 13.5;
-            header.FontWeight = FontWeights.SemiBold;
+            header.FontSize = 15.5;
+            header.FontWeight = FontWeights.Medium;
             header.Foreground = palette.Ink;
             sp.Children.Add(header);
 
             TextBlock note = new TextBlock();
             note.Text = L.T("mail.note_tls");
-            note.FontSize = 10.8;
+            note.FontSize = 12.8;
             note.Foreground = palette.Minor;
             note.TextWrapping = TextWrapping.Wrap;
             note.Margin = new Thickness(0, 2, 0, 8);
@@ -68,7 +68,7 @@ namespace WindowDockHub
             sslCb.Content = L.T("mail.ssl");
             sslCb.IsChecked = auth.EnableSsl;
             sslCb.Foreground = palette.Ink;
-            sslCb.FontSize = 11.5;
+            sslCb.FontSize = 13.5;
             sslCb.VerticalAlignment = VerticalAlignment.Center;
             sslCb.Margin = new Thickness(8, 0, 0, 0);
 
@@ -114,8 +114,8 @@ namespace WindowDockHub
                 Button b = new Button();
                 b.Content = pNames[i];
                 b.Tag = val;
-                b.FontSize = 11.2;
-                b.FontWeight = FontWeights.SemiBold;
+                b.FontSize = 13.2;
+                b.FontWeight = FontWeights.Medium;
                 b.Padding = new Thickness(10, 4, 10, 4);
                 b.Margin = new Thickness(0, 0, 6, 5);
                 b.BorderThickness = new Thickness(1);
@@ -183,7 +183,7 @@ namespace WindowDockHub
             sp.Children.Add(smtpRow);
 
             TextBlock statusTb = new TextBlock();
-            statusTb.FontSize = 11.2;
+            statusTb.FontSize = 13.2;
             statusTb.Foreground = palette.Minor;
             statusTb.TextWrapping = TextWrapping.Wrap;
             statusTb.Margin = new Thickness(0, 6, 0, 4);
@@ -218,8 +218,8 @@ namespace WindowDockHub
             btnRow.Margin = new Thickness(0, 2, 0, 10);
 
             Button saveMailBtn = UiFactory.PillButton(L.T("mail.save_btn"), palette, true, false);
-            saveMailBtn.Height = 30;
-            saveMailBtn.FontSize = 11.8;
+            saveMailBtn.Height = 34;
+            saveMailBtn.FontSize = 13.8;
             saveMailBtn.Padding = new Thickness(14, 0, 14, 0);
             saveMailBtn.Margin = new Thickness(0, 0, 8, 4);
             saveMailBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -231,8 +231,8 @@ namespace WindowDockHub
             btnRow.Children.Add(saveMailBtn);
 
             Button testBtn = UiFactory.PillButton(L.T("mail.test_btn"), palette, false, false);
-            testBtn.Height = 30;
-            testBtn.FontSize = 11.8;
+            testBtn.Height = 34;
+            testBtn.FontSize = 13.8;
             testBtn.Padding = new Thickness(14, 0, 14, 0);
             testBtn.Margin = new Thickness(0, 0, 0, 4);
             testBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -266,7 +266,7 @@ namespace WindowDockHub
 
             // Address book
             TextBlock abTitle = CreateMiniLabel(L.T("mail.addr_book"), palette);
-            abTitle.FontWeight = FontWeights.SemiBold;
+            abTitle.FontWeight = FontWeights.Medium;
             abTitle.Foreground = palette.Ink;
             sp.Children.Add(abTitle);
 
@@ -275,8 +275,8 @@ namespace WindowDockHub
             TextBox addrInput = CreateInput(string.Empty, palette);
             addrInput.ToolTip = L.T("mail.addr_placeholder");
             Button addAddrBtn = UiFactory.PillButton(L.T("mail.add_addr"), palette, false, false);
-            addAddrBtn.Height = 30;
-            addAddrBtn.FontSize = 11.6;
+            addAddrBtn.Height = 34;
+            addAddrBtn.FontSize = 13.6;
             addAddrBtn.Padding = new Thickness(12, 0, 12, 0);
             addAddrBtn.Margin = new Thickness(8, 0, 0, 0);
             DockPanel.SetDock(addAddrBtn, Dock.Right);
@@ -302,8 +302,8 @@ namespace WindowDockHub
 
                     DockPanel dp = new DockPanel();
                     Button delBtn = UiFactory.PillButton(L.T("mail.remove_addr"), palette, false, true);
-                    delBtn.Height = 24;
-                    delBtn.FontSize = 11;
+                    delBtn.Height = 28;
+                    delBtn.FontSize = 13;
                     delBtn.Padding = new Thickness(8, 0, 8, 0);
                     string cap = email;
                     delBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -317,7 +317,7 @@ namespace WindowDockHub
 
                     TextBlock tb = new TextBlock();
                     tb.Text = email;
-                    tb.FontSize = 11.5;
+                    tb.FontSize = 13.5;
                     tb.Foreground = palette.Ink;
                     tb.VerticalAlignment = VerticalAlignment.Center;
                     tb.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -369,8 +369,8 @@ namespace WindowDockHub
 
             TextBlock header = new TextBlock();
             header.Text = L.T("cc.sec_title");
-            header.FontSize = 13.5;
-            header.FontWeight = FontWeights.SemiBold;
+            header.FontSize = 15.5;
+            header.FontWeight = FontWeights.Medium;
             header.Foreground = palette.Accent;
             header.Margin = new Thickness(0, 0, 0, 8);
             sp.Children.Add(header);
@@ -394,14 +394,14 @@ namespace WindowDockHub
             masterTextSp.Margin = new Thickness(0, 0, 10, 0);
             TextBlock masterTitle = new TextBlock();
             masterTitle.Text = L.T("cc.master_enable");
-            masterTitle.FontSize = 12.8;
-            masterTitle.FontWeight = FontWeights.SemiBold;
+            masterTitle.FontSize = 14.8;
+            masterTitle.FontWeight = FontWeights.Medium;
             masterTitle.Foreground = palette.Ink;
             masterTextSp.Children.Add(masterTitle);
 
             TextBlock masterDesc = new TextBlock();
             masterDesc.Text = L.T("cc.master_desc");
-            masterDesc.FontSize = 10.8;
+            masterDesc.FontSize = 12.8;
             masterDesc.Foreground = palette.Minor;
             masterDesc.TextWrapping = TextWrapping.Wrap;
             masterDesc.Margin = new Thickness(0, 2, 0, 0);
@@ -412,6 +412,165 @@ namespace WindowDockHub
 
             // Dependent container for heartbeat & remote IMAP controls
             StackPanel subContainer = new StackPanel();
+
+            // --- Sub-group 0: wechat_decrypt_go Local Decrypt Accounts ---
+            Border wdgCard = new Border();
+            wdgCard.Background = palette.Paper;
+            wdgCard.BorderBrush = palette.Divider;
+            wdgCard.BorderThickness = new Thickness(1);
+            wdgCard.CornerRadius = new CornerRadius(10);
+            wdgCard.Padding = new Thickness(10, 9, 10, 10);
+            wdgCard.Margin = new Thickness(0, 0, 0, 8);
+            StackPanel wdgSp = new StackPanel();
+
+            DockPanel wdgHdr = new DockPanel();
+            Button wdgRefreshBtn = UiFactory.PillButton(L.T("cc.wdg_refresh_accounts"), palette, false, false);
+            wdgRefreshBtn.Height = 26;
+            wdgRefreshBtn.FontSize = 12.8;
+            wdgRefreshBtn.Padding = new Thickness(10, 2, 10, 2);
+            DockPanel.SetDock(wdgRefreshBtn, Dock.Right);
+            wdgHdr.Children.Add(wdgRefreshBtn);
+
+            TextBlock wdgTitle = new TextBlock();
+            wdgTitle.Text = L.T("cc.wdg_card_title");
+            wdgTitle.FontSize = 14.2;
+            wdgTitle.FontWeight = FontWeights.Medium;
+            wdgTitle.Foreground = palette.Ink;
+            wdgTitle.VerticalAlignment = VerticalAlignment.Center;
+            wdgHdr.Children.Add(wdgTitle);
+            wdgSp.Children.Add(wdgHdr);
+
+            TextBlock wdgExeTb = new TextBlock();
+            string curExe = WeChatDecryptClient.GetEffectiveExePath(cfg);
+            wdgExeTb.Text = "解密内核：" + curExe + (File.Exists(curExe) ? "（已就绪）" : "（未找到）");
+            wdgExeTb.FontSize = 12.4;
+            wdgExeTb.Foreground = File.Exists(curExe)
+                ? (Brush)new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E))
+                : palette.Danger;
+            wdgExeTb.TextWrapping = TextWrapping.Wrap;
+            wdgExeTb.Margin = new Thickness(0, 5, 0, 6);
+            wdgSp.Children.Add(wdgExeTb);
+
+            StackPanel wdgAcctsPanel = new StackPanel();
+            wdgSp.Children.Add(wdgAcctsPanel);
+
+            Action rebuildWdgAccounts = null;
+            rebuildWdgAccounts = delegate()
+            {
+                wdgAcctsPanel.Children.Clear();
+                List<WeChatDecryptAccountConfig> list = WeChatDecryptClient.DiscoverLocalWeChatAccounts(cfg.WeChatDecryptAccounts);
+                cfg.WeChatDecryptAccounts = list;
+                manager.SaveConfigChanges();
+
+                if (list.Count == 0)
+                {
+                    TextBlock empty = new TextBlock();
+                    empty.Text = "未检测到本机 xwechat_files 账号目录，请确认微信 4.x 已登录。";
+                    empty.FontSize = 12.8;
+                    empty.Foreground = palette.Minor;
+                    wdgAcctsPanel.Children.Add(empty);
+                    return;
+                }
+
+                for (int i = 0; i < list.Count; i++)
+                {
+                    WeChatDecryptAccountConfig acct = list[i];
+                    WeChatDecryptAccountRuntimeStatus rs = WeChatDecryptClient.ProbeAccountStatus(acct);
+
+                    Border row = new Border();
+                    row.Background = palette.Muted;
+                    row.BorderBrush = palette.Divider;
+                    row.BorderThickness = new Thickness(1);
+                    row.CornerRadius = new CornerRadius(8);
+                    row.Padding = new Thickness(9, 6, 8, 6);
+                    row.Margin = new Thickness(0, 0, 0, 5);
+
+                    DockPanel dp = new DockPanel();
+                    StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+                    WeChatDecryptAccountConfig capAcct = acct;
+                    Button extractBtn = UiFactory.PillButton(L.T("collector.wdg_extract_btn"), palette, !rs.HasDbKeys, false);
+                    extractBtn.Height = 25;
+                    extractBtn.FontSize = 12.4;
+                    extractBtn.Padding = new Thickness(9, 0, 9, 0);
+                    extractBtn.Margin = new Thickness(0, 0, 5, 0);
+                    extractBtn.Click += delegate(object s, RoutedEventArgs e)
+                    {
+                        extractBtn.IsEnabled = false;
+                        WeChatDecryptClient.RunElevatedKeyExtractionAsync(cfg, capAcct, 0)
+                            .ContinueWith(delegate(Task<WeChatDecryptKeyExtractResult> t)
+                            {
+                                owner.Dispatcher.BeginInvoke(new Action(delegate()
+                                {
+                                    extractBtn.IsEnabled = true;
+                                    WeChatDecryptKeyExtractResult er = (!t.IsFaulted && t.Result != null) ? t.Result : null;
+                                    string msg = er != null ? er.Message : (t.Exception != null ? t.Exception.Message : "提取异常");
+                                    MessageBox.Show(msg, "wechat_decrypt_go 密钥提取", MessageBoxButton.OK,
+                                        (er != null && er.Success) ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                                    rebuildWdgAccounts();
+                                }));
+                            });
+                    };
+                    btns.Children.Add(extractBtn);
+
+                    Button startBtn = UiFactory.PillButton(rs.ServiceOnline ? "在线" : L.T("collector.wdg_start_btn"), palette, false, false);
+                    startBtn.Height = 25;
+                    startBtn.FontSize = 12.4;
+                    startBtn.Padding = new Thickness(9, 0, 9, 0);
+                    startBtn.IsEnabled = !rs.ServiceOnline && rs.HasDbKeys;
+                    startBtn.Click += delegate(object s, RoutedEventArgs e)
+                    {
+                        startBtn.IsEnabled = false;
+                        Task.Run(delegate()
+                        {
+                            string err;
+                            bool ok = WeChatDecryptClient.EnsureAccountDaemonRunning(cfg, capAcct, out err);
+                            return ok ? string.Empty : err;
+                        }).ContinueWith(delegate(Task<string> t)
+                        {
+                            owner.Dispatcher.BeginInvoke(new Action(delegate()
+                            {
+                                string err = !t.IsFaulted ? t.Result : (t.Exception != null ? t.Exception.Message : "启动异常");
+                                if (!string.IsNullOrEmpty(err))
+                                    MessageBox.Show(err, "wechat_decrypt_go", MessageBoxButton.OK, MessageBoxImage.Warning);
+                                rebuildWdgAccounts();
+                            }));
+                        });
+                    };
+                    btns.Children.Add(startBtn);
+                    DockPanel.SetDock(btns, Dock.Right);
+                    dp.Children.Add(btns);
+
+                    StackPanel info = new StackPanel { Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                    TextBlock nm = new TextBlock();
+                    nm.Text = string.Format("{0}  ·  端口 {1}", acct.AccountId, acct.Port);
+                    nm.FontSize = 13.4;
+                    nm.FontWeight = FontWeights.Medium;
+                    nm.Foreground = palette.Ink;
+                    info.Children.Add(nm);
+
+                    TextBlock stTb = new TextBlock();
+                    stTb.Text = string.Format("DB密钥:{0} · 图片密钥:{1} · {2}",
+                        rs.HasDbKeys ? "已提取" : "未提取",
+                        rs.HasImageKey ? "已提取" : "未提取",
+                        rs.Message);
+                    stTb.FontSize = 12.0;
+                    stTb.Foreground = rs.ServiceOnline
+                        ? (Brush)new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E))
+                        : palette.Minor;
+                    stTb.TextWrapping = TextWrapping.Wrap;
+                    info.Children.Add(stTb);
+
+                    dp.Children.Add(info);
+                    row.Child = dp;
+                    wdgAcctsPanel.Children.Add(row);
+                }
+            };
+
+            wdgRefreshBtn.Click += delegate(object s, RoutedEventArgs e) { rebuildWdgAccounts(); };
+            rebuildWdgAccounts();
+            wdgCard.Child = wdgSp;
+            subContainer.Children.Add(wdgCard);
 
             // --- Sub-group 1: Scheduled Status Heartbeat ---
             Border hbCard = new Border();
@@ -425,8 +584,8 @@ namespace WindowDockHub
 
             TextBlock hbHdr = new TextBlock();
             hbHdr.Text = L.T("cc.hb_title");
-            hbHdr.FontSize = 12.2;
-            hbHdr.FontWeight = FontWeights.SemiBold;
+            hbHdr.FontSize = 14.2;
+            hbHdr.FontWeight = FontWeights.Medium;
             hbHdr.Foreground = palette.Ink;
             hbHdr.Margin = new Thickness(0, 0, 0, 6);
             hbSp.Children.Add(hbHdr);
@@ -439,7 +598,7 @@ namespace WindowDockHub
             hbSwRow.Children.Add(hbSw);
             TextBlock hbSwLbl = new TextBlock();
             hbSwLbl.Text = L.T("cc.hb_enable");
-            hbSwLbl.FontSize = 12;
+            hbSwLbl.FontSize = 14;
             hbSwLbl.Foreground = palette.Ink;
             hbSwLbl.VerticalAlignment = VerticalAlignment.Center;
             hbSwRow.Children.Add(hbSwLbl);
@@ -460,7 +619,7 @@ namespace WindowDockHub
 
             TextBlock tilde = new TextBlock();
             tilde.Text = "～";
-            tilde.FontSize = 13;
+            tilde.FontSize = 15;
             tilde.Foreground = palette.Minor;
             tilde.VerticalAlignment = VerticalAlignment.Bottom;
             tilde.Margin = new Thickness(8, 0, 8, 5);
@@ -477,7 +636,7 @@ namespace WindowDockHub
 
             TextBlock crossHint = new TextBlock();
             crossHint.Text = L.T("cc.hb_cross_hint");
-            crossHint.FontSize = 10.4;
+            crossHint.FontSize = 12.4;
             crossHint.Foreground = palette.Minor;
             crossHint.TextWrapping = TextWrapping.Wrap;
             crossHint.Margin = new Thickness(0, 3, 0, 6);
@@ -529,8 +688,8 @@ namespace WindowDockHub
                 pb.Content = val + "m";
                 pb.Tag = val;
                 pb.Height = 26;
-                pb.FontSize = 11;
-                pb.FontWeight = FontWeights.SemiBold;
+                pb.FontSize = 13;
+                pb.FontWeight = FontWeights.Medium;
                 pb.Padding = new Thickness(10, 2, 10, 2);
                 pb.Margin = new Thickness(0, 0, 6, 4);
                 pb.BorderThickness = new Thickness(1);
@@ -553,7 +712,7 @@ namespace WindowDockHub
             ComboBox hbRecipCb = new ComboBox();
             hbRecipCb.IsEditable = true;
             hbRecipCb.Height = 28;
-            hbRecipCb.FontSize = 12;
+            hbRecipCb.FontSize = 14;
             hbRecipCb.VerticalContentAlignment = VerticalAlignment.Center;
             if (cfg.ChatMailAuth != null && cfg.ChatMailAuth.AddressBook != null)
             {
@@ -570,7 +729,7 @@ namespace WindowDockHub
             onErrCb.Content = L.T("cc.hb_on_error");
             onErrCb.IsChecked = cfg.HeartbeatOnErrorImmediate;
             onErrCb.Foreground = palette.Ink;
-            onErrCb.FontSize = 11.4;
+            onErrCb.FontSize = 13.4;
             onErrCb.Margin = new Thickness(0, 8, 0, 3);
             hbSp.Children.Add(onErrCb);
 
@@ -578,19 +737,19 @@ namespace WindowDockHub
             onlyChangeCb.Content = L.T("cc.hb_only_change");
             onlyChangeCb.IsChecked = cfg.HeartbeatOnlyOnChangeOrError;
             onlyChangeCb.Foreground = palette.Ink;
-            onlyChangeCb.FontSize = 11.4;
+            onlyChangeCb.FontSize = 13.4;
             onlyChangeCb.Margin = new Thickness(0, 2, 0, 8);
             hbSp.Children.Add(onlyChangeCb);
 
             TextBlock hbStatusTb = new TextBlock();
-            hbStatusTb.FontSize = 11;
+            hbStatusTb.FontSize = 13;
             hbStatusTb.Foreground = palette.Minor;
             hbStatusTb.TextWrapping = TextWrapping.Wrap;
             hbStatusTb.Margin = new Thickness(0, 0, 0, 5);
 
             Button testHbBtn = UiFactory.PillButton(L.T("cc.hb_test_btn"), palette, false, false);
             testHbBtn.Height = 28;
-            testHbBtn.FontSize = 11.4;
+            testHbBtn.FontSize = 13.4;
             testHbBtn.Padding = new Thickness(12, 2, 12, 2);
             testHbBtn.HorizontalAlignment = HorizontalAlignment.Left;
             hbSp.Children.Add(testHbBtn);
@@ -610,8 +769,8 @@ namespace WindowDockHub
 
             TextBlock cmdHdr = new TextBlock();
             cmdHdr.Text = L.T("cc.cmd_title");
-            cmdHdr.FontSize = 12.2;
-            cmdHdr.FontWeight = FontWeights.SemiBold;
+            cmdHdr.FontSize = 14.2;
+            cmdHdr.FontWeight = FontWeights.Medium;
             cmdHdr.Foreground = palette.Ink;
             cmdHdr.Margin = new Thickness(0, 0, 0, 6);
             cmdSp.Children.Add(cmdHdr);
@@ -624,7 +783,7 @@ namespace WindowDockHub
             cmdSwRow.Children.Add(cmdSw);
             TextBlock cmdSwLbl = new TextBlock();
             cmdSwLbl.Text = L.T("cc.cmd_enable");
-            cmdSwLbl.FontSize = 11.8;
+            cmdSwLbl.FontSize = 13.8;
             cmdSwLbl.Foreground = palette.Ink;
             cmdSwLbl.TextWrapping = TextWrapping.Wrap;
             cmdSwLbl.Margin = new Thickness(0, 0, 8, 0);
@@ -634,7 +793,7 @@ namespace WindowDockHub
 
             TextBlock cmdDesc = new TextBlock();
             cmdDesc.Text = L.T("cc.cmd_desc");
-            cmdDesc.FontSize = 10.6;
+            cmdDesc.FontSize = 12.6;
             cmdDesc.Foreground = palette.Minor;
             cmdDesc.TextWrapping = TextWrapping.Wrap;
             cmdDesc.Margin = new Thickness(0, 0, 0, 6);
@@ -643,7 +802,7 @@ namespace WindowDockHub
             // Collapsible IMAP settings panel
             Button imapToggleBtn = UiFactory.LinkPillButton("▸ " + L.T("cc.imap_toggle_show"), palette);
             imapToggleBtn.HorizontalAlignment = HorizontalAlignment.Left;
-            imapToggleBtn.FontSize = 11.2;
+            imapToggleBtn.FontSize = 13.2;
             imapToggleBtn.Padding = new Thickness(4, 2, 8, 2);
             cmdSp.Children.Add(imapToggleBtn);
 
@@ -693,14 +852,14 @@ namespace WindowDockHub
 
             // Save button + status feedback
             TextBlock ctrlStatusTb = new TextBlock();
-            ctrlStatusTb.FontSize = 11;
+            ctrlStatusTb.FontSize = 13;
             ctrlStatusTb.Foreground = palette.Indicator;
             ctrlStatusTb.Margin = new Thickness(0, 4, 0, 0);
             ctrlStatusTb.TextWrapping = TextWrapping.Wrap;
 
             Button saveCtrlBtn = UiFactory.PillButton(L.T("cc.save_btn"), palette, true, false);
             saveCtrlBtn.Height = 28;
-            saveCtrlBtn.FontSize = 11.5;
+            saveCtrlBtn.FontSize = 13.5;
             saveCtrlBtn.Padding = new Thickness(12, 3, 12, 3);
             saveCtrlBtn.HorizontalAlignment = HorizontalAlignment.Left;
             subContainer.Children.Add(saveCtrlBtn);
@@ -853,8 +1012,8 @@ namespace WindowDockHub
 
             TextBlock header = new TextBlock();
             header.Text = L.T("gemini_cli.sec_title");
-            header.FontSize = 13.5;
-            header.FontWeight = FontWeights.SemiBold;
+            header.FontSize = 15.5;
+            header.FontWeight = FontWeights.Medium;
             header.Foreground = palette.Accent;
             header.Margin = new Thickness(0, 0, 0, 8);
             sp.Children.Add(header);
@@ -878,14 +1037,14 @@ namespace WindowDockHub
             enableTextSp.Margin = new Thickness(0, 0, 10, 0);
             TextBlock enableTitle = new TextBlock();
             enableTitle.Text = L.T("gemini_cli.enable");
-            enableTitle.FontSize = 12.6;
-            enableTitle.FontWeight = FontWeights.SemiBold;
+            enableTitle.FontSize = 14.6;
+            enableTitle.FontWeight = FontWeights.Medium;
             enableTitle.Foreground = palette.Ink;
             enableTextSp.Children.Add(enableTitle);
 
             TextBlock enableDesc = new TextBlock();
             enableDesc.Text = L.T("gemini_cli.enable_desc");
-            enableDesc.FontSize = 10.8;
+            enableDesc.FontSize = 12.8;
             enableDesc.Foreground = palette.Minor;
             enableDesc.TextWrapping = TextWrapping.Wrap;
             enableDesc.Margin = new Thickness(0, 2, 0, 0);
@@ -916,7 +1075,7 @@ namespace WindowDockHub
             pathTb.ToolTip = L.T("gemini_cli.path_lbl");
             Button browseBtn = UiFactory.PillButton(L.T("gemini_cli.browse"), palette, false, false);
             browseBtn.Height = 28;
-            browseBtn.FontSize = 11.2;
+            browseBtn.FontSize = 13.2;
             browseBtn.Padding = new Thickness(10, 2, 10, 2);
             browseBtn.Margin = new Thickness(6, 0, 0, 0);
             browseBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -947,7 +1106,7 @@ namespace WindowDockHub
             TextBox promptTb = new TextBox();
             promptTb.Text = string.IsNullOrEmpty(cfg.GeminiCliPromptTemplate) ? GeminiCliHelper.DefaultPromptTemplate : cfg.GeminiCliPromptTemplate;
             promptTb.Height = 112;
-            promptTb.FontSize = 11.6;
+            promptTb.FontSize = 13.6;
             promptTb.Padding = new Thickness(8, 6, 8, 6);
             promptTb.AcceptsReturn = true;
             promptTb.TextWrapping = TextWrapping.Wrap;
@@ -958,14 +1117,14 @@ namespace WindowDockHub
 
             TextBlock authNote = new TextBlock();
             authNote.Text = L.T("gemini_cli.auth_note");
-            authNote.FontSize = 10.6;
+            authNote.FontSize = 12.6;
             authNote.Foreground = palette.Minor;
             authNote.TextWrapping = TextWrapping.Wrap;
             authNote.Margin = new Thickness(0, 0, 0, 6);
             innerSp.Children.Add(authNote);
 
             TextBlock statusTb = new TextBlock();
-            statusTb.FontSize = 11.1;
+            statusTb.FontSize = 13.1;
             statusTb.Foreground = palette.Minor;
             statusTb.TextWrapping = TextWrapping.Wrap;
             statusTb.Margin = new Thickness(0, 0, 0, 6);
@@ -988,7 +1147,7 @@ namespace WindowDockHub
 
             Button saveBtn = UiFactory.PillButton(L.T("gemini_cli.save_btn"), palette, true, false);
             saveBtn.Height = 28;
-            saveBtn.FontSize = 11.4;
+            saveBtn.FontSize = 13.4;
             saveBtn.Padding = new Thickness(12, 3, 12, 3);
             saveBtn.Margin = new Thickness(0, 0, 8, 4);
             saveBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -1001,7 +1160,7 @@ namespace WindowDockHub
 
             Button checkBtn = UiFactory.PillButton(L.T("gemini_cli.check_btn"), palette, false, false);
             checkBtn.Height = 28;
-            checkBtn.FontSize = 11.4;
+            checkBtn.FontSize = 13.4;
             checkBtn.Padding = new Thickness(12, 3, 12, 3);
             checkBtn.Margin = new Thickness(0, 0, 8, 4);
             checkBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -1048,7 +1207,7 @@ namespace WindowDockHub
 
             Button resetBtn = UiFactory.PillButton(L.T("gemini_cli.reset_btn"), palette, false, false);
             resetBtn.Height = 28;
-            resetBtn.FontSize = 11.4;
+            resetBtn.FontSize = 13.4;
             resetBtn.Padding = new Thickness(12, 3, 12, 3);
             resetBtn.Margin = new Thickness(0, 0, 0, 4);
             resetBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -1088,7 +1247,7 @@ namespace WindowDockHub
         {
             TextBlock tb = new TextBlock();
             tb.Text = text;
-            tb.FontSize = 11.2;
+            tb.FontSize = 13.2;
             tb.Foreground = p.Minor;
             tb.Margin = new Thickness(0, 4, 0, 2);
             return tb;
@@ -1098,8 +1257,8 @@ namespace WindowDockHub
         {
             TextBox tb = new TextBox();
             tb.Text = text ?? string.Empty;
-            tb.Height = 30;
-            tb.FontSize = 12.2;
+            tb.Height = 34;
+            tb.FontSize = 14.2;
             tb.Padding = new Thickness(8, 2, 8, 2);
             tb.VerticalContentAlignment = VerticalAlignment.Center;
             return tb;
@@ -1108,8 +1267,8 @@ namespace WindowDockHub
         internal static PasswordBox CreatePasswordBox(UiPalette p)
         {
             PasswordBox pb = new PasswordBox();
-            pb.Height = 30;
-            pb.FontSize = 12.2;
+            pb.Height = 34;
+            pb.FontSize = 14.2;
             pb.Padding = new Thickness(8, 2, 8, 2);
             pb.VerticalContentAlignment = VerticalAlignment.Center;
             return pb;
@@ -1125,16 +1284,21 @@ namespace WindowDockHub
         private bool _enabled;
         private string _editingSlotId;
 
+        private ComboBox _accountCb;
         private TextBox _baseUrlTb;
-        private TextBox _wsUrlTb;
-        private TextBox _tokenTb;
         private ComboBox _groupCb;
         private TextBlock _connStatusTb;
         private Border _connStatusBanner;
         private Button _testGroupsBtn;
+        private Button _extractKeysBtn;
+        private Button _startSvcBtn;
+        private string _selectedAccountId;
         private string _selectedGroupId;
         private string _selectedGroupName;
-        private readonly List<AgentWeChatGroupInfo> _fetchedGroups = new List<AgentWeChatGroupInfo>();
+        private readonly bool _isStandaloneChatWindow;
+        private readonly uint _embeddedPid;
+        private readonly List<WeChatDecryptAccountConfig> _accounts = new List<WeChatDecryptAccountConfig>();
+        private readonly List<WeChatDecryptSessionInfo> _fetchedGroups = new List<WeChatDecryptSessionInfo>();
 
         private StackPanel _slotsPanel;
         private TextBox _startTb;
@@ -1147,16 +1311,22 @@ namespace WindowDockHub
         private TextBox _retentionTb;
 
         public ChatCollectorSettingsDialog(WindowDockManager manager, AppItemConfig appCfg)
-            : base(L.F("collector.title", appCfg.Name), 540, 700, manager.IsDarkTheme, !manager.IsLowOverheadMode)
+            : base(L.F("collector.title", appCfg.Name), 620, 740, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _appCfg = appCfg;
             if (_appCfg.ChatCollector == null) _appCfg.ChatCollector = new ChatCollectorAppConfig();
             ChatCollectorAppConfig src = _appCfg.ChatCollector;
 
-            _enabled = src.Enabled;
-            _selectedGroupId = src.AgentWeChatTargetGroupId ?? string.Empty;
-            _selectedGroupName = src.AgentWeChatTargetGroupName ?? string.Empty;
+            WindowRole role = _manager.ResolveEffectiveRole(_appCfg);
+            _isStandaloneChatWindow = (role == WindowRole.Chat);
+            ManagedAppState appState = _manager.GetAppState(_appCfg.Id);
+            _embeddedPid = (appState != null && appState.Pane != null && appState.Pane.IsValid) ? appState.Pane.ChildPid : 0;
+
+            _enabled = src.Enabled && _isStandaloneChatWindow;
+            _selectedAccountId = src.WeChatDecryptAccountId ?? string.Empty;
+            _selectedGroupId = src.WeChatDecryptTargetTalker ?? string.Empty;
+            _selectedGroupName = src.WeChatDecryptTargetGroupName ?? string.Empty;
             _schedules = new List<ChatScheduleSlotConfig>();
             if (src.Schedules != null)
             {
@@ -1174,17 +1344,21 @@ namespace WindowDockHub
                 }
             }
 
+            List<WeChatDecryptAccountConfig> discovered = WeChatDecryptClient.DiscoverLocalWeChatAccounts(_manager.Config.WeChatDecryptAccounts);
+            _manager.Config.WeChatDecryptAccounts = discovered;
+            _accounts.AddRange(discovered);
+
             BuildBody(src);
 
             if (_manager.ChatCollector != null)
             {
-                _manager.ChatCollector.AgentWeChatStatusChanged += OnAgentStatusChanged;
+                _manager.ChatCollector.WeChatDecryptStatusChanged += OnDecryptStatusChanged;
             }
             Closed += delegate(object s, EventArgs e)
             {
                 if (_manager.ChatCollector != null)
                 {
-                    _manager.ChatCollector.AgentWeChatStatusChanged -= OnAgentStatusChanged;
+                    _manager.ChatCollector.WeChatDecryptStatusChanged -= OnDecryptStatusChanged;
                 }
             };
         }
@@ -1201,13 +1375,43 @@ namespace WindowDockHub
 
             StackPanel stack = new StackPanel();
 
-            // Master switch (synced with global ChatCollectionFeatureEnabled)
-            bool masterOn = _manager.Config != null && _manager.Config.ChatCollectionFeatureEnabled;
-            string enableDesc = masterOn
-                ? L.T("collector.enable_desc_aw")
-                : L.T("collector.enable_desc_master_off");
-            stack.Children.Add(BuildSwitchCard(L.T("collector.enable"), enableDesc, _enabled, delegate(bool v)
+            // Boundary warning if not a standalone popped-out Chat window
+            if (!_isStandaloneChatWindow)
             {
+                Border warnCard = new Border();
+                warnCard.CornerRadius = new CornerRadius(10);
+                warnCard.BorderThickness = new Thickness(1);
+                warnCard.Padding = new Thickness(12, 9, 12, 9);
+                warnCard.Margin = new Thickness(0, 0, 0, 10);
+                warnCard.Background = Palette.IsDark
+                    ? new SolidColorBrush(Color.FromArgb(44, 245, 158, 11))
+                    : new SolidColorBrush(Color.FromArgb(26, 217, 119, 6));
+                warnCard.BorderBrush = Palette.IsDark
+                    ? new SolidColorBrush(Color.FromArgb(120, 245, 158, 11))
+                    : new SolidColorBrush(Color.FromArgb(90, 217, 119, 6));
+                TextBlock wt = new TextBlock();
+                wt.Text = L.T("collector.wdg_role_warning");
+                wt.FontSize = 13.2;
+                wt.TextWrapping = TextWrapping.Wrap;
+                wt.Foreground = Palette.IsDark
+                    ? new SolidColorBrush(Color.FromRgb(0xFC, 0xD3, 0x4D))
+                    : new SolidColorBrush(Color.FromRgb(0xB4, 0x53, 0x09));
+                warnCard.Child = wt;
+                stack.Children.Add(warnCard);
+            }
+
+            // Master switch (synced with global ChatCollectionFeatureEnabled, hard-gated by WindowRole == Chat)
+            bool masterOn = _manager.Config != null && _manager.Config.ChatCollectionFeatureEnabled;
+            string enableDesc = !_isStandaloneChatWindow
+                ? L.T("collector.enable_desc_not_chat")
+                : (masterOn ? L.T("collector.enable_desc_wdg") : L.T("collector.enable_desc_master_off"));
+            Border enableCard = BuildSwitchCard(L.T("collector.enable"), enableDesc, _enabled, delegate(bool v)
+            {
+                if (!_isStandaloneChatWindow)
+                {
+                    _enabled = false;
+                    return;
+                }
                 _enabled = v;
                 if (v && _manager.Config != null && !_manager.Config.ChatCollectionFeatureEnabled)
                 {
@@ -1215,29 +1419,32 @@ namespace WindowDockHub
                     _manager.Config.ChatCollectionFeatureInitialized = true;
                 }
                 RefreshConnBannerFromClient();
-            }));
+            });
+            enableCard.IsEnabled = _isStandaloneChatWindow;
+            enableCard.Opacity = _isStandaloneChatWindow ? 1.0 : 0.6;
+            stack.Children.Add(enableCard);
 
-            // agent-wechat connection & target group card
-            Border awCard = CreateCard();
-            StackPanel awSp = new StackPanel();
+            // wechat_decrypt_go connection, account isolation & target group card
+            Border wdgCard = CreateCard();
+            StackPanel wdgSp = new StackPanel();
 
-            DockPanel awHdr = new DockPanel();
-            _testGroupsBtn = UiFactory.PillButton(L.T("collector.aw_test_btn"), Palette, false, false);
+            DockPanel wdgHdr = new DockPanel();
+            _testGroupsBtn = UiFactory.PillButton(L.T("collector.wdg_test_btn"), Palette, false, false);
             _testGroupsBtn.Height = 26;
-            _testGroupsBtn.FontSize = 11.2;
+            _testGroupsBtn.FontSize = 13.0;
             _testGroupsBtn.Padding = new Thickness(10, 2, 10, 2);
             _testGroupsBtn.Click += OnTestAndFetchGroups;
             DockPanel.SetDock(_testGroupsBtn, Dock.Right);
-            awHdr.Children.Add(_testGroupsBtn);
+            wdgHdr.Children.Add(_testGroupsBtn);
 
-            TextBlock awTitle = new TextBlock();
-            awTitle.Text = L.T("collector.aw_sec_title");
-            awTitle.FontSize = 12.8;
-            awTitle.FontWeight = FontWeights.SemiBold;
-            awTitle.Foreground = Palette.Ink;
-            awTitle.VerticalAlignment = VerticalAlignment.Center;
-            awHdr.Children.Add(awTitle);
-            awSp.Children.Add(awHdr);
+            TextBlock wdgTitle = new TextBlock();
+            wdgTitle.Text = L.T("collector.wdg_sec_title");
+            wdgTitle.FontSize = 14.8;
+            wdgTitle.FontWeight = FontWeights.Medium;
+            wdgTitle.Foreground = Palette.Ink;
+            wdgTitle.VerticalAlignment = VerticalAlignment.Center;
+            wdgHdr.Children.Add(wdgTitle);
+            wdgSp.Children.Add(wdgHdr);
 
             _connStatusBanner = new Border();
             _connStatusBanner.CornerRadius = new CornerRadius(8);
@@ -1245,32 +1452,87 @@ namespace WindowDockHub
             _connStatusBanner.Padding = new Thickness(9, 5, 9, 5);
             _connStatusBanner.Margin = new Thickness(0, 7, 0, 4);
             _connStatusTb = new TextBlock();
-            _connStatusTb.FontSize = 11.0;
+            _connStatusTb.FontSize = 13;
             _connStatusTb.TextWrapping = TextWrapping.Wrap;
             _connStatusBanner.Child = _connStatusTb;
-            awSp.Children.Add(_connStatusBanner);
+            wdgSp.Children.Add(_connStatusBanner);
 
-            awSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.aw_http_url"), Palette));
-            _baseUrlTb = ChatCollectorUi.CreateInput(
-                string.IsNullOrEmpty(_manager.Config.AgentWeChatBaseUrl) ? AgentWeChatClient.DefaultBaseUrl : _manager.Config.AgentWeChatBaseUrl,
-                Palette);
-            awSp.Children.Add(_baseUrlTb);
+            // Account / instance selector (multi-WeChat isolation)
+            wdgSp.Children.Add(ChatCollectorUi.CreateMiniLabel(
+                L.T("collector.wdg_account_lbl") + (_embeddedPid > 0 ? string.Format("  [当前嵌入 PID: {0}]", _embeddedPid) : string.Empty),
+                Palette));
+            _accountCb = new ComboBox();
+            _accountCb.Height = 32;
+            _accountCb.FontSize = 13.8;
+            _accountCb.VerticalContentAlignment = VerticalAlignment.Center;
+            for (int i = 0; i < _accounts.Count; i++)
+            {
+                WeChatDecryptAccountConfig a = _accounts[i];
+                _accountCb.Items.Add(string.Format("{0} (端口 {1})", a.AccountId, a.Port));
+            }
+            wdgSp.Children.Add(_accountCb);
 
-            awSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.aw_ws_url"), Palette));
-            _wsUrlTb = ChatCollectorUi.CreateInput(_manager.Config.AgentWeChatWsUrl ?? string.Empty, Palette);
-            _wsUrlTb.ToolTip = L.T("collector.aw_ws_hint");
-            awSp.Children.Add(_wsUrlTb);
+            // Quick actions row: Extract keys (UAC) + Start service
+            WrapPanel acctBtns = new WrapPanel { Margin = new Thickness(0, 6, 0, 2) };
+            _extractKeysBtn = UiFactory.PillButton(L.T("collector.wdg_extract_btn"), Palette, false, false);
+            _extractKeysBtn.Height = 26;
+            _extractKeysBtn.FontSize = 12.8;
+            _extractKeysBtn.Padding = new Thickness(10, 2, 10, 2);
+            _extractKeysBtn.Margin = new Thickness(0, 0, 8, 0);
+            _extractKeysBtn.Click += OnExtractKeysClick;
+            acctBtns.Children.Add(_extractKeysBtn);
 
-            awSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.aw_token"), Palette));
-            _tokenTb = ChatCollectorUi.CreateInput(_manager.Config.AgentWeChatApiToken ?? string.Empty, Palette);
-            _tokenTb.ToolTip = L.T("collector.aw_token_hint");
-            awSp.Children.Add(_tokenTb);
+            _startSvcBtn = UiFactory.PillButton(L.T("collector.wdg_start_btn"), Palette, false, false);
+            _startSvcBtn.Height = 26;
+            _startSvcBtn.FontSize = 12.8;
+            _startSvcBtn.Padding = new Thickness(10, 2, 10, 2);
+            _startSvcBtn.Click += OnStartServiceClick;
+            acctBtns.Children.Add(_startSvcBtn);
+            wdgSp.Children.Add(acctBtns);
 
-            awSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.aw_target_group"), Palette));
+            wdgSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.wdg_http_url"), Palette));
+            string initUrl = src.WeChatDecryptBaseUrl;
+            if (string.IsNullOrEmpty(initUrl)) initUrl = WeChatDecryptClient.DefaultBaseUrl;
+            _baseUrlTb = ChatCollectorUi.CreateInput(initUrl, Palette);
+            wdgSp.Children.Add(_baseUrlTb);
+
+            int preIdx = -1;
+            string guessedAcct = WeChatDecryptClient.GuessWeChatAccountIdForPid(_embeddedPid, _accounts);
+            string targetAcct = !string.IsNullOrEmpty(_selectedAccountId) ? _selectedAccountId : guessedAcct;
+            for (int i = 0; i < _accounts.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(targetAcct) &&
+                    string.Equals(_accounts[i].AccountId, targetAcct, StringComparison.OrdinalIgnoreCase))
+                {
+                    preIdx = i;
+                    break;
+                }
+            }
+            if (preIdx < 0 && _accounts.Count > 0) preIdx = 0;
+            if (preIdx >= 0)
+            {
+                _accountCb.SelectedIndex = preIdx;
+                _selectedAccountId = _accounts[preIdx].AccountId;
+                if (string.IsNullOrEmpty(src.WeChatDecryptBaseUrl))
+                    _baseUrlTb.Text = WeChatDecryptClient.BuildBaseUrlForPort(_accounts[preIdx].Port);
+            }
+            _accountCb.SelectionChanged += delegate(object s, SelectionChangedEventArgs e)
+            {
+                int idx = _accountCb.SelectedIndex;
+                if (idx >= 0 && idx < _accounts.Count)
+                {
+                    _selectedAccountId = _accounts[idx].AccountId;
+                    _baseUrlTb.Text = string.IsNullOrEmpty(_accounts[idx].BaseUrl)
+                        ? WeChatDecryptClient.BuildBaseUrlForPort(_accounts[idx].Port)
+                        : _accounts[idx].BaseUrl;
+                }
+            };
+
+            wdgSp.Children.Add(ChatCollectorUi.CreateMiniLabel(L.T("collector.wdg_target_group"), Palette));
             _groupCb = new ComboBox();
             _groupCb.IsEditable = true;
-            _groupCb.Height = 30;
-            _groupCb.FontSize = 12;
+            _groupCb.Height = 32;
+            _groupCb.FontSize = 14;
             _groupCb.VerticalContentAlignment = VerticalAlignment.Center;
             if (!string.IsNullOrEmpty(_selectedGroupName) && !string.IsNullOrEmpty(_selectedGroupId) &&
                 !string.Equals(_selectedGroupName, _selectedGroupId, StringComparison.OrdinalIgnoreCase))
@@ -1283,34 +1545,34 @@ namespace WindowDockHub
             }
             _groupCb.SelectionChanged += delegate(object s, SelectionChangedEventArgs e)
             {
-                AgentWeChatGroupInfo g = _groupCb.SelectedItem as AgentWeChatGroupInfo;
+                WeChatDecryptSessionInfo g = _groupCb.SelectedItem as WeChatDecryptSessionInfo;
                 if (g != null)
                 {
-                    _selectedGroupId = g.Id ?? string.Empty;
-                    _selectedGroupName = g.DisplayName ?? string.Empty;
+                    _selectedGroupId = g.Username ?? string.Empty;
+                    _selectedGroupName = g.Name ?? string.Empty;
                 }
             };
-            awSp.Children.Add(_groupCb);
+            wdgSp.Children.Add(_groupCb);
 
-            TextBlock awHint = new TextBlock();
-            awHint.Text = L.T("collector.aw_group_hint");
-            awHint.FontSize = 10.4;
-            awHint.Foreground = Palette.Minor;
-            awHint.TextWrapping = TextWrapping.Wrap;
-            awHint.Margin = new Thickness(0, 3, 0, 0);
-            awSp.Children.Add(awHint);
+            TextBlock wdgHint = new TextBlock();
+            wdgHint.Text = L.T("collector.wdg_group_hint");
+            wdgHint.FontSize = 12.4;
+            wdgHint.Foreground = Palette.Minor;
+            wdgHint.TextWrapping = TextWrapping.Wrap;
+            wdgHint.Margin = new Thickness(0, 3, 0, 0);
+            wdgSp.Children.Add(wdgHint);
 
             RefreshConnBannerFromClient();
-            awCard.Child = awSp;
-            stack.Children.Add(awCard);
+            wdgCard.Child = wdgSp;
+            stack.Children.Add(wdgCard);
 
             // Schedule slots (empty by default)
             Border schCard = CreateCard();
             StackPanel schSp = new StackPanel();
             TextBlock schTitle = new TextBlock();
             schTitle.Text = L.T("collector.schedules");
-            schTitle.FontSize = 12.8;
-            schTitle.FontWeight = FontWeights.SemiBold;
+            schTitle.FontSize = 14.8;
+            schTitle.FontWeight = FontWeights.Medium;
             schTitle.Foreground = Palette.Ink;
             schSp.Children.Add(schTitle);
 
@@ -1343,7 +1605,7 @@ namespace WindowDockHub
             _silentCb = new CheckBox();
             _silentCb.Content = L.T("collector.silent");
             _silentCb.Foreground = Palette.Ink;
-            _silentCb.FontSize = 11.5;
+            _silentCb.FontSize = 13.5;
             _silentCb.VerticalAlignment = VerticalAlignment.Bottom;
             _silentCb.VerticalContentAlignment = VerticalAlignment.Center;
             _silentCb.Height = 28;
@@ -1353,7 +1615,7 @@ namespace WindowDockHub
 
             _saveSlotBtn = UiFactory.PillButton(L.T("collector.add_slot"), Palette, true, false);
             _saveSlotBtn.Height = 28;
-            _saveSlotBtn.FontSize = 11.2;
+            _saveSlotBtn.FontSize = 13.2;
             _saveSlotBtn.Padding = new Thickness(10, 2, 10, 2);
             _saveSlotBtn.VerticalAlignment = VerticalAlignment.Bottom;
             _saveSlotBtn.Click += OnAddOrUpdateSlot;
@@ -1363,7 +1625,7 @@ namespace WindowDockHub
             schSp.Children.Add(editorGrid);
 
             _slotErrTb = new TextBlock();
-            _slotErrTb.FontSize = 10.8;
+            _slotErrTb.FontSize = 12.8;
             _slotErrTb.Foreground = Palette.Danger;
             _slotErrTb.Margin = new Thickness(0, 4, 0, 0);
             _slotErrTb.Visibility = Visibility.Collapsed;
@@ -1381,7 +1643,7 @@ namespace WindowDockHub
             _recipientCb = new ComboBox();
             _recipientCb.IsEditable = true;
             _recipientCb.Height = 30;
-            _recipientCb.FontSize = 12;
+            _recipientCb.FontSize = 14;
             if (_manager.Config.ChatMailAuth != null && _manager.Config.ChatMailAuth.AddressBook != null)
             {
                 for (int i = 0; i < _manager.Config.ChatMailAuth.AddressBook.Count; i++)
@@ -1394,7 +1656,7 @@ namespace WindowDockHub
 
             TextBlock recHint = new TextBlock();
             recHint.Text = L.T("collector.recipient_hint");
-            recHint.FontSize = 10.5;
+            recHint.FontSize = 12.5;
             recHint.Foreground = Palette.Minor;
             recHint.Margin = new Thickness(0, 2, 0, 6);
             outSp.Children.Add(recHint);
@@ -1403,7 +1665,7 @@ namespace WindowDockHub
             DockPanel archRow = new DockPanel();
             Button browseArchBtn = UiFactory.PillButton(L.T("collector.browse"), Palette, false, false);
             browseArchBtn.Height = 28;
-            browseArchBtn.FontSize = 11.2;
+            browseArchBtn.FontSize = 13.2;
             browseArchBtn.Padding = new Thickness(10, 2, 10, 2);
             browseArchBtn.Margin = new Thickness(6, 0, 0, 0);
             browseArchBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -1509,15 +1771,15 @@ namespace WindowDockHub
             StackPanel texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             TextBlock t = new TextBlock();
             t.Text = title;
-            t.FontSize = 12.8;
-            t.FontWeight = FontWeights.SemiBold;
+            t.FontSize = 14.8;
+            t.FontWeight = FontWeights.Medium;
             t.Foreground = Palette.Ink;
             texts.Children.Add(t);
             if (!string.IsNullOrEmpty(desc))
             {
                 TextBlock d = new TextBlock();
                 d.Text = desc;
-                d.FontSize = 10.8;
+                d.FontSize = 12.8;
                 d.Foreground = Palette.Minor;
                 d.Margin = new Thickness(0, 2, 0, 0);
                 texts.Children.Add(d);
@@ -1527,7 +1789,7 @@ namespace WindowDockHub
             return card;
         }
 
-        private void OnAgentStatusChanged(AgentWeChatStatusSnapshot snap)
+        private void OnDecryptStatusChanged(WeChatDecryptStatusSnapshot snap)
         {
             Dispatcher.BeginInvoke(new Action(delegate()
             {
@@ -1538,37 +1800,32 @@ namespace WindowDockHub
         private void RefreshConnBannerFromClient()
         {
             if (_connStatusBanner == null || _connStatusTb == null) return;
-            AgentWeChatStatusSnapshot snap = _manager.ChatCollector != null
-                ? _manager.ChatCollector.GetAgentWeChatStatus()
+            WeChatDecryptStatusSnapshot snap = _manager.ChatCollector != null
+                ? _manager.ChatCollector.GetWeChatDecryptStatus()
                 : null;
             ApplyStatusBanner(snap);
         }
 
-        private void ApplyStatusBanner(AgentWeChatStatusSnapshot snap)
+        private void ApplyStatusBanner(WeChatDecryptStatusSnapshot snap)
         {
             if (_connStatusBanner == null || _connStatusTb == null) return;
-            if (snap == null || snap.State == AgentWeChatConnectionState.Disconnected)
+            if (snap == null || snap.State == WeChatDecryptConnectionState.Disconnected)
             {
-                SetBannerStyle(false, false, false, L.T("collector.aw_status_offline"));
+                SetBannerStyle(false, false, false, L.T("collector.wdg_status_offline"));
                 return;
             }
-            if (snap.State == AgentWeChatConnectionState.Connected)
+            if (snap.State == WeChatDecryptConnectionState.Connected)
             {
-                string acct = string.IsNullOrEmpty(snap.AccountId) ? string.Empty : (" · " + snap.AccountId);
-                SetBannerStyle(true, false, false, L.T("collector.aw_status_connected") + acct);
+                string extra = string.IsNullOrEmpty(snap.Message) ? string.Empty : (" · " + snap.Message);
+                SetBannerStyle(true, false, false, L.T("collector.wdg_status_connected") + extra);
                 return;
             }
-            if (snap.State == AgentWeChatConnectionState.Connecting)
+            if (snap.State == WeChatDecryptConnectionState.Connecting)
             {
-                SetBannerStyle(false, false, true, L.T("collector.aw_status_connecting"));
+                SetBannerStyle(false, false, true, L.T("collector.wdg_status_connecting"));
                 return;
             }
-            if (snap.State == AgentWeChatConnectionState.AuthError)
-            {
-                SetBannerStyle(false, true, false, string.IsNullOrEmpty(snap.Message) ? L.T("collector.aw_status_auth_err") : snap.Message);
-                return;
-            }
-            SetBannerStyle(false, true, false, L.T("collector.aw_status_offline"));
+            SetBannerStyle(false, true, false, string.IsNullOrEmpty(snap.Message) ? L.T("collector.wdg_status_offline") : snap.Message);
         }
 
         private void SetBannerStyle(bool ok, bool warn, bool info, string text)
@@ -1618,21 +1875,85 @@ namespace WindowDockHub
             _connStatusTb.Text = text ?? string.Empty;
         }
 
+        private WeChatDecryptAccountConfig GetSelectedAccount()
+        {
+            int idx = _accountCb != null ? _accountCb.SelectedIndex : -1;
+            if (idx >= 0 && idx < _accounts.Count) return _accounts[idx];
+            return WeChatDecryptClient.FindAccountById(_manager.Config, _selectedAccountId);
+        }
+
+        private void OnExtractKeysClick(object sender, RoutedEventArgs e)
+        {
+            WeChatDecryptAccountConfig acct = GetSelectedAccount();
+            if (acct == null)
+            {
+                SetBannerStyle(false, true, false, "请先选择一个本机微信账号");
+                return;
+            }
+            _extractKeysBtn.IsEnabled = false;
+            SetBannerStyle(false, false, true, "正在发起管理员提权提取密钥，请在 UAC 弹窗点击「是」…");
+            WeChatDecryptClient.RunElevatedKeyExtractionAsync(_manager.Config, acct, _embeddedPid)
+                .ContinueWith(delegate(Task<WeChatDecryptKeyExtractResult> t)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        _extractKeysBtn.IsEnabled = true;
+                        WeChatDecryptKeyExtractResult er = (!t.IsFaulted && t.Result != null) ? t.Result : null;
+                        if (er != null && er.Success)
+                            SetBannerStyle(true, false, false, er.Message);
+                        else
+                            SetBannerStyle(false, true, false, er != null ? er.Message : (t.Exception != null ? t.Exception.Message : "提取失败"));
+                    }));
+                });
+        }
+
+        private void OnStartServiceClick(object sender, RoutedEventArgs e)
+        {
+            WeChatDecryptAccountConfig acct = GetSelectedAccount();
+            if (acct == null)
+            {
+                SetBannerStyle(false, true, false, "请先选择一个本机微信账号");
+                return;
+            }
+            _startSvcBtn.IsEnabled = false;
+            SetBannerStyle(false, false, true, string.Format("正在启动 {0} 本地解密服务（端口 {1}）…", acct.AccountId, acct.Port));
+            Task.Run(delegate()
+            {
+                string err;
+                bool ok = WeChatDecryptClient.EnsureAccountDaemonRunning(_manager.Config, acct, out err);
+                return ok ? string.Empty : err;
+            }).ContinueWith(delegate(Task<string> t)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    _startSvcBtn.IsEnabled = true;
+                    string err = !t.IsFaulted ? t.Result : (t.Exception != null ? t.Exception.Message : "启动失败");
+                    if (string.IsNullOrEmpty(err))
+                    {
+                        SetBannerStyle(true, false, false, "本地解密服务已启动，点击「刷新群列表 / 测试连接」选择目标群");
+                        OnTestAndFetchGroups(null, null);
+                    }
+                    else
+                    {
+                        SetBannerStyle(false, true, false, err);
+                    }
+                }));
+            });
+        }
+
         private void OnTestAndFetchGroups(object sender, RoutedEventArgs e)
         {
-            string baseUrl = AgentWeChatClient.NormalizeBaseUrl(_baseUrlTb.Text);
-            string token = (_tokenTb.Text ?? string.Empty).Trim();
-            string acctHint = _manager.Config.AgentWeChatAccountId ?? string.Empty;
+            string baseUrl = WeChatDecryptClient.NormalizeBaseUrl(_baseUrlTb.Text);
 
             _testGroupsBtn.IsEnabled = false;
-            SetBannerStyle(false, false, true, L.T("collector.aw_testing"));
+            SetBannerStyle(false, false, true, L.T("collector.wdg_testing"));
 
-            AgentWeChatClient.TestAndFetchGroupsAsync(baseUrl, token, acctHint).ContinueWith(delegate(Task<AgentWeChatTestResult> t)
+            WeChatDecryptClient.TestAndFetchSessionsAsync(baseUrl).ContinueWith(delegate(Task<WeChatDecryptTestResult> t)
             {
                 Dispatcher.BeginInvoke(new Action(delegate()
                 {
                     _testGroupsBtn.IsEnabled = true;
-                    AgentWeChatTestResult res = (!t.IsFaulted && t.Result != null) ? t.Result : null;
+                    WeChatDecryptTestResult res = (!t.IsFaulted && t.Result != null) ? t.Result : null;
                     if (res == null || !res.Success)
                     {
                         string err = res != null ? res.ErrorMessage : (t.Exception != null ? t.Exception.Message : "Unknown error");
@@ -1640,23 +1961,23 @@ namespace WindowDockHub
                         return;
                     }
 
-                    _manager.Config.AgentWeChatAccountId = res.AccountId ?? string.Empty;
+                    if (!string.IsNullOrEmpty(res.AccountId))
+                        _selectedAccountId = res.AccountId;
                     _fetchedGroups.Clear();
                     _groupCb.Items.Clear();
-                    for (int i = 0; i < res.Groups.Count; i++)
+                    for (int i = 0; i < res.Sessions.Count; i++)
                     {
-                        _fetchedGroups.Add(res.Groups[i]);
-                        _groupCb.Items.Add(res.Groups[i]);
+                        _fetchedGroups.Add(res.Sessions[i]);
+                        _groupCb.Items.Add(res.Sessions[i]);
                     }
 
-                    string tokNote = res.UsedLocalToken ? " · 自动读取本机 Token" : string.Empty;
-                    SetBannerStyle(true, false, false, L.F("collector.aw_test_ok", res.AccountId, res.Groups.Count) + tokNote);
+                    SetBannerStyle(true, false, false, L.F("collector.wdg_test_ok", res.AccountId, res.Sessions.Count));
 
                     if (!string.IsNullOrEmpty(_selectedGroupId))
                     {
                         for (int i = 0; i < _fetchedGroups.Count; i++)
                         {
-                            if (string.Equals(_fetchedGroups[i].Id, _selectedGroupId, StringComparison.OrdinalIgnoreCase))
+                            if (string.Equals(_fetchedGroups[i].Username, _selectedGroupId, StringComparison.OrdinalIgnoreCase))
                             {
                                 _groupCb.SelectedIndex = i;
                                 break;
@@ -1678,7 +1999,7 @@ namespace WindowDockHub
             {
                 TextBlock empty = new TextBlock();
                 empty.Text = L.T("collector.no_slots");
-                empty.FontSize = 11;
+                empty.FontSize = 13;
                 empty.Foreground = Palette.Minor;
                 _slotsPanel.Children.Add(empty);
                 return;
@@ -1707,7 +2028,7 @@ namespace WindowDockHub
                 Button editBtn = UiFactory.PillButton("✎", Palette, false, false);
                 editBtn.Height = 22;
                 editBtn.Width = 26;
-                editBtn.FontSize = 10.5;
+                editBtn.FontSize = 12.5;
                 editBtn.Padding = new Thickness(0);
                 editBtn.Margin = new Thickness(0, 0, 4, 0);
                 editBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -1722,7 +2043,7 @@ namespace WindowDockHub
 
                 Button delBtn = UiFactory.PillButton(L.T("collector.del_slot"), Palette, false, true);
                 delBtn.Height = 22;
-                delBtn.FontSize = 10.5;
+                delBtn.FontSize = 12.5;
                 delBtn.Padding = new Thickness(7, 1, 7, 1);
                 delBtn.Click += delegate(object s, RoutedEventArgs e)
                 {
@@ -1745,7 +2066,7 @@ namespace WindowDockHub
                     slot.StartTime,
                     slot.EndTime,
                     slot.SilentMode ? L.T("collector.slot_silent_tag") : L.T("collector.slot_prompt_tag"));
-                info.FontSize = 11.8;
+                info.FontSize = 13.8;
                 info.Foreground = Palette.Ink;
                 info.VerticalAlignment = VerticalAlignment.Center;
                 dp.Children.Add(info);
@@ -1800,34 +2121,36 @@ namespace WindowDockHub
 
         private void SaveToConfig()
         {
-            _manager.Config.AgentWeChatBaseUrl = AgentWeChatClient.NormalizeBaseUrl(_baseUrlTb.Text);
-            _manager.Config.AgentWeChatWsUrl = (_wsUrlTb.Text ?? string.Empty).Trim();
-            _manager.Config.AgentWeChatApiToken = (_tokenTb.Text ?? string.Empty).Trim();
-
             ChatCollectorAppConfig dst = _appCfg.ChatCollector;
-            dst.Enabled = _enabled;
+            dst.Enabled = _enabled && _isStandaloneChatWindow;
 
-            AgentWeChatGroupInfo picked = _groupCb.SelectedItem as AgentWeChatGroupInfo;
+            WeChatDecryptAccountConfig acct = GetSelectedAccount();
+            dst.WeChatDecryptAccountId = acct != null ? (acct.AccountId ?? string.Empty) : (_selectedAccountId ?? string.Empty);
+            dst.WeChatDecryptBaseUrl = WeChatDecryptClient.NormalizeBaseUrl(_baseUrlTb.Text);
+
+            WeChatDecryptSessionInfo picked = _groupCb.SelectedItem as WeChatDecryptSessionInfo;
             if (picked != null)
             {
-                dst.AgentWeChatTargetGroupId = picked.Id ?? string.Empty;
-                dst.AgentWeChatTargetGroupName = picked.DisplayName ?? string.Empty;
+                dst.WeChatDecryptTargetTalker = picked.Username ?? string.Empty;
+                dst.WeChatDecryptTargetGroupName = picked.Name ?? string.Empty;
             }
             else
             {
                 string rawText = (_groupCb.Text ?? string.Empty).Trim();
-                // Support "群名 (12345@chatroom)" pasted/preserved format
                 int lp = rawText.LastIndexOf('(');
                 int rp = rawText.LastIndexOf(')');
                 if (lp >= 0 && rp > lp && rawText.IndexOf("@chatroom", lp, StringComparison.OrdinalIgnoreCase) > lp)
                 {
-                    dst.AgentWeChatTargetGroupName = rawText.Substring(0, lp).Trim();
-                    dst.AgentWeChatTargetGroupId = rawText.Substring(lp + 1, rp - lp - 1).Trim();
+                    string nm = rawText.Substring(0, lp).Trim();
+                    if (nm.StartsWith("[群]")) nm = nm.Substring(3).Trim();
+                    if (nm.StartsWith("[私]")) nm = nm.Substring(3).Trim();
+                    dst.WeChatDecryptTargetGroupName = nm;
+                    dst.WeChatDecryptTargetTalker = rawText.Substring(lp + 1, rp - lp - 1).Trim();
                 }
                 else
                 {
-                    dst.AgentWeChatTargetGroupId = rawText;
-                    dst.AgentWeChatTargetGroupName = string.Equals(rawText, _selectedGroupId, StringComparison.OrdinalIgnoreCase)
+                    dst.WeChatDecryptTargetTalker = rawText;
+                    dst.WeChatDecryptTargetGroupName = string.Equals(rawText, _selectedGroupId, StringComparison.OrdinalIgnoreCase)
                         ? (_selectedGroupName ?? string.Empty)
                         : string.Empty;
                 }
@@ -1869,7 +2192,7 @@ namespace WindowDockHub
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
             Topmost = true;
-            Width = 300;
+            Width = 326;
             SizeToContent = SizeToContent.Height;
             FontFamily = UiFonts.Primary;
             UiFonts.ApplyTextOptions(this);
@@ -1887,8 +2210,8 @@ namespace WindowDockHub
             StackPanel root = new StackPanel();
             TextBlock hdr = new TextBlock();
             hdr.Text = L.F("drawer.title", hiddenApps != null ? hiddenApps.Count : 0);
-            hdr.FontSize = 12.8;
-            hdr.FontWeight = FontWeights.SemiBold;
+            hdr.FontSize = 14.8;
+            hdr.FontWeight = FontWeights.Medium;
             hdr.Foreground = palette.Ink;
             hdr.Margin = new Thickness(2, 0, 2, 8);
             root.Children.Add(hdr);
@@ -1897,7 +2220,7 @@ namespace WindowDockHub
             {
                 TextBlock empty = new TextBlock();
                 empty.Text = L.T("drawer.empty");
-                empty.FontSize = 11.8;
+                empty.FontSize = 13.8;
                 empty.Foreground = palette.Minor;
                 empty.Margin = new Thickness(2, 8, 2, 10);
                 empty.HorizontalAlignment = HorizontalAlignment.Center;
@@ -1937,8 +2260,8 @@ namespace WindowDockHub
 
                     DockPanel dp = new DockPanel();
                     Button restoreBtn = UiFactory.PillButton(L.T("drawer.restore"), palette, false, false);
-                    restoreBtn.Height = 26;
-                    restoreBtn.FontSize = 11.2;
+                    restoreBtn.Height = 30;
+                    restoreBtn.FontSize = 13.2;
                     restoreBtn.Padding = new Thickness(10, 0, 10, 0);
                     restoreBtn.Margin = new Thickness(8, 0, 0, 0);
                     restoreBtn.VerticalAlignment = VerticalAlignment.Center;
@@ -1977,8 +2300,8 @@ namespace WindowDockHub
                     topLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     TextBlock nm = new TextBlock();
                     nm.Text = st.Config.Name;
-                    nm.FontSize = 12.6;
-                    nm.FontWeight = FontWeights.SemiBold;
+                    nm.FontSize = 14.6;
+                    nm.FontWeight = FontWeights.Medium;
                     nm.Foreground = palette.Ink;
                     nm.VerticalAlignment = VerticalAlignment.Center;
                     nm.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -1993,7 +2316,7 @@ namespace WindowDockHub
                         pill.Padding = new Thickness(5.5, 1, 5.5, 1);
                         pill.Margin = new Thickness(6, 0, 0, 0);
                         pill.VerticalAlignment = VerticalAlignment.Center;
-                        pill.Child = new TextBlock { Text = unread.ToString(), FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+                        pill.Child = new TextBlock { Text = unread.ToString(), FontSize = 12, FontWeight = FontWeights.Medium, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
                         Grid.SetColumn(pill, 1);
                         topLine.Children.Add(pill);
                     }
@@ -2015,7 +2338,7 @@ namespace WindowDockHub
 
                     TextBlock sub = new TextBlock();
                     sub.Text = subText;
-                    sub.FontSize = 10.6;
+                    sub.FontSize = 12.6;
                     sub.Foreground = unread > 0 ? palette.Indicator : palette.Minor;
                     sub.TextTrimming = TextTrimming.CharacterEllipsis;
                     texts.Children.Add(sub);
@@ -2084,7 +2407,7 @@ namespace WindowDockHub
             ShowInTaskbar = false;
             Topmost = true;
             ShowActivated = false;
-            Width = 348;
+            Width = 380;
             SizeToContent = SizeToContent.Height;
             FontFamily = UiFonts.Primary;
             UiFonts.ApplyTextOptions(this);
@@ -2100,16 +2423,16 @@ namespace WindowDockHub
             StackPanel sp = new StackPanel();
             DockPanel hdr = new DockPanel();
             _countdownTb = new TextBlock();
-            _countdownTb.FontSize = 12;
-            _countdownTb.FontWeight = FontWeights.Bold;
+            _countdownTb.FontSize = 14;
+            _countdownTb.FontWeight = FontWeights.Medium;
             _countdownTb.Foreground = new SolidColorBrush(Color.FromRgb(0x60, 0xA5, 0xFA));
             DockPanel.SetDock(_countdownTb, Dock.Right);
             hdr.Children.Add(_countdownTb);
 
             TextBlock title = new TextBlock();
             title.Text = L.F("prompt.title", args.WindowName);
-            title.FontSize = 13;
-            title.FontWeight = FontWeights.SemiBold;
+            title.FontSize = 15;
+            title.FontWeight = FontWeights.Medium;
             title.Foreground = Brushes.White;
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             hdr.Children.Add(title);
@@ -2117,7 +2440,7 @@ namespace WindowDockHub
 
             TextBlock body = new TextBlock();
             body.Text = L.F("prompt.body", args.StartText, args.EndText);
-            body.FontSize = 11.4;
+            body.FontSize = 13.4;
             body.Foreground = new SolidColorBrush(Color.FromArgb(200, 226, 232, 240));
             body.TextWrapping = TextWrapping.Wrap;
             body.Margin = new Thickness(0, 6, 0, 10);
@@ -2126,8 +2449,8 @@ namespace WindowDockHub
             StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             UiPalette darkPal = UiPalette.ForDark(true);
             Button skipBtn = UiFactory.PillButton(L.T("prompt.skip_btn"), darkPal, false, false);
-            skipBtn.Height = 30;
-            skipBtn.FontSize = 11.6;
+            skipBtn.Height = 34;
+            skipBtn.FontSize = 13.6;
             skipBtn.Padding = new Thickness(12, 0, 12, 0);
             skipBtn.Margin = new Thickness(0, 0, 8, 0);
             skipBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -2141,8 +2464,8 @@ namespace WindowDockHub
             btns.Children.Add(skipBtn);
 
             Button packBtn = UiFactory.PillButton(L.T("prompt.pack_btn"), darkPal, true, false);
-            packBtn.Height = 30;
-            packBtn.FontSize = 11.6;
+            packBtn.Height = 34;
+            packBtn.FontSize = 13.6;
             packBtn.Padding = new Thickness(14, 0, 14, 0);
             packBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -2225,7 +2548,7 @@ namespace WindowDockHub
             ShowInTaskbar = false;
             Topmost = true;
             ShowActivated = false;
-            Width = 336;
+            Width = 368;
             SizeToContent = SizeToContent.Height;
             FontFamily = UiFonts.Primary;
             UiFonts.ApplyTextOptions(this);
@@ -2285,8 +2608,8 @@ namespace WindowDockHub
             StackPanel texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             TextBlock title = new TextBlock();
             title.Text = titleText ?? string.Empty;
-            title.FontSize = 12.8;
-            title.FontWeight = FontWeights.SemiBold;
+            title.FontSize = 14.8;
+            title.FontWeight = FontWeights.Medium;
             title.Foreground = Brushes.White;
             title.TextTrimming = TextTrimming.CharacterEllipsis;
             texts.Children.Add(title);
@@ -2295,7 +2618,7 @@ namespace WindowDockHub
             {
                 TextBlock sub = new TextBlock();
                 sub.Text = bodyText;
-                sub.FontSize = 11.3;
+                sub.FontSize = 13.3;
                 sub.Foreground = new SolidColorBrush(Color.FromArgb(198, 226, 232, 240));
                 sub.TextWrapping = TextWrapping.Wrap;
                 sub.MaxHeight = 40;
@@ -2313,7 +2636,7 @@ namespace WindowDockHub
                 {
                     Button openBtn = UiFactory.PillButton(L.T("toast.open_dir"), darkPal, false, false);
                     openBtn.Height = 24;
-                    openBtn.FontSize = 10.8;
+                    openBtn.FontSize = 12.8;
                     openBtn.Padding = new Thickness(9, 1, 9, 1);
                     openBtn.Margin = new Thickness(0, 0, 6, 0);
                     openBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -2333,7 +2656,7 @@ namespace WindowDockHub
                 {
                     Button retryBtn = UiFactory.PillButton(L.T("toast.retry_send"), darkPal, true, false);
                     retryBtn.Height = 24;
-                    retryBtn.FontSize = 10.8;
+                    retryBtn.FontSize = 12.8;
                     retryBtn.Padding = new Thickness(10, 1, 10, 1);
                     retryBtn.Click += delegate(object s, RoutedEventArgs e)
                     {

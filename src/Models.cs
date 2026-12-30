@@ -504,16 +504,58 @@ namespace WindowDockHub
     }
 
     [DataContract]
+    public class WeChatDecryptAccountConfig
+    {
+        [DataMember]
+        public string AccountId { get; set; }
+
+        [DataMember]
+        public string DisplayName { get; set; }
+
+        [DataMember]
+        public string DbDir { get; set; }
+
+        [DataMember]
+        public string WeChatBaseDir { get; set; }
+
+        [DataMember]
+        public int Port { get; set; }
+
+        [DataMember]
+        public string BaseUrl { get; set; }
+
+        [DataMember]
+        public bool AutoStart { get; set; }
+
+        public WeChatDecryptAccountConfig()
+        {
+            AccountId = string.Empty;
+            DisplayName = string.Empty;
+            DbDir = string.Empty;
+            WeChatBaseDir = string.Empty;
+            Port = 5678;
+            BaseUrl = "http://127.0.0.1:5678";
+            AutoStart = true;
+        }
+    }
+
+    [DataContract]
     public class ChatCollectorAppConfig
     {
         [DataMember]
         public bool Enabled { get; set; }
 
         [DataMember]
-        public string AgentWeChatTargetGroupId { get; set; }
+        public string WeChatDecryptAccountId { get; set; }
 
         [DataMember]
-        public string AgentWeChatTargetGroupName { get; set; }
+        public string WeChatDecryptBaseUrl { get; set; }
+
+        [DataMember]
+        public string WeChatDecryptTargetTalker { get; set; }
+
+        [DataMember]
+        public string WeChatDecryptTargetGroupName { get; set; }
 
         [DataMember]
         public List<ChatScheduleSlotConfig> Schedules { get; set; }
@@ -533,8 +575,10 @@ namespace WindowDockHub
         public ChatCollectorAppConfig()
         {
             Enabled = false;
-            AgentWeChatTargetGroupId = string.Empty;
-            AgentWeChatTargetGroupName = string.Empty;
+            WeChatDecryptAccountId = string.Empty;
+            WeChatDecryptBaseUrl = string.Empty;
+            WeChatDecryptTargetTalker = string.Empty;
+            WeChatDecryptTargetGroupName = string.Empty;
             Schedules = new List<ChatScheduleSlotConfig>();
             RecipientEmail = string.Empty;
             ArchiveDirectory = string.Empty;
@@ -614,10 +658,14 @@ namespace WindowDockHub
             get { return string.Equals(Kind, "webview", StringComparison.OrdinalIgnoreCase); }
         }
 
-        public bool IsAgentWeChat
-        {
-            get { return string.Equals(Kind, "agentwechat", StringComparison.OrdinalIgnoreCase); }
-        }
+        [IgnoreDataMember]
+        public bool IsEphemeralSplit { get; set; }
+
+        [IgnoreDataMember]
+        public bool EphemeralCloseOnExit { get; set; }
+
+        [IgnoreDataMember]
+        public IntPtr EphemeralTargetHwnd { get; set; }
 
         public bool ShouldApplyGeminiWidescreen()
         {
@@ -817,18 +865,12 @@ namespace WindowDockHub
         [DataMember]
         public ChatMailAuthConfig ChatMailAuth { get; set; }
 
-        // v1.3.0: Shared agent-wechat HTTP / SSE connection settings
+        // v1.4.0: Local read-only wechat_decrypt_go settings (multi-account isolation)
         [DataMember]
-        public string AgentWeChatBaseUrl { get; set; }
+        public string WeChatDecryptExePath { get; set; }
 
         [DataMember]
-        public string AgentWeChatWsUrl { get; set; }
-
-        [DataMember]
-        public string AgentWeChatApiToken { get; set; }
-
-        [DataMember]
-        public string AgentWeChatAccountId { get; set; }
+        public List<WeChatDecryptAccountConfig> WeChatDecryptAccounts { get; set; }
 
         // v1.2.6: Chat collection master switch, status heartbeat mailer & IMAP remote commands
         [DataMember]
@@ -956,10 +998,8 @@ namespace WindowDockHub
             HibernationWhitelistAppIds = new List<string>();
             AiStatusRules = AppStatusRegistry.CreateDefaultRules();
             ChatMailAuth = new ChatMailAuthConfig();
-            AgentWeChatBaseUrl = "http://127.0.0.1:6174";
-            AgentWeChatWsUrl = string.Empty;
-            AgentWeChatApiToken = string.Empty;
-            AgentWeChatAccountId = string.Empty;
+            WeChatDecryptExePath = string.Empty;
+            WeChatDecryptAccounts = new List<WeChatDecryptAccountConfig>();
             ChatCollectionFeatureEnabled = false;
             ChatCollectionFeatureInitialized = true;
             HeartbeatEnabled = false;
@@ -1518,24 +1558,14 @@ namespace WindowDockHub
                 cfg.ChatMailAuth.SmtpPort = 587;
                 changed = true;
             }
-            if (string.IsNullOrEmpty(cfg.AgentWeChatBaseUrl))
+            if (cfg.WeChatDecryptExePath == null)
             {
-                cfg.AgentWeChatBaseUrl = "http://127.0.0.1:6174";
+                cfg.WeChatDecryptExePath = string.Empty;
                 changed = true;
             }
-            if (cfg.AgentWeChatWsUrl == null)
+            if (cfg.WeChatDecryptAccounts == null)
             {
-                cfg.AgentWeChatWsUrl = string.Empty;
-                changed = true;
-            }
-            if (cfg.AgentWeChatApiToken == null)
-            {
-                cfg.AgentWeChatApiToken = string.Empty;
-                changed = true;
-            }
-            if (cfg.AgentWeChatAccountId == null)
-            {
-                cfg.AgentWeChatAccountId = string.Empty;
+                cfg.WeChatDecryptAccounts = new List<WeChatDecryptAccountConfig>();
                 changed = true;
             }
             if (!cfg.ChatCollectionFeatureInitialized)
@@ -1624,14 +1654,24 @@ namespace WindowDockHub
                     item.ChatCollector = new ChatCollectorAppConfig();
                     changed = true;
                 }
-                if (item.ChatCollector.AgentWeChatTargetGroupId == null)
+                if (item.ChatCollector.WeChatDecryptAccountId == null)
                 {
-                    item.ChatCollector.AgentWeChatTargetGroupId = string.Empty;
+                    item.ChatCollector.WeChatDecryptAccountId = string.Empty;
                     changed = true;
                 }
-                if (item.ChatCollector.AgentWeChatTargetGroupName == null)
+                if (item.ChatCollector.WeChatDecryptBaseUrl == null)
                 {
-                    item.ChatCollector.AgentWeChatTargetGroupName = string.Empty;
+                    item.ChatCollector.WeChatDecryptBaseUrl = string.Empty;
+                    changed = true;
+                }
+                if (item.ChatCollector.WeChatDecryptTargetTalker == null)
+                {
+                    item.ChatCollector.WeChatDecryptTargetTalker = string.Empty;
+                    changed = true;
+                }
+                if (item.ChatCollector.WeChatDecryptTargetGroupName == null)
+                {
+                    item.ChatCollector.WeChatDecryptTargetGroupName = string.Empty;
                     changed = true;
                 }
                 if (item.ChatCollector.Schedules == null)
@@ -1699,19 +1739,70 @@ namespace WindowDockHub
         {
             try
             {
-                using (MemoryStream ms = new MemoryStream())
+                List<AppItemConfig> origApps = cfg.Apps;
+                string origSplitL = cfg.LastSplitLeftAppId;
+                string origSplitR = cfg.LastSplitRightAppId;
+                bool origSplitEn = cfg.LastSplitEnabled;
+                bool filtered = false;
+                if (origApps != null)
                 {
-                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(DockConfig));
-                    ser.WriteObject(ms, cfg);
-                    string tmp = AppPaths.ConfigFile + ".tmp";
-                    File.WriteAllBytes(tmp, ms.ToArray());
-                    if (File.Exists(AppPaths.ConfigFile))
+                    HashSet<string> ephIds = null;
+                    for (int i = 0; i < origApps.Count; i++)
                     {
-                        File.Replace(tmp, AppPaths.ConfigFile, null);
+                        if (origApps[i] != null && origApps[i].IsEphemeralSplit)
+                        {
+                            if (ephIds == null) ephIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            ephIds.Add(origApps[i].Id);
+                        }
                     }
-                    else
+                    if (ephIds != null && ephIds.Count > 0)
                     {
-                        File.Move(tmp, AppPaths.ConfigFile);
+                        filtered = true;
+                        List<AppItemConfig> clean = new List<AppItemConfig>();
+                        for (int i = 0; i < origApps.Count; i++)
+                        {
+                            if (origApps[i] != null && !origApps[i].IsEphemeralSplit)
+                                clean.Add(origApps[i]);
+                        }
+                        cfg.Apps = clean;
+                        if (!string.IsNullOrEmpty(cfg.LastSplitLeftAppId) && ephIds.Contains(cfg.LastSplitLeftAppId))
+                        {
+                            cfg.LastSplitLeftAppId = string.Empty;
+                            cfg.LastSplitEnabled = false;
+                        }
+                        if (!string.IsNullOrEmpty(cfg.LastSplitRightAppId) && ephIds.Contains(cfg.LastSplitRightAppId))
+                        {
+                            cfg.LastSplitRightAppId = string.Empty;
+                            cfg.LastSplitEnabled = false;
+                        }
+                    }
+                }
+                try
+                {
+                    using (MemoryStream ms = new MemoryStream())
+                    {
+                        DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(DockConfig));
+                        ser.WriteObject(ms, cfg);
+                        string tmp = AppPaths.ConfigFile + ".tmp";
+                        File.WriteAllBytes(tmp, ms.ToArray());
+                        if (File.Exists(AppPaths.ConfigFile))
+                        {
+                            File.Replace(tmp, AppPaths.ConfigFile, null);
+                        }
+                        else
+                        {
+                            File.Move(tmp, AppPaths.ConfigFile);
+                        }
+                    }
+                }
+                finally
+                {
+                    if (filtered)
+                    {
+                        cfg.Apps = origApps;
+                        cfg.LastSplitLeftAppId = origSplitL;
+                        cfg.LastSplitRightAppId = origSplitR;
+                        cfg.LastSplitEnabled = origSplitEn;
                     }
                 }
             }

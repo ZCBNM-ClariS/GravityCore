@@ -30,8 +30,8 @@ namespace WindowDockHub
             _titleLbl = new TextBlock();
             _titleLbl.FontFamily = UiFonts.Primary;
             _titleLbl.Text = L.T("split.empty_title");
-            _titleLbl.FontSize = 15;
-            _titleLbl.FontWeight = FontWeights.SemiBold;
+            _titleLbl.FontSize = 17;
+            _titleLbl.FontWeight = FontWeights.Medium;
             _titleLbl.Foreground = palette.Minor;
             _titleLbl.HorizontalAlignment = HorizontalAlignment.Center;
             _titleLbl.Margin = new Thickness(0, 0, 0, 14);

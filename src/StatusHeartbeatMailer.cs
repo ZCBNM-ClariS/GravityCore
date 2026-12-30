@@ -293,14 +293,14 @@ namespace WindowDockHub
                 if (string.IsNullOrEmpty(winName)) winName = app.Id;
 
                 bool hasTargetGroup = app.ChatCollector != null &&
-                                      (!string.IsNullOrEmpty(app.ChatCollector.AgentWeChatTargetGroupId) ||
-                                       !string.IsNullOrEmpty(app.ChatCollector.AgentWeChatTargetGroupName));
+                                      (!string.IsNullOrEmpty(app.ChatCollector.WeChatDecryptTargetTalker) ||
+                                       !string.IsNullOrEmpty(app.ChatCollector.WeChatDecryptTargetGroupName));
                 bool serviceOnline = _isServiceConnected != null && _isServiceConnected();
                 bool isConnected = hasTargetGroup && serviceOnline;
 
                 string errReason = null;
                 bool isErr = errorSnapshot.TryGetValue(winName, out errReason) ||
-                             errorSnapshot.TryGetValue("agent-wechat", out errReason);
+                             errorSnapshot.TryGetValue("wechat_decrypt_go", out errReason);
                 if (isErr)
                 {
                     errorCount++;
@@ -321,13 +321,13 @@ namespace WindowDockHub
                 int docCount = 0;
                 try
                 {
-                    List<StagedChatMessage> msgs = AgentWeChatClient.QueryMessagesForRange(app.Id, rangeStart, now);
+                    List<StagedChatMessage> msgs = WeChatDecryptClient.QueryMessagesForRange(app.Id, rangeStart, now);
                     msgCount = msgs != null ? msgs.Count : 0;
                 }
                 catch { }
                 try
                 {
-                    List<StagedFileRecord> files = AgentWeChatClient.QueryStagedFiles(app.Id, rangeStart, now);
+                    List<StagedFileRecord> files = WeChatDecryptClient.QueryStagedFiles(app.Id, rangeStart, now);
                     if (files != null)
                     {
                         for (int j = 0; j < files.Count; j++)
@@ -351,11 +351,11 @@ namespace WindowDockHub
                 if (isErr)
                     statusText = "⚠ 异常";
                 else if (isConnected)
-                    statusText = "已连接 agent-wechat 监听中";
+                    statusText = "已连接 wechat_decrypt_go 监听中";
                 else if (!hasTargetGroup)
                     statusText = "未配置目标群";
                 else
-                    statusText = "等待连接 agent-wechat";
+                    statusText = "等待连接 wechat_decrypt_go";
 
                 detailsSb.AppendFormat("{0}. {1}\r\n", i + 1, winName);
                 detailsSb.AppendFormat("   状态：{0}\r\n", statusText);

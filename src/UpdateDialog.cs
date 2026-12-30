@@ -22,7 +22,7 @@ namespace WindowDockHub
         private bool _busy;
 
         public UpdateDialog(WindowDockManager manager, UpdateCheckResult preloaded, Action requestExit)
-            : base(L.T("upd.title"), 480, 380, manager.IsDarkTheme, !manager.IsLowOverheadMode)
+            : base(L.T("upd.title"), 530, 420, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _requestExit = requestExit;
@@ -32,15 +32,15 @@ namespace WindowDockHub
 
             TextBlock verLbl = new TextBlock();
             verLbl.Text = L.F("upd.current_ver", ConfigStore.AppVersion) + "  ·  " + UpdateService.NormalizeRepoSlug(_manager.Config.UpdateRepo);
-            verLbl.FontSize = 12;
+            verLbl.FontSize = 14;
             verLbl.Foreground = Palette.Minor;
             verLbl.Margin = new Thickness(0, 0, 0, 10);
             root.Children.Add(verLbl);
 
             _statusText = new TextBlock();
             _statusText.Text = L.T("upd.checking");
-            _statusText.FontSize = 14;
-            _statusText.FontWeight = FontWeights.SemiBold;
+            _statusText.FontSize = 16;
+            _statusText.FontWeight = FontWeights.Medium;
             _statusText.Foreground = Palette.Ink;
             _statusText.TextWrapping = TextWrapping.Wrap;
             _statusText.Margin = new Thickness(0, 0, 0, 10);
@@ -52,7 +52,7 @@ namespace WindowDockHub
             _notesBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _notesBox.Height = 145;
             _notesBox.Padding = new Thickness(10);
-            _notesBox.FontSize = 12;
+            _notesBox.FontSize = 14;
             _notesBox.Margin = new Thickness(0, 0, 0, 12);
             root.Children.Add(_notesBox);
 

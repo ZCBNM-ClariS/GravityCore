@@ -350,7 +350,7 @@ namespace WindowDockHub
                 ChatCollectorAppConfig colCfg = st.Config.ChatCollector ?? new ChatCollectorAppConfig();
                 string windowName = string.IsNullOrEmpty(st.Config.Name) ? st.Config.ProcessName : st.Config.Name;
                 summary.WindowName = windowName;
-                string safeName = AgentWeChatClient.SanitizeFolderName(windowName);
+                string safeName = WeChatDecryptClient.SanitizeFolderName(windowName);
                 string archiveDir = ResolveArchiveDirectory(colCfg);
 
                 if (isManual && !suppressToasts)
@@ -366,8 +366,8 @@ namespace WindowDockHub
                 if (queryEndLocal < rangeEndLocal) queryEndLocal = rangeEndLocal;
 
                 // Query items in [rangeStartLocal, queryEndLocal]
-                List<StagedChatMessage> msgs = AgentWeChatClient.QueryMessagesForRange(appId, rangeStartLocal, queryEndLocal);
-                List<StagedFileRecord> files = AgentWeChatClient.QueryStagedFiles(appId, rangeStartLocal, queryEndLocal);
+                List<StagedChatMessage> msgs = WeChatDecryptClient.QueryMessagesForRange(appId, rangeStartLocal, queryEndLocal);
+                List<StagedFileRecord> files = WeChatDecryptClient.QueryStagedFiles(appId, rangeStartLocal, queryEndLocal);
                 summary.MessageCount = msgs.Count;
 
                 Logger.Info(string.Format(
@@ -377,8 +377,8 @@ namespace WindowDockHub
                     queryEndLocal,
                     msgs.Count,
                     files.Count,
-                    AgentWeChatClient.GetMessagesLogPath(appId),
-                    AgentWeChatClient.GetFilesIndexPath(appId)));
+                    WeChatDecryptClient.GetMessagesLogPath(appId),
+                    WeChatDecryptClient.GetFilesIndexPath(appId)));
 
                 if (msgs.Count == 0 && files.Count == 0)
                 {
@@ -394,11 +394,11 @@ namespace WindowDockHub
                 tempWorkDir = Path.Combine(Path.GetTempPath(), "GravityCorePack_" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(tempWorkDir);
 
-                string stageDir = AgentWeChatClient.GetAppStagingDir(appId);
+                string stageDir = WeChatDecryptClient.GetAppStagingDir(appId);
                 string rangeTag = string.Format("{0:yyyy-MM-dd_HHmm}-{1:HHmm}", rangeStartLocal, queryEndLocal);
                 string mdFileName = string.Format("chat_log_{0}.md", rangeTag);
                 string mdAbsPath = Path.Combine(tempWorkDir, mdFileName);
-                int mdCount = AgentWeChatClient.ExportMarkdownForRange(appId, windowName, rangeStartLocal, queryEndLocal, mdAbsPath);
+                int mdCount = WeChatDecryptClient.ExportMarkdownForRange(appId, windowName, rangeStartLocal, queryEndLocal, mdAbsPath);
                 bool hasMd = mdCount > 0 && File.Exists(mdAbsPath) && new FileInfo(mdAbsPath).Length > 0;
                 if (msgs.Count > 0 && !hasMd)
                 {
@@ -781,7 +781,7 @@ namespace WindowDockHub
 
         private static string GetStatePath(string appId)
         {
-            return Path.Combine(AgentWeChatClient.GetAppStagingDir(appId), "packager_state.json");
+            return Path.Combine(WeChatDecryptClient.GetAppStagingDir(appId), "packager_state.json");
         }
 
         private static PackagerRuntimeState LoadState(string appId)

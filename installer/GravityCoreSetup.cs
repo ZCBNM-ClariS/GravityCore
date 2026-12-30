@@ -1,4 +1,4 @@
-﻿// GravityCore v1.3.4 Setup - Copyright (c) 2026 ClariS
+﻿// GravityCore v1.4.0 Setup - Copyright (c) 2026 ClariS
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -21,9 +21,9 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("引力核 (GravityCore)")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 ClariS")]
 [assembly: AssemblyTrademark("ClariS")]
-[assembly: AssemblyVersion("1.3.4.0")]
-[assembly: AssemblyFileVersion("1.3.4.0")]
-[assembly: AssemblyInformationalVersion("1.3.4")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyInformationalVersion("1.4.0")]
 
 namespace GravityCoreSetup
 {
@@ -285,7 +285,7 @@ namespace GravityCoreSetup
     internal static class InstallEngine
     {
         public const string AppDisplayName = "引力核 (GravityCore)";
-        public const string AppVersion = "1.3.4";
+        public const string AppVersion = "1.4.0";
         public const string PublisherName = "ClariS";
         public const string UninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\GravityCore";
         public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -584,8 +584,8 @@ namespace GravityCoreSetup
 
             if (onProgress != null)
                 onProgress(42, isEnglish
-                    ? (overwriteExisting ? "Overwriting GravityCore v1.3.4 binaries..." : "Extracting GravityCore v1.3.4 files...")
-                    : (overwriteExisting ? "正在覆盖升级引力核 v1.3.4 程序文件…" : "正在释放引力核 v1.3.4 程序文件…"));
+                    ? (overwriteExisting ? "Overwriting GravityCore v1.4.0 binaries..." : "Extracting GravityCore v1.4.0 files...")
+                    : (overwriteExisting ? "正在覆盖升级引力核 v1.4.0 程序文件…" : "正在释放引力核 v1.4.0 程序文件…"));
 
             string exePath = Path.Combine(targetDir, "GravityCore.exe");
             string wv2CorePath = Path.Combine(targetDir, "Microsoft.Web.WebView2.Core.dll");
@@ -604,8 +604,10 @@ namespace GravityCoreSetup
 
             string fontsDir = Path.Combine(targetDir, "Fonts");
             if (!Directory.Exists(fontsDir)) Directory.CreateDirectory(fontsDir);
-            string fontDest = Path.Combine(fontsDir, "LXGWWenKaiScreen.ttf");
-            ResourceHelper.ExtractGZipWithOverwrite("LXGWWenKaiScreen.ttf.gz", fontDest, isEnglish);
+            string legacyScreenFont = Path.Combine(fontsDir, "LXGWWenKaiScreen.ttf");
+            try { if (File.Exists(legacyScreenFont)) File.Delete(legacyScreenFont); } catch { }
+            ResourceHelper.ExtractGZipWithOverwrite("LXGWWenKaiLite-Regular.ttf.gz", Path.Combine(fontsDir, "LXGWWenKaiLite-Regular.ttf"), isEnglish);
+            ResourceHelper.ExtractGZipWithOverwrite("LXGWWenKaiLite-Medium.ttf.gz", Path.Combine(fontsDir, "LXGWWenKaiLite-Medium.ttf"), isEnglish);
 
             // Clean legacy binary in target directory if present
             if (File.Exists(oldExePath) && !string.Equals(Path.GetFullPath(oldExePath), Path.GetFullPath(exePath), StringComparison.OrdinalIgnoreCase))
@@ -691,36 +693,42 @@ namespace GravityCoreSetup
         public static FontFamily GetAppFontFamily()
         {
             if (_cachedFont != null) return _cachedFont;
-            const string fallback = "LXGW WenKai Screen, LXGW WenKai, Microsoft YaHei UI, Segoe UI";
+            const string fallback = "LXGW WenKai Lite, LXGW WenKai Screen, LXGW WenKai, Microsoft YaHei UI, Segoe UI";
             try
             {
-                string ttfPath = null;
+                string fontsDir = null;
                 try
                 {
                     ExistingInstallInfo info = InstallEngine.DetectExistingInstall();
                     if (info != null && !string.IsNullOrEmpty(info.InstallDir))
                     {
-                        string existingFont = Path.Combine(info.InstallDir, @"Fonts\LXGWWenKaiScreen.ttf");
-                        if (File.Exists(existingFont) && new FileInfo(existingFont).Length > 10485760)
-                            ttfPath = existingFont;
+                        string existingFontsDir = Path.Combine(info.InstallDir, "Fonts");
+                        string existingReg = Path.Combine(existingFontsDir, "LXGWWenKaiLite-Regular.ttf");
+                        string existingMed = Path.Combine(existingFontsDir, "LXGWWenKaiLite-Medium.ttf");
+                        if (File.Exists(existingReg) && new FileInfo(existingReg).Length > 8388608 &&
+                            File.Exists(existingMed) && new FileInfo(existingMed).Length > 8388608)
+                        {
+                            fontsDir = existingFontsDir;
+                        }
                     }
                 }
                 catch { }
 
-                if (string.IsNullOrEmpty(ttfPath))
+                if (string.IsNullOrEmpty(fontsDir))
                 {
                     string tempFontsDir = Path.Combine(Path.GetTempPath(), "GravityCoreSetupFonts");
-                    string tempTtf = Path.Combine(tempFontsDir, "LXGWWenKaiScreen.ttf");
-                    if (!File.Exists(tempTtf) || new FileInfo(tempTtf).Length <= 10485760)
-                    {
-                        ResourceHelper.ExtractGZipWithOverwrite("LXGWWenKaiScreen.ttf.gz", tempTtf, false);
-                    }
-                    if (File.Exists(tempTtf)) ttfPath = tempTtf;
+                    if (!Directory.Exists(tempFontsDir)) Directory.CreateDirectory(tempFontsDir);
+                    string tempReg = Path.Combine(tempFontsDir, "LXGWWenKaiLite-Regular.ttf");
+                    string tempMed = Path.Combine(tempFontsDir, "LXGWWenKaiLite-Medium.ttf");
+                    if (!File.Exists(tempReg) || new FileInfo(tempReg).Length <= 8388608)
+                        ResourceHelper.ExtractGZipWithOverwrite("LXGWWenKaiLite-Regular.ttf.gz", tempReg, false);
+                    if (!File.Exists(tempMed) || new FileInfo(tempMed).Length <= 8388608)
+                        ResourceHelper.ExtractGZipWithOverwrite("LXGWWenKaiLite-Medium.ttf.gz", tempMed, false);
+                    if (File.Exists(tempReg) || File.Exists(tempMed)) fontsDir = tempFontsDir;
                 }
 
-                if (!string.IsNullOrEmpty(ttfPath))
+                if (!string.IsNullOrEmpty(fontsDir))
                 {
-                    string fontsDir = Path.GetDirectoryName(ttfPath);
                     string dirWithSlash = fontsDir.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
                     Uri dirUri = new Uri(dirWithSlash, UriKind.Absolute);
                     string detected = null;
@@ -731,12 +739,16 @@ namespace GravityCoreSetup
                         string cand = (hashIdx >= 0 && hashIdx + 1 < src.Length) ? src.Substring(hashIdx + 1) : src;
                         if (!string.IsNullOrWhiteSpace(cand))
                         {
-                            detected = cand.Trim();
-                            if (detected.IndexOf("WenKai", StringComparison.OrdinalIgnoreCase) >= 0)
+                            string trimmed = cand.Trim();
+                            if (trimmed.IndexOf("WenKai Lite", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                detected = trimmed;
                                 break;
+                            }
+                            if (detected == null) detected = trimmed;
                         }
                     }
-                    if (string.IsNullOrEmpty(detected)) detected = "LXGW WenKai Screen";
+                    if (string.IsNullOrEmpty(detected)) detected = "LXGW WenKai Lite";
                     _cachedFont = new FontFamily(dirUri, "./#" + detected + ", " + fallback);
                     return _cachedFont;
                 }
@@ -1053,8 +1065,8 @@ namespace GravityCoreSetup
 
             TextBlock tb = new TextBlock();
             tb.Text = glyph;
-            tb.FontSize = glyph == "×" ? 16 : 14.5;
-            tb.FontWeight = FontWeights.Bold;
+            tb.FontSize = glyph == "×" ? 18 : 16.5;
+            tb.FontWeight = FontWeights.Medium;
             tb.Foreground = Hex(colorHex);
             tb.HorizontalAlignment = HorizontalAlignment.Center;
             tb.VerticalAlignment = VerticalAlignment.Center;
@@ -1079,7 +1091,7 @@ namespace GravityCoreSetup
             Result = (buttons == MessageBoxButton.YesNo) ? MessageBoxResult.No : MessageBoxResult.Cancel;
 
             Title = title ?? string.Empty;
-            Width = 448;
+            Width = 476;
             SizeToContent = SizeToContent.Height;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -1087,8 +1099,10 @@ namespace GravityCoreSetup
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
             FontFamily = UiHelpers.GetAppFontFamily();
-            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            UseLayoutRounding = true;
+            SnapsToDevicePixels = true;
 
             BitmapImage appIcon = UiHelpers.GetAppIcon();
             if (appIcon != null) Icon = appIcon;
@@ -1132,7 +1146,7 @@ namespace GravityCoreSetup
             btnClose.Content = "×";
             btnClose.Width = 28;
             btnClose.Height = 24;
-            btnClose.FontSize = 14;
+            btnClose.FontSize = 16;
             btnClose.Foreground = UiHelpers.Hex("#8A94A8");
             btnClose.Cursor = Cursors.Hand;
             btnClose.VerticalAlignment = VerticalAlignment.Center;
@@ -1171,7 +1185,7 @@ namespace GravityCoreSetup
             }
             TextBlock titleLbl = new TextBlock();
             titleLbl.Text = title ?? string.Empty;
-            titleLbl.FontSize = 11.5;
+            titleLbl.FontSize = 13.5;
             titleLbl.Foreground = UiHelpers.Hex("#8A94A8");
             titleLbl.VerticalAlignment = VerticalAlignment.Center;
             titleLeft.Children.Add(titleLbl);
@@ -1192,7 +1206,7 @@ namespace GravityCoreSetup
 
             TextBlock msgTb = new TextBlock();
             msgTb.Text = message ?? string.Empty;
-            msgTb.FontSize = 12.5;
+            msgTb.FontSize = 14.5;
             msgTb.LineHeight = 20;
             msgTb.Foreground = UiHelpers.Hex("#D5DBE7");
             msgTb.TextWrapping = TextWrapping.Wrap;
@@ -1261,12 +1275,12 @@ namespace GravityCoreSetup
             btn.MinWidth = 76;
             btn.Height = 32;
             btn.Padding = new Thickness(16, 0, 16, 0);
-            btn.FontSize = 12.5;
+            btn.FontSize = 14.5;
             btn.Cursor = Cursors.Hand;
 
             if (isPrimary)
             {
-                btn.FontWeight = FontWeights.SemiBold;
+                btn.FontWeight = FontWeights.Medium;
                 btn.Foreground = Brushes.White;
                 btn.Template = UiHelpers.BuildRoundedButtonTemplate(
                     7,
@@ -1359,7 +1373,7 @@ namespace GravityCoreSetup
             catch { _isEnglish = false; }
 
             Title = Tr("引力核 (GravityCore) 安装程序", "GravityCore Installer");
-            Width = 568;
+            Width = 596;
             SizeToContent = SizeToContent.Height;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -1368,8 +1382,10 @@ namespace GravityCoreSetup
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Foreground = UiHelpers.Hex("#F2F4F8");
             FontFamily = UiHelpers.GetAppFontFamily();
-            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            UseLayoutRounding = true;
+            SnapsToDevicePixels = true;
 
             Closing += delegate(object s, System.ComponentModel.CancelEventArgs e)
             {
@@ -1421,7 +1437,7 @@ namespace GravityCoreSetup
             _btnLang.Width = 46;
             _btnLang.Height = 24;
             _btnLang.Margin = new Thickness(0, 0, 6, 0);
-            _btnLang.FontSize = 11;
+            _btnLang.FontSize = 13;
             _btnLang.FontWeight = FontWeights.Medium;
             _btnLang.Foreground = UiHelpers.Hex("#CBD5E1");
             _btnLang.Cursor = Cursors.Hand;
@@ -1446,7 +1462,7 @@ namespace GravityCoreSetup
             _btnMin.Width = 30;
             _btnMin.Height = 26;
             _btnMin.Margin = new Thickness(0, 0, 2, 0);
-            _btnMin.FontSize = 10.5;
+            _btnMin.FontSize = 12.5;
             _btnMin.Foreground = UiHelpers.Hex("#94A0B8");
             _btnMin.Cursor = Cursors.Hand;
             _btnMin.Template = UiHelpers.BuildRoundedButtonTemplate(
@@ -1466,7 +1482,7 @@ namespace GravityCoreSetup
             _btnClose.Content = "×";
             _btnClose.Width = 30;
             _btnClose.Height = 26;
-            _btnClose.FontSize = 14.5;
+            _btnClose.FontSize = 16.5;
             _btnClose.Foreground = UiHelpers.Hex("#94A0B8");
             _btnClose.Cursor = Cursors.Hand;
             _btnClose.Template = UiHelpers.BuildRoundedButtonTemplate(
@@ -1499,7 +1515,7 @@ namespace GravityCoreSetup
                 titleLeft.Children.Add(smImg);
             }
             _winTitleLbl = new TextBlock();
-            _winTitleLbl.FontSize = 11.5;
+            _winTitleLbl.FontSize = 13.5;
             _winTitleLbl.Foreground = UiHelpers.Hex("#8A94A8");
             _winTitleLbl.VerticalAlignment = VerticalAlignment.Center;
             titleLeft.Children.Add(_winTitleLbl);
@@ -1561,12 +1577,12 @@ namespace GravityCoreSetup
             titleSp.VerticalAlignment = VerticalAlignment.Center;
             TextBlock t1 = new TextBlock();
             t1.Text = "引力核  GravityCore";
-            t1.FontSize = 20;
-            t1.FontWeight = FontWeights.Bold;
+            t1.FontSize = 22;
+            t1.FontWeight = FontWeights.Medium;
             t1.Foreground = UiHelpers.Hex("#F8FAFC");
             titleSp.Children.Add(t1);
             _subTitleLbl = new TextBlock();
-            _subTitleLbl.FontSize = 12;
+            _subTitleLbl.FontSize = 14;
             _subTitleLbl.Foreground = UiHelpers.Hex("#8B95A8");
             _subTitleLbl.Margin = new Thickness(0, 4, 0, 0);
             titleSp.Children.Add(_subTitleLbl);
@@ -1600,7 +1616,7 @@ namespace GravityCoreSetup
                 badgeGrid.Children.Add(dot);
 
                 _badgeTxtLbl = new TextBlock();
-                _badgeTxtLbl.FontSize = 12;
+                _badgeTxtLbl.FontSize = 14;
                 _badgeTxtLbl.Foreground = UiHelpers.Hex("#BFDBFE");
                 _badgeTxtLbl.TextWrapping = TextWrapping.Wrap;
                 _badgeTxtLbl.VerticalAlignment = VerticalAlignment.Center;
@@ -1616,7 +1632,7 @@ namespace GravityCoreSetup
             StackPanel pathPanel = new StackPanel();
             pathPanel.Margin = new Thickness(0, 0, 0, 14);
             _pathLbl = new TextBlock();
-            _pathLbl.FontSize = 12;
+            _pathLbl.FontSize = 14;
             _pathLbl.Foreground = UiHelpers.Hex("#9AA4B8");
             _pathLbl.Margin = new Thickness(0, 0, 0, 7);
             pathPanel.Children.Add(_pathLbl);
@@ -1631,7 +1647,7 @@ namespace GravityCoreSetup
                 : InstallEngine.DefaultInstallDir;
             _pathBox.Height = 36;
             _pathBox.Padding = new Thickness(10, 0, 10, 0);
-            _pathBox.FontSize = 12.5;
+            _pathBox.FontSize = 14.5;
             _pathBox.Foreground = UiHelpers.Hex("#D0D5DD");
             _pathBox.CaretBrush = UiHelpers.Hex("#60A5FA");
             _pathBox.SelectionBrush = UiHelpers.HexA(90, 59, 130, 246);
@@ -1643,7 +1659,7 @@ namespace GravityCoreSetup
             _btnBrowse.Width = 84;
             _btnBrowse.Height = 36;
             _btnBrowse.Margin = new Thickness(8, 0, 0, 0);
-            _btnBrowse.FontSize = 12.5;
+            _btnBrowse.FontSize = 14.5;
             _btnBrowse.Foreground = UiHelpers.Hex("#D0D5DD");
             _btnBrowse.Cursor = Cursors.Hand;
             _btnBrowse.Template = UiHelpers.BuildRoundedButtonTemplate(
@@ -1687,7 +1703,7 @@ namespace GravityCoreSetup
             StackPanel statusSp = new StackPanel();
             statusSp.Margin = new Thickness(0, 18, 0, 18);
             _statusText = new TextBlock();
-            _statusText.FontSize = 12;
+            _statusText.FontSize = 14;
             _statusText.Foreground = UiHelpers.Hex("#94A0B8");
             _statusText.Margin = new Thickness(0, 0, 0, 7);
             _statusText.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -1712,7 +1728,7 @@ namespace GravityCoreSetup
             _btnCancel.Width = 88;
             _btnCancel.Height = 36;
             _btnCancel.Margin = new Thickness(0, 0, 10, 0);
-            _btnCancel.FontSize = 12.5;
+            _btnCancel.FontSize = 14.5;
             _btnCancel.Foreground = UiHelpers.Hex("#CBD5E1");
             _btnCancel.Cursor = Cursors.Hand;
             _btnCancel.Template = UiHelpers.BuildRoundedButtonTemplate(
@@ -1730,8 +1746,8 @@ namespace GravityCoreSetup
             _btnInstall = new Button();
             _btnInstall.Width = 128;
             _btnInstall.Height = 36;
-            _btnInstall.FontSize = 12.5;
-            _btnInstall.FontWeight = FontWeights.SemiBold;
+            _btnInstall.FontSize = 14.5;
+            _btnInstall.FontWeight = FontWeights.Medium;
             _btnInstall.Foreground = Brushes.White;
             _btnInstall.Cursor = Cursors.Hand;
             _btnInstall.Template = UiHelpers.BuildRoundedButtonTemplate(
@@ -1765,8 +1781,8 @@ namespace GravityCoreSetup
             if (_btnLang != null) _btnLang.Content = _isEnglish ? "中文" : "EN";
             if (_subTitleLbl != null)
                 _subTitleLbl.Text = Tr(
-                    "版本 1.3.4  ·  ClariS  ·  Windows 10/11 (x64)",
-                    "Version 1.3.4  ·  ClariS  ·  Windows 10/11 (x64)");
+                    "版本 1.4.0  ·  ClariS  ·  Windows 10/11 (x64)",
+                    "Version 1.4.0  ·  ClariS  ·  Windows 10/11 (x64)");
             if (_badgeTxtLbl != null)
             {
                 string verStr = string.IsNullOrEmpty(_existing.Version) ? Tr("旧版本", "older version") : ("v" + _existing.Version);
@@ -1801,7 +1817,7 @@ namespace GravityCoreSetup
             cb.Content = text;
             cb.IsChecked = isChecked;
             cb.Foreground = UiHelpers.Hex("#D5DBE7");
-            cb.FontSize = 12.5;
+            cb.FontSize = 14.5;
             cb.Margin = new Thickness(0, 2, 0, 2);
             cb.HorizontalAlignment = HorizontalAlignment.Stretch;
             cb.Cursor = Cursors.Hand;
@@ -1979,8 +1995,8 @@ namespace GravityCoreSetup
                             DarkDialog.Show(
                                 this,
                                 overwrite
-                                    ? Tr("引力核 (GravityCore) v1.3.4 已完成覆盖升级，原有应用与配置已保留！", "GravityCore v1.3.4 has been upgraded in-place. Your apps and config have been preserved!")
-                                    : Tr("引力核 (GravityCore) v1.3.4 已成功安装！", "GravityCore v1.3.4 has been installed successfully!"),
+                                    ? Tr("引力核 (GravityCore) v1.4.0 已完成覆盖升级，原有应用与配置已保留！", "GravityCore v1.4.0 has been upgraded in-place. Your apps and config have been preserved!")
+                                    : Tr("引力核 (GravityCore) v1.4.0 已成功安装！", "GravityCore v1.4.0 has been installed successfully!"),
                                 Tr("完成", "Complete"),
                                 MessageBoxButton.OK,
                                 MessageBoxImage.Information,

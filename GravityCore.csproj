@@ -52,6 +52,8 @@
     <Reference Include="WindowsBase" />
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
     <Reference Include="Microsoft.Web.WebView2.Core">
       <HintPath>vendor\webview2\Microsoft.Web.WebView2.Core.dll</HintPath>
       <Private>true</Private>
@@ -74,8 +76,7 @@
     <Compile Include="src\BrowserMonitorService.cs" />
     <Compile Include="src\LinkRedirectRouter.cs" />
     <Compile Include="src\TrayToastWindow.cs" />
-    <Compile Include="src\AgentWeChatClient.cs" />
-    <Compile Include="src\AgentWeChatPane.cs" />
+    <Compile Include="src\WeChatDecryptClient.cs" />
     <Compile Include="src\GeminiCliHelper.cs" />
     <Compile Include="src\GroupMailSender.cs" />
     <Compile Include="src\SchedulePackager.cs" />

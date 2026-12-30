@@ -559,16 +559,29 @@ namespace WindowDockHub
             if (_disposed || _rootBorder.Visibility != Visibility.Visible) return;
             try
             {
+                if (_webView.IsKeyboardFocusWithin) return;
                 _webView.Focus();
                 System.Windows.Input.Keyboard.Focus(_webView);
-                if (_webView.CoreWebView2 != null)
+            }
+            catch { }
+        }
+
+        public void RefreshInputFocus()
+        {
+            if (_disposed || _rootBorder.Visibility != Visibility.Visible) return;
+            try
+            {
+                System.Windows.Input.Keyboard.ClearFocus();
+                _webView.Dispatcher.BeginInvoke(new Action(delegate()
                 {
+                    if (_disposed || _rootBorder.Visibility != Visibility.Visible) return;
                     try
                     {
-                        _webView.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
+                        _webView.Focus();
+                        System.Windows.Input.Keyboard.Focus(_webView);
                     }
                     catch { }
-                }
+                }), System.Windows.Threading.DispatcherPriority.Input);
             }
             catch { }
         }
@@ -1199,15 +1212,15 @@ namespace WindowDockHub
 
             TextBlock title = new TextBlock();
             title.Text = L.T("wv.runtime_missing");
-            title.FontSize = 18;
-            title.FontWeight = FontWeights.Bold;
+            title.FontSize = 20;
+            title.FontWeight = FontWeights.Medium;
             title.Foreground = p.Ink;
             title.HorizontalAlignment = HorizontalAlignment.Center;
             sp.Children.Add(title);
 
             TextBlock desc = new TextBlock();
             desc.Text = L.T("wv.runtime_desc");
-            desc.FontSize = 13;
+            desc.FontSize = 15;
             desc.Foreground = p.Minor;
             desc.TextWrapping = TextWrapping.Wrap;
             desc.TextAlignment = TextAlignment.Center;
@@ -1250,15 +1263,15 @@ namespace WindowDockHub
 
             TextBlock title = new TextBlock();
             title.Text = L.T("wv.load_failed");
-            title.FontSize = 17;
-            title.FontWeight = FontWeights.Bold;
+            title.FontSize = 19;
+            title.FontWeight = FontWeights.Medium;
             title.Foreground = p.Ink;
             title.HorizontalAlignment = HorizontalAlignment.Center;
             sp.Children.Add(title);
 
             TextBlock desc = new TextBlock();
             desc.Text = message;
-            desc.FontSize = 12.5;
+            desc.FontSize = 14.5;
             desc.Foreground = p.Minor;
             desc.TextWrapping = TextWrapping.Wrap;
             desc.TextAlignment = TextAlignment.Center;

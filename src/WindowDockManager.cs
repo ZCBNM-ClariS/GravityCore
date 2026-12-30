@@ -28,7 +28,6 @@ namespace WindowDockHub
         public AppItemConfig Config { get; set; }
         public EmbeddedPane Pane { get; set; }
         public WebViewPane WebPane { get; set; }
-        public AgentWeChatPane WeChatPane { get; set; }
         public IntPtr LooseHwnd { get; set; }
         public bool IsLaunching { get; set; }
         public bool IsRestarting { get; set; }
@@ -41,14 +40,9 @@ namespace WindowDockHub
             get { return Config != null && Config.IsWebView; }
         }
 
-        public bool IsAgentWeChat
-        {
-            get { return Config != null && Config.IsAgentWeChat; }
-        }
-
         public bool IsEmbedded
         {
-            get { return (Pane != null && Pane.IsValid) || (WebPane != null && WebPane.IsValid) || (WeChatPane != null && WeChatPane.IsValid); }
+            get { return (Pane != null && Pane.IsValid) || (WebPane != null && WebPane.IsValid); }
         }
 
         public bool IsRunning
@@ -223,7 +217,7 @@ namespace WindowDockHub
 
         public int EffectiveSidebarWidthDip
         {
-            get { return _config.RailExpanded ? 216 : 88; }
+            get { return _config.RailExpanded ? 236 : 88; }
         }
 
         public int EffectiveSidebarWidthPx
@@ -250,13 +244,63 @@ namespace WindowDockHub
             }
         }
 
+        private DispatcherTimer _deferredClickFocusTimer;
+        private EmbeddedPane _deferredClickPane;
+
         public WindowDockManager(Dispatcher dispatcher)
         {
             _dispatcher = dispatcher;
             _selfPid = (uint)Process.GetCurrentProcess().Id;
             _config = ConfigStore.Load();
             _splitOrientation = SplitOrientation.Horizontal;
+            EmbeddedPane.OnParentNotifyNeedsFocus = OnPaneParentNotifyNeedsFocus;
             RebuildStatesFromConfig();
+        }
+
+        private void OnPaneParentNotifyNeedsFocus(EmbeddedPane pane)
+        {
+            if (_disposed || pane == null || !pane.IsValid) return;
+            _dispatcher.BeginInvoke(new Action(delegate()
+            {
+                if (_disposed || EmbeddedPane.ModalOpen || _clientDragActive) return;
+                _deferredClickPane = pane;
+                if (_deferredClickFocusTimer == null)
+                {
+                    _deferredClickFocusTimer = new DispatcherTimer(DispatcherPriority.Input, _dispatcher);
+                    _deferredClickFocusTimer.Interval = TimeSpan.FromMilliseconds(20);
+                    _deferredClickFocusTimer.Tick += delegate(object s, EventArgs e)
+                    {
+                        _deferredClickFocusTimer.Stop();
+                        EmbeddedPane p = _deferredClickPane;
+                        _deferredClickPane = null;
+                        if (_disposed || EmbeddedPane.ModalOpen || _clientDragActive) return;
+                        if (p == null || !p.IsValid) return;
+                        IntPtr fg = NativeMethods.GetForegroundWindow();
+                        bool fgOk = (_hostHwnd != IntPtr.Zero && fg == _hostHwnd);
+                        if (!fgOk && fg != IntPtr.Zero && p.ChildPid > 0)
+                        {
+                            uint fgPid;
+                            NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
+                            if (fgPid == p.ChildPid) fgOk = true;
+                        }
+                        if (!fgOk && _hostHwnd != IntPtr.Zero)
+                        {
+                            try { NativeMethods.SetForegroundWindow(_hostHwnd); } catch { }
+                            fgOk = true;
+                        }
+                        if (!fgOk) return;
+                        try
+                        {
+                            if (System.Windows.Input.Keyboard.FocusedElement != null)
+                                System.Windows.Input.Keyboard.ClearFocus();
+                        }
+                        catch { }
+                        p.FocusChild(true);
+                    };
+                }
+                _deferredClickFocusTimer.Stop();
+                _deferredClickFocusTimer.Start();
+            }), DispatcherPriority.Input);
         }
 
         public void SetHostHwnd(IntPtr hwnd)
@@ -286,34 +330,6 @@ namespace WindowDockHub
         }
 
         public event Action<AppItemConfig> CollectorSettingsRequested;
-
-        private AgentWeChatPane EnsureWeChatPane(ManagedAppState st)
-        {
-            if (st == null || st.Config == null || !st.Config.IsAgentWeChat) return null;
-            if (st.WeChatPane != null && st.WeChatPane.IsValid) return st.WeChatPane;
-
-            AgentWeChatPane wp = new AgentWeChatPane(this, st.Config, IsDarkTheme, delegate(AppItemConfig cfg)
-            {
-                Action<AppItemConfig> h = CollectorSettingsRequested;
-                if (h != null) h(cfg);
-            });
-            st.WeChatPane = wp;
-            if (_attachWebElement != null)
-                _attachWebElement(wp.RootElement);
-            return wp;
-        }
-
-        private void DisposeWeChatPane(ManagedAppState st)
-        {
-            if (st == null || st.WeChatPane == null) return;
-            AgentWeChatPane wp = st.WeChatPane;
-            st.WeChatPane = null;
-            if (_detachWebElement != null)
-            {
-                try { _detachWebElement(wp.RootElement); } catch { }
-            }
-            try { wp.Dispose(); } catch { }
-        }
 
         private WebViewPane EnsureWebPane(ManagedAppState st)
         {
@@ -595,28 +611,6 @@ namespace WindowDockHub
                     delegate() { LayoutEmbeddedPanes(false); },
                     ResolveEffectiveRole,
                     SaveConfigChanges);
-                _chatCollector.LiveMessageReceived += delegate(string appId, AgentWeChatPreviewMessage pm)
-                {
-                    _dispatcher.BeginInvoke(new Action(delegate()
-                    {
-                        if (_disposed) return;
-                        ManagedAppState st = GetState(appId);
-                        if (st != null && st.WeChatPane != null && st.WeChatPane.IsValid)
-                            st.WeChatPane.AppendLiveMessage(pm);
-                    }));
-                };
-                _chatCollector.AgentWeChatStatusChanged += delegate(AgentWeChatStatusSnapshot snap)
-                {
-                    _dispatcher.BeginInvoke(new Action(delegate()
-                    {
-                        if (_disposed) return;
-                        for (int i = 0; i < _apps.Count; i++)
-                        {
-                            if (_apps[i].WeChatPane != null && _apps[i].WeChatPane.IsValid)
-                                _apps[i].WeChatPane.UpdateConnectionStatus(snap);
-                        }
-                    }));
-                };
                 _chatCollector.Start();
             }
         }
@@ -925,7 +919,7 @@ namespace WindowDockHub
             for (int i = 0; i < _apps.Count; i++)
             {
                 ManagedAppState st = _apps[i];
-                if (st.Config.IsWebView || st.Config.IsAgentWeChat) continue;
+                if (st.Config.IsWebView || st.Config.IsEphemeralSplit) continue;
                 if (st.Config.IsDetached) continue; // Respect free detached standalone windows
                 if (st.IsRestarting || DateTime.UtcNow < st.SuppressWatchdogUntilUtc) continue;
                 if (st.Pane != null && !st.Pane.IsValid)
@@ -1081,7 +1075,7 @@ namespace WindowDockHub
 
         private bool EmbedIntoHost(ManagedAppState st, IntPtr targetHwnd)
         {
-            if (st == null || st.Config.IsWebView || st.Config.IsAgentWeChat || _hostHwnd == IntPtr.Zero || targetHwnd == IntPtr.Zero) return false;
+            if (st == null || st.Config.IsWebView || _hostHwnd == IntPtr.Zero || targetHwnd == IntPtr.Zero) return false;
             if (st.Pane != null && st.Pane.IsValid && st.Pane.ChildHwnd == targetHwnd) return true;
             if (NativeMethods.GetAncestor(targetHwnd, NativeMethods.GA_ROOT) == _hostHwnd) return true;
 
@@ -1245,10 +1239,6 @@ namespace WindowDockHub
                 {
                     st.WebPane.Place(targetRect, dpiScale, visible, isActivePane);
                 }
-                else if (st.Config.IsAgentWeChat && st.WeChatPane != null && st.WeChatPane.IsValid)
-                {
-                    st.WeChatPane.Place(targetRect, dpiScale, visible, isActivePane);
-                }
                 else if (st.Pane != null && st.Pane.IsValid)
                 {
                     if (!st.Pane.Place(targetRect, visible, isActivePane, resizing) && isActivePane)
@@ -1289,8 +1279,53 @@ namespace WindowDockHub
             }
             else if (active.Pane != null && active.Pane.IsValid)
             {
+                try
+                {
+                    if (System.Windows.Input.Keyboard.FocusedElement != null)
+                        System.Windows.Input.Keyboard.ClearFocus();
+                }
+                catch { }
                 active.Pane.FocusChild(true);
             }
+        }
+
+        public bool HasActiveChildKeyboardFocus()
+        {
+            if (_disposed) return false;
+            ManagedAppState active = GetActiveState();
+            if (active == null) return false;
+            if (active.WebPane != null && active.WebPane.IsValid)
+                return active.WebPane.HasKeyboardFocus();
+            if (active.Pane != null && active.Pane.IsValid)
+                return active.Pane.HasCorrectKeyboardFocus();
+            return false;
+        }
+
+        public bool RefreshAppInputFocus(string appId)
+        {
+            if (_disposed || string.IsNullOrEmpty(appId)) return false;
+            ManagedAppState target = GetState(appId);
+            if (target == null) return false;
+            if (!string.Equals(_activeAppId, target.Config.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                SwitchToApp(target.Config.Id, false);
+            }
+            if (target.WebPane != null && target.WebPane.IsValid)
+            {
+                target.WebPane.RefreshInputFocus();
+                return true;
+            }
+            if (target.Pane != null && target.Pane.IsValid)
+            {
+                try
+                {
+                    if (System.Windows.Input.Keyboard.FocusedElement != null)
+                        System.Windows.Input.Keyboard.ClearFocus();
+                }
+                catch { }
+                return target.Pane.RefreshInputFocusAndIme();
+            }
+            return false;
         }
 
         public void SchedulePostFocusVerify(string expectedAppId)
@@ -1377,11 +1412,6 @@ namespace WindowDockHub
                 WebViewPane wp = EnsureWebPane(target);
                 if (wp != null) wp.EnsureInitializedAsync();
             }
-            else if (target.Config.IsAgentWeChat)
-            {
-                AgentWeChatPane cp = EnsureWeChatPane(target);
-                if (cp != null) cp.UpdateConnectionStatus(null);
-            }
             else if (!target.IsEmbedded)
             {
                 bool handledAsync;
@@ -1401,6 +1431,7 @@ namespace WindowDockHub
                 _isSplitScreen = false;
                 _splitLeftAppId = null;
                 _splitSecondaryAppId = null;
+                CleanupEphemeralSplitApps(null);
                 SaveSplitMemory();
             }
 
@@ -1523,6 +1554,7 @@ namespace WindowDockHub
                 _browserMonitor.ClearDownloadCompleted(appId);
             }
             if (_statusMonitor != null) _statusMonitor.MarkAppViewed(appId);
+            CleanupUnusedEphemeralSplitApps();
             SaveSplitMemory();
             RaiseImmersiveChanged();
             LayoutEmbeddedPanes(false);
@@ -1566,10 +1598,6 @@ namespace WindowDockHub
             {
                 WebViewPane wp = EnsureWebPane(st);
                 if (wp != null) wp.EnsureInitializedAsync();
-            }
-            else if (st.Config.IsAgentWeChat)
-            {
-                EnsureWeChatPane(st);
             }
             else if (!st.IsEmbedded)
             {
@@ -2086,11 +2114,434 @@ namespace WindowDockHub
         private void ExitSplitScreen()
         {
             _isSplitScreen = false;
+            string oldLeft = _splitLeftAppId;
+            string oldRight = _splitSecondaryAppId;
             _splitLeftAppId = null;
             _splitSecondaryAppId = null;
+            CleanupEphemeralSplitApps(null);
+            ManagedAppState remain = GetState(_activeAppId);
+            if (remain == null || remain.Config.IsEphemeralSplit)
+            {
+                ManagedAppState l = GetState(oldLeft);
+                ManagedAppState r = GetState(oldRight);
+                if (l != null && !l.Config.IsEphemeralSplit) _activeAppId = l.Config.Id;
+                else if (r != null && !r.Config.IsEphemeralSplit) _activeAppId = r.Config.Id;
+            }
             SaveSplitMemory();
             LayoutEmbeddedPanes(false);
             NotifyStateChanged();
+        }
+
+        public bool HasActiveEphemeralSplit
+        {
+            get
+            {
+                for (int i = 0; i < _apps.Count; i++)
+                {
+                    if (_apps[i] != null && _apps[i].Config != null && _apps[i].Config.IsEphemeralSplit)
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        public void CloseEphemeralSplitPane()
+        {
+            string survivingId = null;
+            if (_isSplitScreen)
+            {
+                ManagedAppState l = GetState(_splitLeftAppId);
+                ManagedAppState r = GetState(_splitSecondaryAppId);
+                if (l != null && !l.Config.IsEphemeralSplit) survivingId = l.Config.Id;
+                else if (r != null && !r.Config.IsEphemeralSplit) survivingId = r.Config.Id;
+            }
+            CleanupEphemeralSplitApps(null);
+            _isSplitScreen = false;
+            _splitLeftAppId = null;
+            _splitSecondaryAppId = null;
+            if (!string.IsNullOrEmpty(survivingId))
+                _activeAppId = survivingId;
+            SaveSplitMemory();
+            LayoutEmbeddedPanes(false);
+            FocusActiveChild();
+            NotifyStateChanged();
+        }
+
+        private void CleanupUnusedEphemeralSplitApps()
+        {
+            List<ManagedAppState> toRemove = new List<ManagedAppState>();
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                ManagedAppState st = _apps[i];
+                if (st == null || st.Config == null || !st.Config.IsEphemeralSplit) continue;
+                bool inUse = _isSplitScreen &&
+                             (string.Equals(st.Config.Id, _splitLeftAppId, StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(st.Config.Id, _splitSecondaryAppId, StringComparison.OrdinalIgnoreCase));
+                if (!inUse) toRemove.Add(st);
+            }
+            for (int i = 0; i < toRemove.Count; i++)
+            {
+                ManagedAppState st = toRemove[i];
+                IntPtr childHwnd = st.Pane != null ? st.Pane.ChildHwnd : st.Config.EphemeralTargetHwnd;
+                bool closeOnExit = st.Config.EphemeralCloseOnExit;
+                if (st.Pane != null)
+                {
+                    try { st.Pane.RestoreAndCleanup(!closeOnExit); } catch { }
+                    st.Pane = null;
+                }
+                if (closeOnExit && childHwnd != IntPtr.Zero && NativeMethods.IsWindow(childHwnd))
+                {
+                    try { NativeMethods.PostMessage(childHwnd, NativeMethods.WM_CLOSE, IntPtr.Zero, IntPtr.Zero); } catch { }
+                }
+                _apps.Remove(st);
+                if (_config.Apps != null)
+                    _config.Apps.RemoveAll(delegate(AppItemConfig c) { return c != null && c.Id == st.Config.Id; });
+            }
+        }
+
+        private void CleanupEphemeralSplitApps(string keepAppId)
+        {
+            List<ManagedAppState> toRemove = new List<ManagedAppState>();
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                ManagedAppState st = _apps[i];
+                if (st == null || st.Config == null || !st.Config.IsEphemeralSplit) continue;
+                if (!string.IsNullOrEmpty(keepAppId) && string.Equals(st.Config.Id, keepAppId, StringComparison.OrdinalIgnoreCase)) continue;
+                toRemove.Add(st);
+            }
+            for (int i = 0; i < toRemove.Count; i++)
+            {
+                ManagedAppState st = toRemove[i];
+                IntPtr childHwnd = st.Pane != null ? st.Pane.ChildHwnd : st.Config.EphemeralTargetHwnd;
+                bool closeOnExit = st.Config.EphemeralCloseOnExit;
+                if (st.Pane != null)
+                {
+                    try { st.Pane.RestoreAndCleanup(!closeOnExit); } catch { }
+                    st.Pane = null;
+                }
+                if (closeOnExit && childHwnd != IntPtr.Zero && NativeMethods.IsWindow(childHwnd))
+                {
+                    try { NativeMethods.PostMessage(childHwnd, NativeMethods.WM_CLOSE, IntPtr.Zero, IntPtr.Zero); } catch { }
+                }
+                _apps.Remove(st);
+                if (_config.Apps != null)
+                    _config.Apps.RemoveAll(delegate(AppItemConfig c) { return c != null && c.Id == st.Config.Id; });
+            }
+        }
+
+        public bool IsChromeApp(AppItemConfig cfg)
+        {
+            if (cfg == null || cfg.IsWebView) return false;
+            string pn = (cfg.ProcessName ?? string.Empty).ToLowerInvariant();
+            string lp = (cfg.LaunchPath ?? string.Empty).ToLowerInvariant();
+            return pn.IndexOf("chrome", StringComparison.Ordinal) >= 0 || lp.IndexOf("chrome.exe", StringComparison.Ordinal) >= 0;
+        }
+
+        public ManagedAppState FindPrimaryChromeApp()
+        {
+            ManagedAppState fallback = null;
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                ManagedAppState st = _apps[i];
+                if (st == null || st.Config == null || st.Config.IsEphemeralSplit) continue;
+                if (IsChromeApp(st.Config))
+                {
+                    if (st.IsEmbedded) return st;
+                    if (fallback == null) fallback = st;
+                }
+            }
+            return fallback;
+        }
+
+        public List<WindowInfo> EnumerateStandaloneChromeWindows()
+        {
+            List<WindowInfo> list = new List<WindowInfo>();
+            HashSet<IntPtr> embedded = new HashSet<IntPtr>();
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                ManagedAppState st = _apps[i];
+                if (st != null && st.Pane != null && st.Pane.IsValid)
+                    embedded.Add(st.Pane.ChildHwnd);
+            }
+            List<WindowInfo> candidates = NativeMethods.EnumerateCandidateWindows(true, _selfPid);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                WindowInfo wi = candidates[i];
+                if (wi == null || wi.Hwnd == IntPtr.Zero) continue;
+                if (embedded.Contains(wi.Hwnd)) continue;
+                if (!string.IsNullOrEmpty(wi.ClassName) &&
+                    wi.ClassName.StartsWith("Chrome_WidgetWin_", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(wi.ProcessName) &&
+                    wi.ProcessName.IndexOf("chrome", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    list.Add(wi);
+                }
+            }
+            return list;
+        }
+
+        public void SnapStandaloneChromeWindowToSplit(IntPtr hwnd, string title, bool assignLeft)
+        {
+            if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd)) return;
+            string partnerId = _activeAppId;
+            if (_isSplitScreen)
+            {
+                string existingOther = assignLeft ? _splitSecondaryAppId : _splitLeftAppId;
+                if (!string.IsNullOrEmpty(existingOther)) partnerId = existingOther;
+            }
+            if (string.IsNullOrEmpty(partnerId))
+            {
+                ManagedAppState ch = FindPrimaryChromeApp();
+                if (ch != null) partnerId = ch.Config.Id;
+            }
+
+            AppItemConfig ephCfg = new AppItemConfig();
+            ephCfg.Id = "eph_chrome_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            ephCfg.Name = string.IsNullOrEmpty(title) ? "Chrome 网页" : (title.Length > 24 ? title.Substring(0, 24) + "…" : title);
+            ephCfg.ProcessName = "chrome";
+            ephCfg.WindowRole = "App";
+            ephCfg.IsEphemeralSplit = true;
+            ephCfg.EphemeralCloseOnExit = false;
+            ephCfg.EphemeralTargetHwnd = hwnd;
+
+            ManagedAppState ephSt = new ManagedAppState();
+            ephSt.Config = ephCfg;
+            try
+            {
+                uint pid;
+                NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+                string img = NativeMethods.GetProcessImagePath(pid);
+                if (!string.IsNullOrEmpty(img)) ephSt.IconSource = NativeMethods.ExtractAppIconSource(img);
+            }
+            catch { }
+
+            CleanupEphemeralSplitApps(null);
+            _apps.Add(ephSt);
+            if (!EmbedIntoHost(ephSt, hwnd))
+            {
+                _apps.Remove(ephSt);
+                EmitStatus("无法吸附该独立 Chrome 窗口");
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(partnerId) && partnerId != ephCfg.Id)
+            {
+                if (assignLeft) EnterSplitLeftRight(ephCfg.Id, partnerId, SplitRatio);
+                else EnterSplitLeftRight(partnerId, ephCfg.Id, SplitRatio);
+            }
+            else
+            {
+                AssignToSplitSide(ephCfg.Id, assignLeft);
+            }
+            EmitStatus("已将独立 Chrome 窗口吸附至分屏");
+        }
+
+        private string ResolveChromeExePath(ManagedAppState chromeSt)
+        {
+            if (chromeSt != null)
+            {
+                if (chromeSt.Config != null && !string.IsNullOrEmpty(chromeSt.Config.LaunchPath) && File.Exists(chromeSt.Config.LaunchPath))
+                    return chromeSt.Config.LaunchPath;
+                if (chromeSt.Pane != null && chromeSt.Pane.IsValid)
+                {
+                    string p = NativeMethods.GetProcessImagePath(chromeSt.Pane.ChildPid);
+                    if (!string.IsNullOrEmpty(p) && File.Exists(p)) return p;
+                }
+            }
+            string[] candidates = new string[]
+            {
+                @"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Google\Chrome\Application\chrome.exe")
+            };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                if (File.Exists(candidates[i])) return candidates[i];
+            }
+            return string.Empty;
+        }
+
+        private static string TryReadChromeAddressBarUrl(IntPtr chromeHwnd)
+        {
+            if (chromeHwnd == IntPtr.Zero || !NativeMethods.IsWindow(chromeHwnd)) return string.Empty;
+            try
+            {
+                System.Windows.Automation.AutomationElement root = System.Windows.Automation.AutomationElement.FromHandle(chromeHwnd);
+                if (root == null) return string.Empty;
+                System.Windows.Automation.Condition cond = new System.Windows.Automation.PropertyCondition(
+                    System.Windows.Automation.AutomationElement.ControlTypeProperty,
+                    System.Windows.Automation.ControlType.Edit);
+                System.Windows.Automation.AutomationElementCollection edits = root.FindAll(
+                    System.Windows.Automation.TreeScope.Descendants, cond);
+                for (int i = 0; i < edits.Count; i++)
+                {
+                    System.Windows.Automation.AutomationElement el = edits[i];
+                    string nm = string.Empty;
+                    try { nm = el.Current.Name ?? string.Empty; } catch { }
+                    if (nm.IndexOf("Address", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        nm.IndexOf("地址", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        nm.IndexOf("搜索栏", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        object patObj;
+                        if (el.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern, out patObj))
+                        {
+                            System.Windows.Automation.ValuePattern vp = patObj as System.Windows.Automation.ValuePattern;
+                            if (vp != null)
+                            {
+                                string val = (vp.Current.Value ?? string.Empty).Trim();
+                                if (!string.IsNullOrEmpty(val))
+                                {
+                                    if (!val.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                                        !val.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                                        !val.StartsWith("chrome://", StringComparison.OrdinalIgnoreCase) &&
+                                        val.IndexOf('.') > 0)
+                                    {
+                                        val = "https://" + val;
+                                    }
+                                    return val;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return string.Empty;
+        }
+
+        public void ExtractChromeTabToSplitAsync(string chromeAppId, bool putExtractedOnLeft)
+        {
+            ManagedAppState chromeSt = !string.IsNullOrEmpty(chromeAppId) ? GetState(chromeAppId) : FindPrimaryChromeApp();
+            if (chromeSt == null)
+            {
+                EmitStatus("未找到已配置的 Chrome 应用");
+                return;
+            }
+            string chromeExe = ResolveChromeExePath(chromeSt);
+            if (string.IsNullOrEmpty(chromeExe) || !File.Exists(chromeExe))
+            {
+                EmitStatus("未找到 chrome.exe 路径，无法拆分网页窗口");
+                return;
+            }
+
+            string url = string.Empty;
+            string title = string.Empty;
+            if (_browserMonitor != null)
+            {
+                _browserMonitor.GetLastActiveTabInfo(chromeSt.Config.Id, out url, out title);
+            }
+            if (string.IsNullOrEmpty(url) && chromeSt.Hwnd != IntPtr.Zero)
+            {
+                url = TryReadChromeAddressBarUrl(chromeSt.Hwnd);
+            }
+            if (string.IsNullOrEmpty(url))
+            {
+                EmitStatus("未能读取 Chrome 当前网页地址，请确保已安装引力核浏览器扩展或先点击地址栏");
+                return;
+            }
+
+            HashSet<IntPtr> beforeHwnds = new HashSet<IntPtr>();
+            List<WindowInfo> beforeWins = NativeMethods.EnumerateCandidateWindows(true, _selfPid);
+            for (int i = 0; i < beforeWins.Count; i++) beforeHwnds.Add(beforeWins[i].Hwnd);
+            for (int i = 0; i < _apps.Count; i++)
+            {
+                if (_apps[i] != null && _apps[i].Pane != null && _apps[i].Pane.IsValid)
+                    beforeHwnds.Add(_apps[i].Pane.ChildHwnd);
+            }
+
+            EmitStatus("正在提取当前网页到独立分屏窗口…");
+            string capturedUrl = url;
+            string capturedTitle = title;
+            string mainChromeId = chromeSt.Config.Id;
+
+            Task.Run(delegate()
+            {
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo();
+                    psi.FileName = chromeExe;
+                    psi.Arguments = "--app=\"" + capturedUrl + "\"";
+                    psi.UseShellExecute = false;
+                    Process.Start(psi);
+                }
+                catch (Exception ex)
+                {
+                    _dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        EmitStatus("启动独立 Chrome 网页窗口失败：" + ex.Message);
+                    }));
+                    return;
+                }
+
+                IntPtr newHwnd = IntPtr.Zero;
+                for (int attempt = 0; attempt < 38; attempt++)
+                {
+                    Thread.Sleep(120);
+                    List<WindowInfo> cur = NativeMethods.EnumerateCandidateWindows(true, _selfPid);
+                    for (int i = 0; i < cur.Count; i++)
+                    {
+                        WindowInfo wi = cur[i];
+                        if (wi == null || wi.Hwnd == IntPtr.Zero) continue;
+                        if (beforeHwnds.Contains(wi.Hwnd)) continue;
+                        if (!string.IsNullOrEmpty(wi.ClassName) &&
+                            wi.ClassName.StartsWith("Chrome_WidgetWin_", StringComparison.OrdinalIgnoreCase) &&
+                            !string.IsNullOrEmpty(wi.ProcessName) &&
+                            wi.ProcessName.IndexOf("chrome", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            newHwnd = wi.Hwnd;
+                            if (string.IsNullOrEmpty(capturedTitle)) capturedTitle = wi.Title;
+                            break;
+                        }
+                    }
+                    if (newHwnd != IntPtr.Zero) break;
+                }
+
+                _dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    if (_disposed) return;
+                    if (newHwnd == IntPtr.Zero || !NativeMethods.IsWindow(newHwnd))
+                    {
+                        EmitStatus("未捕获到新创建的 Chrome 网页窗口，也可手动拖出标签页后从分屏选择器吸附");
+                        return;
+                    }
+
+                    string label = string.IsNullOrEmpty(capturedTitle) ? capturedUrl : capturedTitle;
+                    if (label.Length > 24) label = label.Substring(0, 24) + "…";
+
+                    AppItemConfig ephCfg = new AppItemConfig();
+                    ephCfg.Id = "eph_chrome_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                    ephCfg.Name = label;
+                    ephCfg.ProcessName = "chrome";
+                    ephCfg.WindowRole = "App";
+                    ephCfg.WebUrl = capturedUrl;
+                    ephCfg.IsEphemeralSplit = true;
+                    ephCfg.EphemeralCloseOnExit = true;
+                    ephCfg.EphemeralTargetHwnd = newHwnd;
+
+                    ManagedAppState ephSt = new ManagedAppState();
+                    ephSt.Config = ephCfg;
+                    try
+                    {
+                        string img = NativeMethods.GetProcessImagePath(0);
+                        if (File.Exists(chromeExe)) ephSt.IconSource = NativeMethods.ExtractAppIconSource(chromeExe);
+                        if (img == null) { }
+                    }
+                    catch { }
+
+                    CleanupEphemeralSplitApps(null);
+                    _apps.Add(ephSt);
+                    if (!EmbedIntoHost(ephSt, newHwnd))
+                    {
+                        _apps.Remove(ephSt);
+                        EmitStatus("独立 Chrome 网页窗口已打开，但嵌入分屏失败");
+                        return;
+                    }
+
+                    if (putExtractedOnLeft) EnterSplitLeftRight(ephCfg.Id, mainChromeId, SplitRatio);
+                    else EnterSplitLeftRight(mainChromeId, ephCfg.Id, SplitRatio);
+                    EmitStatus("已将当前 Chrome 网页提取至分屏");
+                }));
+            });
         }
 
         private ManagedAppState PickSecondaryForSplit(string primaryId)
@@ -2179,7 +2630,6 @@ namespace WindowDockHub
             {
                 if (_apps[i].Pane != null && _apps[i].Pane.IsValid) _apps[i].Pane.RefreshTheme();
                 if (_apps[i].WebPane != null && _apps[i].WebPane.IsValid) _apps[i].WebPane.RefreshTheme(IsDarkTheme);
-                if (_apps[i].WeChatPane != null && _apps[i].WeChatPane.IsValid) _apps[i].WeChatPane.ApplyTheme(IsDarkTheme);
             }
             Action h = ThemeChanged;
             if (h != null) h();
@@ -2273,7 +2723,7 @@ namespace WindowDockHub
             for (int i = 0; i < _apps.Count; i++)
             {
                 ManagedAppState st = _apps[i];
-                if (st != null && st.Config != null && !st.Config.IsHiddenFromSidebar)
+                if (st != null && st.Config != null && !st.Config.IsHiddenFromSidebar && !st.Config.IsEphemeralSplit)
                     list.Add(st);
             }
             return list;
@@ -2285,7 +2735,7 @@ namespace WindowDockHub
             for (int i = 0; i < _apps.Count; i++)
             {
                 ManagedAppState st = _apps[i];
-                if (st != null && st.Config != null && st.Config.IsHiddenFromSidebar)
+                if (st != null && st.Config != null && st.Config.IsHiddenFromSidebar && !st.Config.IsEphemeralSplit)
                     list.Add(st);
             }
             return list;
@@ -3380,10 +3830,6 @@ namespace WindowDockHub
             {
                 DisposeWebPane(st);
             }
-            if (st.WeChatPane != null)
-            {
-                DisposeWeChatPane(st);
-            }
             TrayConsolidator.RestoreByAppId(appId);
             if (_isSplitScreen && (_splitSecondaryAppId == appId || _splitLeftAppId == appId || _activeAppId == appId))
             {
@@ -3427,17 +3873,6 @@ namespace WindowDockHub
                     if (wp != null) wp.EnsureInitializedAsync();
                     _activeAppId = newItem.Id;
                 }
-            }
-            else if (newItem.IsAgentWeChat)
-            {
-                ManagedAppState st = GetState(newItem.Id);
-                if (st != null)
-                {
-                    AgentWeChatPane cp = EnsureWeChatPane(st);
-                    if (cp != null) cp.RefreshMessagesAsync();
-                    _activeAppId = newItem.Id;
-                }
-                if (_chatCollector != null) _chatCollector.SyncWithConfig();
             }
             LayoutEmbeddedPanes(false);
             ConsolidateTrayIconsNow();
@@ -3488,10 +3923,6 @@ namespace WindowDockHub
                 {
                     DisposeWebPane(st);
                 }
-                if (st.WeChatPane != null)
-                {
-                    DisposeWeChatPane(st);
-                }
                 if (st.LooseHwnd != IntPtr.Zero && NativeMethods.IsWindow(st.LooseHwnd))
                 {
                     NativeMethods.ShowWindow(st.LooseHwnd, NativeMethods.SW_SHOW);
@@ -3521,10 +3952,6 @@ namespace WindowDockHub
                 if (st.WebPane != null)
                 {
                     DisposeWebPane(st);
-                }
-                if (st.WeChatPane != null)
-                {
-                    DisposeWeChatPane(st);
                 }
                 if (st.Config.IsWebView || string.IsNullOrEmpty(st.Config.ProcessName)) continue;
                 List<WindowInfo> wins = EnumerateAppWindows(st.Config.ProcessName);
@@ -3621,7 +4048,6 @@ namespace WindowDockHub
                     _apps[i].Pane = null;
                 }
                 if (_apps[i].WebPane != null) DisposeWebPane(_apps[i]);
-                if (_apps[i].WeChatPane != null) DisposeWeChatPane(_apps[i]);
             }
             try { TrayConsolidator.RestoreAll(); } catch { }
         }

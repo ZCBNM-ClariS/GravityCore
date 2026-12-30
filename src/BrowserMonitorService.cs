@@ -96,6 +96,8 @@ namespace WindowDockHub
         private readonly Dictionary<string, BrowserAppMetrics> _metrics = new Dictionary<string, BrowserAppMetrics>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> _lastTitleUnread = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, long> _crdownloadPrevBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _lastActiveUrlByApp = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _lastActiveTitleByApp = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         private Timer _pollTimer;
         private HttpListener _listener;
@@ -421,9 +423,27 @@ namespace WindowDockHub
             }
             if (!string.IsNullOrEmpty(p.ActiveUrl) || !string.IsNullOrEmpty(p.ActiveTitle))
             {
+                lock (_lock)
+                {
+                    if (!string.IsNullOrEmpty(p.ActiveUrl)) _lastActiveUrlByApp[appId] = p.ActiveUrl;
+                    if (!string.IsNullOrEmpty(p.ActiveTitle)) _lastActiveTitleByApp[appId] = p.ActiveTitle;
+                }
                 Action<string, string, string, bool> navH = BrowserNavigationObserved;
                 if (navH != null) navH(appId, p.ActiveUrl ?? string.Empty, p.ActiveTitle ?? string.Empty, p.TabCreated);
             }
+        }
+
+        public bool GetLastActiveTabInfo(string appId, out string url, out string title)
+        {
+            url = string.Empty;
+            title = string.Empty;
+            if (string.IsNullOrEmpty(appId)) return false;
+            lock (_lock)
+            {
+                _lastActiveUrlByApp.TryGetValue(appId, out url);
+                _lastActiveTitleByApp.TryGetValue(appId, out title);
+            }
+            return !string.IsNullOrEmpty(url);
         }
 
         private ManagedAppState FindMatchingBrowserApp(string browserHint)

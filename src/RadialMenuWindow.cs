@@ -190,8 +190,8 @@ namespace WindowDockHub
                 TextBlock tb = new TextBlock();
                 string nm = (st != null && st.Config != null) ? st.Config.Name : "?";
                 tb.Text = string.IsNullOrEmpty(nm) ? "?" : nm.Substring(0, 1);
-                tb.FontSize = 11;
-                tb.FontWeight = FontWeights.Bold;
+                tb.FontSize = 13;
+                tb.FontWeight = FontWeights.Medium;
                 tb.Foreground = Brushes.White;
                 tb.HorizontalAlignment = HorizontalAlignment.Center;
                 tb.VerticalAlignment = VerticalAlignment.Center;

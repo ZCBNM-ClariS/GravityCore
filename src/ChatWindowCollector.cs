@@ -28,7 +28,7 @@ namespace WindowDockHub
         private readonly Action<string, bool> _switchToApp;
         private readonly Action _layoutPanes;
 
-        private readonly AgentWeChatClient _agentClient;
+        private readonly WeChatDecryptClient _decryptClient;
         private readonly SchedulePackager _packager;
         private readonly StatusHeartbeatMailer _heartbeatMailer;
         private readonly MailCommandListener _mailCommandListener;
@@ -43,8 +43,7 @@ namespace WindowDockHub
 
         public event Action<SchedulePromptEventArgs> SchedulePromptRequested;
         public event Action<MailToastEventArgs> MailResultToastRequested;
-        public event Action<AgentWeChatStatusSnapshot> AgentWeChatStatusChanged;
-        public event Action<string, AgentWeChatPreviewMessage> LiveMessageReceived;
+        public event Action<WeChatDecryptStatusSnapshot> WeChatDecryptStatusChanged;
         public event Action UnreadStateChanged;
 
         public ChatWindowCollector(
@@ -66,23 +65,18 @@ namespace WindowDockHub
             _switchToApp = switchToApp;
             _layoutPanes = layoutPanes;
 
-            _agentClient = new AgentWeChatClient(getConfig);
-            _agentClient.MessageCaptured += OnAgentMessageCaptured;
-            _agentClient.LiveMessageReceived += delegate(string appId, AgentWeChatPreviewMessage pm)
+            _decryptClient = new WeChatDecryptClient(getConfig, getState, resolveWindowRole);
+            _decryptClient.MessageCaptured += OnAgentMessageCaptured;
+            _decryptClient.ConnectionStateChanged += delegate(WeChatDecryptStatusSnapshot snap)
             {
-                Action<string, AgentWeChatPreviewMessage> h = LiveMessageReceived;
-                if (h != null) h(appId, pm);
-            };
-            _agentClient.ConnectionStateChanged += delegate(AgentWeChatStatusSnapshot snap)
-            {
-                Action<AgentWeChatStatusSnapshot> h = AgentWeChatStatusChanged;
+                Action<WeChatDecryptStatusSnapshot> h = WeChatDecryptStatusChanged;
                 if (h != null) h(snap);
             };
 
             _packager = new SchedulePackager(getConfig, getState);
-            _heartbeatMailer = new StatusHeartbeatMailer(getConfig, getState, _agentClient.GetLastActivityLocal, delegate()
+            _heartbeatMailer = new StatusHeartbeatMailer(getConfig, getState, _decryptClient.GetLastActivityLocal, delegate()
             {
-                return _agentClient.IsConnected;
+                return _decryptClient.IsConnected;
             });
             _mailCommandListener = new MailCommandListener(
                 getConfig,
@@ -92,11 +86,11 @@ namespace WindowDockHub
                     return _packager.TriggerManualPackAsync(appId, fallbackRecipient, suppressToasts);
                 });
 
-            _agentClient.ErrorOccurred += delegate(string key, string err)
+            _decryptClient.ErrorOccurred += delegate(string key, string err)
             {
                 _heartbeatMailer.NotifyError(key, err);
             };
-            _agentClient.Recovered += delegate(string key)
+            _decryptClient.Recovered += delegate(string key)
             {
                 _heartbeatMailer.ClearError(key);
             };
@@ -127,9 +121,9 @@ namespace WindowDockHub
             SyncWithConfig();
         }
 
-        public AgentWeChatStatusSnapshot GetAgentWeChatStatus()
+        public WeChatDecryptStatusSnapshot GetWeChatDecryptStatus()
         {
-            return _agentClient.GetStatusSnapshot();
+            return _decryptClient.GetStatusSnapshot();
         }
 
         public void SyncWithConfig()
@@ -173,7 +167,7 @@ namespace WindowDockHub
                 if (unreadHandler != null) unreadHandler();
             }
 
-            _agentClient.SyncWithConfig();
+            _decryptClient.SyncWithConfig();
             _packager.SyncTimer(masterOn && anySchedules);
             _heartbeatMailer.SyncWithConfig();
             _mailCommandListener.SyncWithConfig();
@@ -413,7 +407,7 @@ namespace WindowDockHub
             _mailCommandListener.Dispose();
             _heartbeatMailer.Dispose();
             _packager.Dispose();
-            _agentClient.Dispose();
+            _decryptClient.Dispose();
         }
     }
 }

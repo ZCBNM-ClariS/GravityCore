@@ -15,7 +15,7 @@ namespace WindowDockHub
         private readonly StackPanel _appsPanel;
 
         public SplitPickerDialog(WindowDockManager manager, bool assignLeft)
-            : base(L.T("split.picker_title"), 460, 500, manager.IsDarkTheme, !manager.IsLowOverheadMode)
+            : base(L.T("split.picker_title"), 510, 540, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _assignLeft = assignLeft;
@@ -26,23 +26,93 @@ namespace WindowDockHub
 
             StackPanel root = new StackPanel();
 
-            // Top: Split Presets section (no permanent sidebar button!)
+            // Top: Chrome tab split quick actions (Scheme A + B)
+            ManagedAppState primaryChrome = _manager.FindPrimaryChromeApp();
+            List<WindowInfo> standaloneChromes = _manager.EnumerateStandaloneChromeWindows();
+            if (primaryChrome != null || standaloneChromes.Count > 0)
+            {
+                TextBlock cLbl = new TextBlock();
+                cLbl.Text = L.T("split.chrome_sec_header");
+                cLbl.FontSize = 14.5;
+                cLbl.FontWeight = FontWeights.Medium;
+                cLbl.Foreground = Palette.Minor;
+                cLbl.Margin = new Thickness(0, 0, 0, 8);
+                root.Children.Add(cLbl);
+
+                StackPanel chromePanel = new StackPanel();
+                chromePanel.Margin = new Thickness(0, 0, 0, 14);
+
+                if (primaryChrome != null)
+                {
+                    Button extractBtn = UiFactory.PillButton(L.T("split.chrome_extract_btn"), Palette, true, false);
+                    extractBtn.Height = 34;
+                    extractBtn.FontSize = 14;
+                    extractBtn.HorizontalAlignment = HorizontalAlignment.Left;
+                    extractBtn.Margin = new Thickness(0, 0, 0, standaloneChromes.Count > 0 ? 8 : 0);
+                    string cid = primaryChrome.Config.Id;
+                    extractBtn.Click += delegate(object s, RoutedEventArgs e)
+                    {
+                        _manager.ExtractChromeTabToSplitAsync(cid, _assignLeft);
+                        Close();
+                    };
+                    chromePanel.Children.Add(extractBtn);
+                }
+
+                if (standaloneChromes.Count > 0)
+                {
+                    TextBlock sh = new TextBlock();
+                    sh.Text = L.T("split.chrome_standalone_hint");
+                    sh.FontSize = 12.6;
+                    sh.Foreground = Palette.Minor;
+                    sh.Margin = new Thickness(0, 0, 0, 6);
+                    chromePanel.Children.Add(sh);
+
+                    for (int i = 0; i < standaloneChromes.Count; i++)
+                    {
+                        WindowInfo wi = standaloneChromes[i];
+                        Border wcard = new Border();
+                        wcard.Background = Palette.Muted;
+                        wcard.BorderBrush = Palette.Divider;
+                        wcard.BorderThickness = new Thickness(1);
+                        wcard.CornerRadius = new CornerRadius(10);
+                        wcard.Padding = new Thickness(10, 7, 10, 7);
+                        wcard.Margin = new Thickness(0, 0, 0, 5);
+                        wcard.Cursor = System.Windows.Input.Cursors.Hand;
+                        TextBlock wt = new TextBlock();
+                        wt.Text = string.IsNullOrEmpty(wi.Title) ? "Chrome 窗口" : wi.Title;
+                        wt.FontSize = 14;
+                        wt.Foreground = Palette.Ink;
+                        wt.TextTrimming = TextTrimming.CharacterEllipsis;
+                        wcard.Child = wt;
+                        WindowInfo capWi = wi;
+                        wcard.MouseLeftButtonUp += delegate(object s, System.Windows.Input.MouseButtonEventArgs e)
+                        {
+                            _manager.SnapStandaloneChromeWindowToSplit(capWi.Hwnd, capWi.Title, _assignLeft);
+                            Close();
+                        };
+                        chromePanel.Children.Add(wcard);
+                    }
+                }
+                root.Children.Add(chromePanel);
+            }
+
+            // Split Presets section (no permanent sidebar button!)
             DockPanel presetHdr = new DockPanel();
             presetHdr.LastChildFill = false;
             presetHdr.Margin = new Thickness(0, 0, 0, 8);
 
             TextBlock pLbl = new TextBlock();
             pLbl.Text = L.T("split.presets_header");
-            pLbl.FontSize = 12.5;
-            pLbl.FontWeight = FontWeights.SemiBold;
+            pLbl.FontSize = 14.5;
+            pLbl.FontWeight = FontWeights.Medium;
             pLbl.Foreground = Palette.Minor;
             pLbl.VerticalAlignment = VerticalAlignment.Center;
             DockPanel.SetDock(pLbl, Dock.Left);
             presetHdr.Children.Add(pLbl);
 
             Button savePresetBtn = UiFactory.PillButton(L.T("split.save_preset_btn"), Palette, false, false);
-            savePresetBtn.Height = 28;
-            savePresetBtn.FontSize = 11.5;
+            savePresetBtn.Height = 32;
+            savePresetBtn.FontSize = 13.5;
             savePresetBtn.Click += OnSaveCurrentPreset;
             DockPanel.SetDock(savePresetBtn, Dock.Right);
             presetHdr.Children.Add(savePresetBtn);
@@ -56,8 +126,8 @@ namespace WindowDockHub
             // Bottom: Individual apps list
             TextBlock aLbl = new TextBlock();
             aLbl.Text = L.T("split.single_apps_header");
-            aLbl.FontSize = 12.5;
-            aLbl.FontWeight = FontWeights.SemiBold;
+            aLbl.FontSize = 14.5;
+            aLbl.FontWeight = FontWeights.Medium;
             aLbl.Foreground = Palette.Minor;
             aLbl.Margin = new Thickness(0, 0, 0, 8);
             root.Children.Add(aLbl);
@@ -86,7 +156,7 @@ namespace WindowDockHub
                 emptyCard.Padding = new Thickness(12, 10, 12, 10);
                 TextBlock t = new TextBlock();
                 t.Text = L.T("tray.no_presets");
-                t.FontSize = 12;
+                t.FontSize = 14;
                 t.Foreground = Palette.Minor;
                 emptyCard.Child = t;
                 _presetsPanel.Children.Add(emptyCard);
@@ -110,8 +180,8 @@ namespace WindowDockHub
                 row.LastChildFill = true;
 
                 Button delBtn = UiFactory.PillButton(L.T("common.delete"), Palette, false, true);
-                delBtn.Height = 26;
-                delBtn.FontSize = 11;
+                delBtn.Height = 30;
+                delBtn.FontSize = 13;
                 string pid = pr.Id;
                 delBtn.Click += delegate(object s, RoutedEventArgs e)
                 {
@@ -122,8 +192,8 @@ namespace WindowDockHub
                 row.Children.Add(delBtn);
 
                 Button applyBtn = UiFactory.PillButton(L.T("common.ok"), Palette, true, false);
-                applyBtn.Height = 26;
-                applyBtn.FontSize = 11;
+                applyBtn.Height = 30;
+                applyBtn.FontSize = 13;
                 applyBtn.Margin = new Thickness(0, 0, 6, 0);
                 SplitPresetConfig cap = pr;
                 applyBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -137,15 +207,15 @@ namespace WindowDockHub
                 StackPanel texts = new StackPanel();
                 TextBlock nm = new TextBlock();
                 nm.Text = pr.Name;
-                nm.FontSize = 13;
-                nm.FontWeight = FontWeights.SemiBold;
+                nm.FontSize = 15;
+                nm.FontWeight = FontWeights.Medium;
                 nm.Foreground = Palette.Ink;
                 texts.Children.Add(nm);
 
                 int leftPct = (int)Math.Round(pr.SplitRatio * 100);
                 TextBlock desc = new TextBlock();
                 desc.Text = string.Format("{0}% / {1}%", leftPct, 100 - leftPct);
-                desc.FontSize = 11;
+                desc.FontSize = 13;
                 desc.Foreground = Palette.Minor;
                 texts.Children.Add(desc);
                 row.Children.Add(texts);
@@ -162,7 +232,7 @@ namespace WindowDockHub
             for (int i = 0; i < apps.Count; i++)
             {
                 ManagedAppState st = apps[i];
-                if (st == null || st.Config == null || !st.Config.Enabled) continue;
+                if (st == null || st.Config == null || !st.Config.Enabled || st.Config.IsEphemeralSplit) continue;
 
                 Border card = new Border();
                 card.Background = Palette.Muted;
@@ -185,7 +255,7 @@ namespace WindowDockHub
 
                 TextBlock nm = new TextBlock();
                 nm.Text = st.Config.Name;
-                nm.FontSize = 13;
+                nm.FontSize = 15;
                 nm.Foreground = Palette.Ink;
                 nm.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(nm);

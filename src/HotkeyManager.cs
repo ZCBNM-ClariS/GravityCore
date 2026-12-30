@@ -133,8 +133,14 @@ namespace WindowDockHub
 
         private bool IsAltPressed()
         {
-            if (_altDown) return true;
-            return (NativeMethods.GetAsyncKeyState(NativeMethods.VK_MENU) & 0x8000) != 0;
+            bool physicalDown = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_MENU) & 0x8000) != 0;
+            if (!physicalDown)
+            {
+                // Auto-heal stale _altDown flag if WM_KEYUP was dropped (e.g. UAC / lock screen / focus switch)
+                _altDown = false;
+                return false;
+            }
+            return true;
         }
 
         private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)

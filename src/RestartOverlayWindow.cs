@@ -73,8 +73,8 @@ namespace WindowDockHub
 
             TextBlock title = new TextBlock();
             title.Text = L.F("restart.title", appName ?? string.Empty);
-            title.FontSize = 15;
-            title.FontWeight = FontWeights.SemiBold;
+            title.FontSize = 17;
+            title.FontWeight = FontWeights.Medium;
             title.Foreground = Brushes.White;
             title.HorizontalAlignment = HorizontalAlignment.Center;
             title.Margin = new Thickness(0, 16, 0, 4);
@@ -82,7 +82,7 @@ namespace WindowDockHub
 
             TextBlock sub = new TextBlock();
             sub.Text = L.T("restart.subtitle");
-            sub.FontSize = 12;
+            sub.FontSize = 14;
             sub.Foreground = new SolidColorBrush(Color.FromArgb(180, 203, 213, 225));
             sub.HorizontalAlignment = HorizontalAlignment.Center;
             center.Children.Add(sub);

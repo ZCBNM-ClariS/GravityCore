@@ -14,15 +14,15 @@ namespace WindowDockHub
 {
     public static class UiFonts
     {
-        public const string FallbackChain = "LXGW WenKai Screen, LXGW WenKai, Microsoft YaHei UI, Segoe UI";
-        public const double TitleSize = 18.5;
-        public const double PageTitleSize = 16.0;
-        public const double SectionSize = 13.5;
-        public const double BodySize = 13.0;
-        public const double SubSize = 12.0;
-        public const double CaptionSize = 11.5;
-        public const double BodyLineHeight = 20.0;
-        public const double SubLineHeight = 18.5;
+        public const string FallbackChain = "LXGW WenKai Lite, LXGW WenKai Screen, LXGW WenKai, Microsoft YaHei UI, Segoe UI";
+        public const double TitleSize = 20.5;
+        public const double PageTitleSize = 18.0;
+        public const double SectionSize = 15.5;
+        public const double BodySize = 15.0;
+        public const double SubSize = 14.0;
+        public const double CaptionSize = 13.5;
+        public const double BodyLineHeight = 23.0;
+        public const double SubLineHeight = 21.5;
 
         private static readonly object _sync = new object();
         private static bool _initialized;
@@ -50,8 +50,14 @@ namespace WindowDockHub
         public static void ApplyTextOptions(DependencyObject target)
         {
             if (target == null) return;
-            TextOptions.SetTextRenderingMode(target, TextRenderingMode.ClearType);
-            TextOptions.SetTextFormattingMode(target, TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(target, TextRenderingMode.Grayscale);
+            TextOptions.SetTextFormattingMode(target, TextFormattingMode.Display);
+            FrameworkElement fe = target as FrameworkElement;
+            if (fe != null)
+            {
+                fe.UseLayoutRounding = true;
+                fe.SnapsToDevicePixels = true;
+            }
         }
 
         private static void EnsureInitialized()
@@ -66,8 +72,10 @@ namespace WindowDockHub
                 {
                     string baseDir = AppDomain.CurrentDomain.BaseDirectory;
                     string fontsDir = System.IO.Path.Combine(baseDir, "Fonts");
-                    string ttfPath = System.IO.Path.Combine(fontsDir, "LXGWWenKaiScreen.ttf");
-                    if (System.IO.File.Exists(ttfPath))
+                    string ttfRegular = System.IO.Path.Combine(fontsDir, "LXGWWenKaiLite-Regular.ttf");
+                    string ttfMedium = System.IO.Path.Combine(fontsDir, "LXGWWenKaiLite-Medium.ttf");
+                    string ttfLegacy = System.IO.Path.Combine(fontsDir, "LXGWWenKaiScreen.ttf");
+                    if (System.IO.File.Exists(ttfRegular) || System.IO.File.Exists(ttfMedium) || System.IO.File.Exists(ttfLegacy))
                     {
                         string dirWithSlash = fontsDir.TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
                         Uri dirUri = new Uri(dirWithSlash, UriKind.Absolute);
@@ -79,13 +87,17 @@ namespace WindowDockHub
                             string candidate = (hashIdx >= 0 && hashIdx + 1 < src.Length) ? src.Substring(hashIdx + 1) : src;
                             if (!string.IsNullOrWhiteSpace(candidate))
                             {
-                                detectedName = candidate.Trim();
-                                if (detectedName.IndexOf("WenKai", StringComparison.OrdinalIgnoreCase) >= 0)
+                                string trimmed = candidate.Trim();
+                                if (trimmed.IndexOf("WenKai Lite", StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    detectedName = trimmed;
                                     break;
+                                }
+                                if (detectedName == null) detectedName = trimmed;
                             }
                         }
                         if (string.IsNullOrEmpty(detectedName))
-                            detectedName = "LXGW WenKai Screen";
+                            detectedName = "LXGW WenKai Lite";
 
                         string chain = "./#" + detectedName + ", " + FallbackChain;
                         family = new FontFamily(dirUri, chain);
@@ -1367,12 +1379,12 @@ namespace WindowDockHub
             Button btn = new Button();
             btn.Content = text;
             btn.FontFamily = UiFonts.Primary;
-            btn.FontSize = 13.0;
-            btn.FontWeight = FontWeights.SemiBold;
+            btn.FontSize = 15;
+            btn.FontWeight = FontWeights.Medium;
             btn.Padding = new Thickness(16, 0, 16, 0);
             btn.HorizontalContentAlignment = HorizontalAlignment.Center;
             btn.VerticalContentAlignment = VerticalAlignment.Center;
-            btn.Height = 36;
+            btn.Height = 38;
             btn.Cursor = Cursors.Hand;
 
             if (primary)
@@ -1410,12 +1422,12 @@ namespace WindowDockHub
             Button btn = new Button();
             btn.Content = text;
             btn.FontFamily = UiFonts.Primary;
-            btn.FontSize = 12.8;
-            btn.FontWeight = FontWeights.SemiBold;
+            btn.FontSize = 14.8;
+            btn.FontWeight = FontWeights.Medium;
             btn.Padding = new Thickness(12, 0, 12, 0);
             btn.HorizontalContentAlignment = HorizontalAlignment.Center;
             btn.VerticalContentAlignment = VerticalAlignment.Center;
-            btn.Height = 32;
+            btn.Height = 34;
             btn.Cursor = Cursors.Hand;
             btn.BorderThickness = new Thickness(0);
             btn.Background = Brushes.Transparent;
@@ -1654,6 +1666,7 @@ namespace WindowDockHub
 
   <Style TargetType=""{x:Type TextBox}"">
     <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
+    <Setter Property=""FontSize"" Value=""14.5""/>
     <Setter Property=""Background"" Value=""__INPUT_BG__""/>
     <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
     <Setter Property=""BorderBrush"" Value=""__INPUT_BORDER__""/>
@@ -1687,6 +1700,7 @@ namespace WindowDockHub
 
   <Style TargetType=""{x:Type PasswordBox}"">
     <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
+    <Setter Property=""FontSize"" Value=""14.5""/>
     <Setter Property=""Background"" Value=""__INPUT_BG__""/>
     <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
     <Setter Property=""BorderBrush"" Value=""__INPUT_BORDER__""/>
@@ -1764,9 +1778,10 @@ namespace WindowDockHub
 
   <Style TargetType=""{x:Type ComboBoxItem}"">
     <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
+    <Setter Property=""FontSize"" Value=""14.5""/>
     <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
     <Setter Property=""Background"" Value=""Transparent""/>
-    <Setter Property=""Padding"" Value=""10,7""/>
+    <Setter Property=""Padding"" Value=""10,8""/>
     <Setter Property=""Margin"" Value=""4,1.5""/>
     <Setter Property=""VerticalContentAlignment"" Value=""Center""/>
     <Setter Property=""Cursor"" Value=""Hand""/>
@@ -1796,6 +1811,7 @@ namespace WindowDockHub
 
   <Style TargetType=""{x:Type ComboBox}"">
     <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
+    <Setter Property=""FontSize"" Value=""14.5""/>
     <Setter Property=""Background"" Value=""__INPUT_BG__""/>
     <Setter Property=""Foreground"" Value=""__INPUT_FG__""/>
     <Setter Property=""BorderBrush"" Value=""__INPUT_BORDER__""/>
@@ -2017,14 +2033,14 @@ namespace WindowDockHub
     <Setter Property=""Template"">
       <Setter.Value>
         <ControlTemplate TargetType=""{x:Type ToolTip}"">
-          <Border Margin=""8"" CornerRadius=""6"" Background=""__BG__"" BorderBrush=""__BORDER__"" BorderThickness=""1"" Padding=""11,7"">
+          <Border Margin=""8"" CornerRadius=""6"" Background=""__BG__"" BorderBrush=""__BORDER__"" BorderThickness=""1"" Padding=""12,8"">
             __EFFECT__
             <ContentPresenter>
               <ContentPresenter.Resources>
                 <Style TargetType=""{x:Type TextBlock}"">
                   <Setter Property=""Foreground"" Value=""__FG__""/>
-                  <Setter Property=""FontSize"" Value=""12.5""/>
-                  <Setter Property=""LineHeight"" Value=""18""/>
+                  <Setter Property=""FontSize"" Value=""14.5""/>
+                  <Setter Property=""LineHeight"" Value=""21""/>
                   <Setter Property=""FontWeight"" Value=""Normal""/>
                   <Setter Property=""FontFamily"" Value=""__FONT_FAMILY__""/>
                 </Style>
@@ -2173,8 +2189,8 @@ namespace WindowDockHub
 
             Border outer = new Border();
             outer.Margin = new Thickness(12);
-            outer.MinWidth = 224;
-            outer.MaxWidth = 300;
+            outer.MinWidth = 252;
+            outer.MaxWidth = 348;
             outer.Background = subBg;
             outer.CornerRadius = new CornerRadius(12);
             outer.BorderBrush = subBorder;
@@ -2200,8 +2216,8 @@ namespace WindowDockHub
                     hdr.Margin = new Thickness(10, 6, 10, 5);
                     TextBlock t1 = new TextBlock();
                     t1.Text = entry.Label;
-                    t1.FontSize = 13.5;
-                    t1.FontWeight = FontWeights.SemiBold;
+                    t1.FontSize = 15.5;
+                    t1.FontWeight = FontWeights.Medium;
                     t1.Foreground = p.Ink;
                     t1.TextTrimming = TextTrimming.CharacterEllipsis;
                     hdr.Children.Add(t1);
@@ -2209,7 +2225,7 @@ namespace WindowDockHub
                     {
                         TextBlock t2 = new TextBlock();
                         t2.Text = entry.Subtitle;
-                        t2.FontSize = 11.5;
+                        t2.FontSize = 13.5;
                         t2.Foreground = p.Minor;
                         t2.Margin = new Thickness(0, 2, 0, 0);
                         t2.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -2224,7 +2240,7 @@ namespace WindowDockHub
 
                     Border row = new Border();
                     row.CornerRadius = new CornerRadius(8);
-                    row.Padding = new Thickness(10, 7, 10, 7);
+                    row.Padding = new Thickness(10, 8, 10, 8);
                     row.Background = Brushes.Transparent;
                     row.Cursor = disabled ? Cursors.Arrow : Cursors.Hand;
                     row.Opacity = disabled ? 0.42 : 1.0;
@@ -2281,7 +2297,7 @@ namespace WindowDockHub
 
                     TextBlock lbl = new TextBlock();
                     lbl.Text = entry.Label;
-                    lbl.FontSize = 13;
+                    lbl.FontSize = 15;
                     lbl.Foreground = entry.IsDanger ? dangerBrush : p.Ink;
                     lbl.TextTrimming = TextTrimming.CharacterEllipsis;
                     lbl.VerticalAlignment = VerticalAlignment.Center;
@@ -2506,8 +2522,8 @@ namespace WindowDockHub
             _pill = new Border();
             _pill.Margin = new Thickness(12);
             _pill.CornerRadius = new CornerRadius(12);
-            _pill.Padding = new Thickness(16, 9, 16, 9);
-            _pill.MaxWidth = 540;
+            _pill.Padding = new Thickness(18, 10, 18, 10);
+            _pill.MaxWidth = 580;
             _pill.Background = p.IsDark
                 ? new SolidColorBrush(Color.FromArgb(232, 32, 35, 44))
                 : new SolidColorBrush(Color.FromArgb(245, 255, 255, 255));
@@ -2528,9 +2544,9 @@ namespace WindowDockHub
             }
 
             _text = new TextBlock();
-            _text.FontSize = 12.8;
-            _text.LineHeight = 19;
-            _text.FontWeight = FontWeights.SemiBold;
+            _text.FontSize = 14.8;
+            _text.LineHeight = 22;
+            _text.FontWeight = FontWeights.Medium;
             _text.Foreground = p.IsDark ? UiPalette.Brush("#F3F4F6") : UiPalette.Brush("#1E293B");
             _text.TextWrapping = TextWrapping.Wrap;
             _text.TextAlignment = TextAlignment.Center;
@@ -2942,8 +2958,8 @@ namespace WindowDockHub
         private Border CreateOption(string label, UIElement icon, bool active, UiPalette p, Action onClick)
         {
             Border b = new Border();
-            b.Width = 72;
-            b.Height = 58;
+            b.Width = 80;
+            b.Height = 64;
             b.CornerRadius = new CornerRadius(10);
             b.Cursor = Cursors.Hand;
             b.Background = active ? p.ActiveCardTint : Brushes.Transparent;
@@ -2964,8 +2980,8 @@ namespace WindowDockHub
 
             TextBlock tb = new TextBlock();
             tb.Text = label;
-            tb.FontSize = 11.5;
-            tb.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            tb.FontSize = 13.5;
+            tb.FontWeight = active ? FontWeights.Medium : FontWeights.Normal;
             tb.Foreground = active ? p.Indicator : p.Ink;
             tb.HorizontalAlignment = HorizontalAlignment.Center;
             sp.Children.Add(tb);
@@ -2989,8 +3005,8 @@ namespace WindowDockHub
 
         public void PositionAboveAnchor(Rect anchorScreenDip)
         {
-            double w = 172;
-            double h = 84;
+            double w = 196;
+            double h = 96;
             Left = anchorScreenDip.Left + (anchorScreenDip.Width - w) / 2.0;
             Top = anchorScreenDip.Top - h + 6;
             Rect wa = SystemParameters.WorkArea;
@@ -3060,7 +3076,7 @@ namespace WindowDockHub
 
             _card = new Border();
             _card.Margin = new Thickness(12);
-            _card.Width = 304;
+            _card.Width = 336;
             _card.Padding = new Thickness(10, 10, 10, 8);
             _card.CornerRadius = new CornerRadius(14);
             _card.Background = palette.IsDark ? UiPalette.BrushA("#24262C", 0.96) : UiPalette.BrushA("#FFFFFF", 0.98);
@@ -3082,8 +3098,8 @@ namespace WindowDockHub
             countBadge.VerticalAlignment = VerticalAlignment.Center;
             TextBlock cbTxt = new TextBlock();
             cbTxt.Text = string.Format("已整合 {0} 项", apps.Count);
-            cbTxt.FontSize = 10.5;
-            cbTxt.FontWeight = FontWeights.SemiBold;
+            cbTxt.FontSize = 12.5;
+            cbTxt.FontWeight = FontWeights.Medium;
             cbTxt.Foreground = palette.Indicator;
             countBadge.Child = cbTxt;
             DockPanel.SetDock(countBadge, Dock.Right);
@@ -3091,8 +3107,8 @@ namespace WindowDockHub
 
             TextBlock title = new TextBlock();
             title.Text = "引力核 · 快捷控制";
-            title.FontSize = 13;
-            title.FontWeight = FontWeights.Bold;
+            title.FontSize = 15;
+            title.FontWeight = FontWeights.Medium;
             title.Foreground = palette.Ink;
             title.VerticalAlignment = VerticalAlignment.Center;
             header.Children.Add(title);
@@ -3213,15 +3229,15 @@ namespace WindowDockHub
                 textSp.VerticalAlignment = VerticalAlignment.Center;
                 TextBlock nameTb = new TextBlock();
                 nameTb.Text = item.Name;
-                nameTb.FontSize = 12.5;
-                nameTb.FontWeight = item.IsActive ? FontWeights.Bold : FontWeights.SemiBold;
+                nameTb.FontSize = 14.5;
+                nameTb.FontWeight = item.IsActive ? FontWeights.Medium : FontWeights.Medium;
                 nameTb.Foreground = palette.Ink;
                 nameTb.TextTrimming = TextTrimming.CharacterEllipsis;
                 textSp.Children.Add(nameTb);
 
                 TextBlock subTb = new TextBlock();
                 subTb.Text = item.StatusText;
-                subTb.FontSize = 10.5;
+                subTb.FontSize = 12.5;
                 subTb.Foreground = palette.Minor;
                 subTb.TextTrimming = TextTrimming.CharacterEllipsis;
                 textSp.Children.Add(subTb);
@@ -3266,7 +3282,7 @@ namespace WindowDockHub
 
             Button mainBtn = UiFactory.LinkPillButton("显示主窗口", palette);
             mainBtn.Height = 28;
-            mainBtn.FontSize = 12;
+            mainBtn.FontSize = 14;
             mainBtn.Padding = new Thickness(10, 4, 10, 4);
             mainBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -3278,7 +3294,7 @@ namespace WindowDockHub
 
             Button setBtn = UiFactory.LinkPillButton("设置", palette);
             setBtn.Height = 28;
-            setBtn.FontSize = 12;
+            setBtn.FontSize = 14;
             setBtn.Padding = new Thickness(10, 4, 10, 4);
             setBtn.HorizontalAlignment = HorizontalAlignment.Right;
             setBtn.Click += delegate(object s, RoutedEventArgs e)

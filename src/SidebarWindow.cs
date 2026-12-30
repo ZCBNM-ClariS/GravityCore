@@ -386,8 +386,8 @@ namespace WindowDockHub
 
             _railTitleBlock = new TextBlock();
             _railTitleBlock.Text = L.T("app.name");
-            _railTitleBlock.FontSize = 15.5;
-            _railTitleBlock.FontWeight = FontWeights.Bold;
+            _railTitleBlock.FontSize = 17.5;
+            _railTitleBlock.FontWeight = FontWeights.Medium;
             _railTitleBlock.Foreground = _palette.Ink;
             _railTitleBlock.VerticalAlignment = VerticalAlignment.Center;
             _brandPanel.Children.Add(_railTitleBlock);
@@ -460,11 +460,11 @@ namespace WindowDockHub
             _splitBtn.Visibility = Visibility.Collapsed; // v1.1.0: removed legacy split button
             bottom.Children.Add(_splitBtn);
 
-            _dndBtn = CreateRailActionButton(null, L.T("sidebar.dnd_off_tip"), 40);
+            _dndBtn = CreateRailActionButton(null, L.T("sidebar.dnd_off_tip"), 42);
             _dndBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.SetDoNotDisturb(!_manager.Config.DoNotDisturb); };
             bottom.Children.Add(_dndBtn);
 
-            _maxBtn = CreateRailActionButton(null, "全屏显示 / 还原窗口", 40);
+            _maxBtn = CreateRailActionButton(null, "全屏显示 / 还原窗口", 42);
             _maxBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.ToggleImmersiveFullscreen(); };
             _maxBtn.MouseEnter += delegate(object s, MouseEventArgs e)
             {
@@ -476,7 +476,7 @@ namespace WindowDockHub
             };
             bottom.Children.Add(_maxBtn);
 
-            _drawerBtn = CreateRailActionButton(null, L.T("drawer.tooltip"), 40);
+            _drawerBtn = CreateRailActionButton(null, L.T("drawer.tooltip"), 42);
             _drawerBtn.Click += delegate(object s, RoutedEventArgs e) { ToggleDrawerPopup(); };
             bottom.Children.Add(_drawerBtn);
 
@@ -486,7 +486,7 @@ namespace WindowDockHub
             _botDivider.Background = _palette.Divider;
             bottom.Children.Add(_botDivider);
 
-            _settingsBtn = CreateRailActionButton(null, "设置与管理", 40);
+            _settingsBtn = CreateRailActionButton(null, "设置与管理", 42);
             _settingsBtn.Click += delegate(object s, RoutedEventArgs e) { OpenSettingsDialog(); };
             _settingsBtn.MouseEnter += delegate(object s, MouseEventArgs e)
             {
@@ -516,14 +516,14 @@ namespace WindowDockHub
             _vacantPanel.HorizontalAlignment = HorizontalAlignment.Center;
             _vacantTitle = new TextBlock();
             _vacantTitle.Text = "正在接入应用窗口…";
-            _vacantTitle.FontSize = 20;
-            _vacantTitle.FontWeight = FontWeights.Bold;
+            _vacantTitle.FontSize = 22;
+            _vacantTitle.FontWeight = FontWeights.Medium;
             _vacantTitle.Foreground = _palette.Ink;
             _vacantTitle.HorizontalAlignment = HorizontalAlignment.Center;
             _vacantPanel.Children.Add(_vacantTitle);
             _vacantSub = new TextBlock();
             _vacantSub.Text = "点击左侧应用图标即可无缝切换，或点「+」添加更多桌面软件。";
-            _vacantSub.FontSize = 13;
+            _vacantSub.FontSize = 15;
             _vacantSub.Foreground = _palette.Minor;
             _vacantSub.Margin = new Thickness(0, 8, 0, 0);
             _vacantSub.HorizontalAlignment = HorizontalAlignment.Center;
@@ -548,8 +548,8 @@ namespace WindowDockHub
             _snapPreviewOverlay.IsHitTestVisible = false;
             _snapPreviewOverlay.Visibility = Visibility.Collapsed;
             TextBlock snapLbl = new TextBlock();
-            snapLbl.FontSize = 16;
-            snapLbl.FontWeight = FontWeights.SemiBold;
+            snapLbl.FontSize = 18;
+            snapLbl.FontWeight = FontWeights.Medium;
             snapLbl.Foreground = Brushes.White;
             snapLbl.HorizontalAlignment = HorizontalAlignment.Center;
             snapLbl.VerticalAlignment = VerticalAlignment.Center;
@@ -652,6 +652,7 @@ namespace WindowDockHub
             btn.BorderThickness = new Thickness(0);
             btn.Cursor = Cursors.Hand;
             btn.ToolTip = tooltip;
+            btn.Focusable = false;
             btn.HorizontalContentAlignment = HorizontalAlignment.Center;
             btn.VerticalContentAlignment = VerticalAlignment.Center;
             btn.Template = UiFactory.PillButtonTemplate(20, _palette.RailHover);
@@ -983,6 +984,7 @@ namespace WindowDockHub
             btn.BorderThickness = new Thickness(0);
             btn.Template = tpl;
             btn.Cursor = Cursors.Hand;
+            btn.Focusable = false;
             btn.ToolTip = L.T(isLeft ? "sidebar.split_left" : "sidebar.split_right");
             btn.Content = isLeft ? VectorIcons.SplitLeftIcon(_palette.Ink, 12) : VectorIcons.SplitRightIcon(_palette.Ink, 12);
             btn.Click += delegate(object s, RoutedEventArgs e)
@@ -1076,7 +1078,7 @@ namespace WindowDockHub
                 bool isActive = (st.Config.Id == _manager.ActiveAppId);
 
                 Border row = new Border();
-                row.Height = expanded ? 62 : 58;
+                row.Height = expanded ? 66 : 58;
                 row.Margin = expanded ? new Thickness(6, 2, 6, 2) : new Thickness(0, 2, 0, 2);
                 row.CornerRadius = new CornerRadius(expanded ? 12 : 0);
                 row.Cursor = Cursors.Hand;
@@ -1168,17 +1170,17 @@ namespace WindowDockHub
 
                     nameTb = new TextBlock();
                     nameTb.Text = st.Config.Name;
-                    nameTb.FontSize = 14;
-                    nameTb.LineHeight = 19;
-                    nameTb.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
+                    nameTb.FontSize = 16;
+                    nameTb.LineHeight = 22;
+                    nameTb.FontWeight = isActive ? FontWeights.Medium : FontWeights.Medium;
                     nameTb.Foreground = _palette.Ink;
                     nameTb.TextTrimming = TextTrimming.CharacterEllipsis;
                     textSp.Children.Add(nameTb);
 
                     statusTb = new TextBlock();
                     statusTb.Text = FormatExpandedSubtitle(st);
-                    statusTb.FontSize = 11.5;
-                    statusTb.LineHeight = 16;
+                    statusTb.FontSize = 13.5;
+                    statusTb.LineHeight = 19;
                     statusTb.Foreground = _palette.Minor;
                     statusTb.Margin = new Thickness(0, 2, 0, 0);
                     statusTb.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -1420,7 +1422,7 @@ namespace WindowDockHub
                             _palette.SidebarBadgeStroke);
                     }
                     if (refs.NameTb != null)
-                        refs.NameTb.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
+                        refs.NameTb.FontWeight = isActive ? FontWeights.Medium : FontWeights.Medium;
                     if (refs.StatusTb != null)
                         refs.StatusTb.Text = FormatExpandedSubtitle(st);
                 }
@@ -1455,8 +1457,8 @@ namespace WindowDockHub
             double animMs = lowOverhead ? 110.0 : 190.0;
             QuinticEase ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
 
-            double rowStride = expanded ? 66.0 : 62.0;
-            double rowH = expanded ? 62.0 : 58.0;
+            double rowStride = expanded ? 70.0 : 62.0;
+            double rowH = expanded ? 66.0 : 58.0;
             double targetY = activeIdx * rowStride + 2.0 + (rowH - _activeSlidePill.Height) / 2.0;
             _activeSlidePill.Background = _palette.Indicator;
             _activeSlidePill.Visibility = Visibility.Visible;
@@ -1535,8 +1537,8 @@ namespace WindowDockHub
             {
                 TextBlock lbl = new TextBlock();
                 lbl.Text = "添加应用";
-                lbl.FontSize = 13.5;
-                lbl.FontWeight = FontWeights.SemiBold;
+                lbl.FontSize = 15.5;
+                lbl.FontWeight = FontWeights.Medium;
                 lbl.Foreground = _palette.RailIcon;
                 lbl.HorizontalAlignment = HorizontalAlignment.Left;
                 lbl.VerticalAlignment = VerticalAlignment.Center;
@@ -1633,8 +1635,8 @@ namespace WindowDockHub
                 TextBlock bt = new TextBlock();
                 bt.Text = unreadTotal > 0 ? (unreadTotal > 99 ? "99+" : unreadTotal.ToString()) : hiddenCount.ToString();
                 bt.FontFamily = UiFonts.Primary;
-                bt.FontSize = 8.6;
-                bt.FontWeight = FontWeights.Bold;
+                bt.FontSize = 9.4;
+                bt.FontWeight = FontWeights.Medium;
                 bt.Foreground = Brushes.White;
                 bt.HorizontalAlignment = HorizontalAlignment.Center;
                 bt.VerticalAlignment = VerticalAlignment.Center;
@@ -1724,8 +1726,8 @@ namespace WindowDockHub
 
                 TextBlock tb = new TextBlock();
                 tb.Text = label;
-                tb.FontSize = 13.2;
-                tb.FontWeight = FontWeights.SemiBold;
+                tb.FontSize = 15.2;
+                tb.FontWeight = FontWeights.Medium;
                 tb.Foreground = textFg;
                 tb.VerticalAlignment = VerticalAlignment.Center;
                 tb.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -1946,7 +1948,6 @@ namespace WindowDockHub
         {
             List<ContextMenuEntry> items = new List<ContextMenuEntry>();
             bool isWeb = st.Config.IsWebView;
-            bool isAgentWx = st.Config.IsAgentWeChat;
             string statusText;
             if (st.IsRestarting) statusText = L.T("status.restarting");
             else if (st.IsEmbedded) statusText = L.T("status.embedded");
@@ -1955,60 +1956,11 @@ namespace WindowDockHub
 
             string sub = isWeb
                 ? (st.IsEmbedded ? (st.Config.WebUrl ?? "内置网页容器") : L.T("status.unconnected"))
-                : (isAgentWx ? L.T("wxpane.readonly_short") : (st.Config.Name + " · " + statusText));
+                : (st.Config.Name + " · " + statusText);
             items.Add(ContextMenuEntry.Header(st.Config.Name, sub));
             items.Add(ContextMenuEntry.Divider());
 
-            if (isAgentWx)
-            {
-                bool masterChatColOn = _manager.Config != null && _manager.Config.ChatCollectionFeatureEnabled;
-                bool collectorOn = masterChatColOn && st.Config.ChatCollector != null && st.Config.ChatCollector.Enabled;
-
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.chat_collector"),
-                    VectorIcons.ArchiveIcon(_palette.Accent, 14),
-                    false,
-                    false,
-                    delegate() { OpenChatCollectorDialog(st.Config); }));
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.pack_now"),
-                    VectorIcons.MailSendIcon(_palette.RailIcon, 14),
-                    false,
-                    !collectorOn,
-                    delegate()
-                    {
-                        if (_manager.ChatCollector != null)
-                        {
-                            System.Threading.Tasks.Task unused = _manager.ChatCollector.TriggerManualPackAsync(st.Config.Id);
-                        }
-                    }));
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.split_left"),
-                    VectorIcons.SplitLeftIcon(_palette.RailIcon, 14),
-                    false,
-                    false,
-                    delegate() { _manager.AssignToSplitSide(st.Config.Id, true); }));
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.split_right"),
-                    VectorIcons.SplitRightIcon(_palette.RailIcon, 14),
-                    false,
-                    false,
-                    delegate() { _manager.AssignToSplitSide(st.Config.Id, false); }));
-                items.Add(ContextMenuEntry.Item(
-                    st.Config.IsHiddenFromSidebar ? L.T("menu.restore_sidebar") : L.T("menu.hide_sidebar"),
-                    st.Config.IsHiddenFromSidebar ? VectorIcons.RestoreSidebarIcon(_palette.Accent, 14) : VectorIcons.EyeOffIcon(_palette.RailIcon, 14),
-                    false,
-                    false,
-                    delegate() { _manager.SetHiddenFromSidebar(st.Config.Id, !st.Config.IsHiddenFromSidebar); }));
-                items.Add(ContextMenuEntry.Divider());
-                items.Add(ContextMenuEntry.Item(
-                    L.T("menu.remove_sidebar"),
-                    VectorIcons.CloseIcon(_palette.Danger),
-                    true,
-                    false,
-                    delegate() { _manager.RemoveAppConfig(st.Config.Id); }));
-            }
-            else if (isWeb)
+            if (isWeb)
             {
                 if (st.IsRunning)
                 {
@@ -2060,6 +2012,15 @@ namespace WindowDockHub
                         delegate() { _manager.OpenWebAppDevTools(st.Config.Id); }));
                 }
                 items.Add(ContextMenuEntry.Divider());
+                items.Add(ContextMenuEntry.Item(
+                    L.T("menu.refresh_ime"),
+                    VectorIcons.RestartIcon(_palette.RailIcon, 14),
+                    false,
+                    delegate()
+                    {
+                        _manager.RefreshAppInputFocus(st.Config.Id);
+                        ShowStatusBanner(L.T("toast.ime_refreshed"));
+                    }));
                 items.Add(ContextMenuEntry.Item("宽屏与设置…", VectorIcons.SettingsGearIcon(_palette.RailIcon), false, delegate() { OpenSettingsDialog(); }));
                 items.Add(ContextMenuEntry.Item("窗口管理", VectorIcons.MenuWindowIcon(_palette.RailIcon), false, delegate() { OpenManageDialog(); }));
                 items.Add(ContextMenuEntry.Divider());
@@ -2084,6 +2045,15 @@ namespace WindowDockHub
                     VectorIcons.MenuLaunchIcon(_palette.Accent),
                     false,
                     delegate() { _manager.AttachOrReconnectApp(st.Config.Id); }));
+                winSub.Add(ContextMenuEntry.Item(
+                    L.T("menu.refresh_ime"),
+                    VectorIcons.RestartIcon(_palette.RailIcon, 14),
+                    false,
+                    delegate()
+                    {
+                        _manager.RefreshAppInputFocus(st.Config.Id);
+                        ShowStatusBanner(L.T("toast.ime_refreshed"));
+                    }));
                 if (role == WindowRole.Chat)
                 {
                     winSub.Add(ContextMenuEntry.Item(
@@ -2191,6 +2161,21 @@ namespace WindowDockHub
                         false,
                         false,
                         delegate() { _manager.AssignToSplitSide(st.Config.Id, false); }));
+                    if (_manager.IsChromeApp(st.Config))
+                    {
+                        items.Add(ContextMenuEntry.Item(
+                            L.T("split.chrome_extract_left"),
+                            VectorIcons.SplitLeftIcon(_palette.Accent, 14),
+                            false,
+                            false,
+                            delegate() { _manager.ExtractChromeTabToSplitAsync(st.Config.Id, true); }));
+                        items.Add(ContextMenuEntry.Item(
+                            L.T("split.chrome_extract_right"),
+                            VectorIcons.SplitRightIcon(_palette.Accent, 14),
+                            false,
+                            false,
+                            delegate() { _manager.ExtractChromeTabToSplitAsync(st.Config.Id, false); }));
+                    }
                     items.Add(ContextMenuEntry.SubMenu(
                         L.T("menu.win_manage"),
                         VectorIcons.MenuWindowIcon(_palette.RailIcon),
@@ -2241,6 +2226,21 @@ namespace WindowDockHub
                         false,
                         false,
                         delegate() { _manager.AssignToSplitSide(st.Config.Id, false); }));
+                    if (_manager.IsChromeApp(st.Config))
+                    {
+                        items.Add(ContextMenuEntry.Item(
+                            L.T("split.chrome_extract_left"),
+                            VectorIcons.SplitLeftIcon(_palette.Accent, 14),
+                            false,
+                            false,
+                            delegate() { _manager.ExtractChromeTabToSplitAsync(st.Config.Id, true); }));
+                        items.Add(ContextMenuEntry.Item(
+                            L.T("split.chrome_extract_right"),
+                            VectorIcons.SplitRightIcon(_palette.Accent, 14),
+                            false,
+                            false,
+                            delegate() { _manager.ExtractChromeTabToSplitAsync(st.Config.Id, false); }));
+                    }
                     items.Add(ContextMenuEntry.SubMenu(
                         L.T("menu.win_manage"),
                         VectorIcons.MenuWindowIcon(_palette.RailIcon),
@@ -3172,6 +3172,15 @@ namespace WindowDockHub
                     _manager.SetSplitRatio(0.5, true);
                     SyncSplitChromeOverlays();
                 }));
+            if (_manager.HasActiveEphemeralSplit)
+            {
+                items.Add(ContextMenuEntry.Item(
+                    L.T("split.close_ephemeral"),
+                    VectorIcons.CloseIcon(_palette.Accent),
+                    false,
+                    false,
+                    delegate() { _manager.CloseEphemeralSplitPane(); }));
+            }
             items.Add(ContextMenuEntry.Item(
                 L.T("split.exit_split"),
                 VectorIcons.CloseIcon(_palette.Danger),
@@ -3435,7 +3444,8 @@ namespace WindowDockHub
                         ScheduleGlassRefresh();
                         Dispatcher.BeginInvoke(new Action(delegate()
                         {
-                            _manager.FocusActiveChild();
+                            if (!_manager.HasActiveChildKeyboardFocus())
+                                _manager.FocusActiveChild();
                             _manager.HandleHostMoved();
                             _manager.NotifyHostForegroundActivated();
                         }));
@@ -3565,7 +3575,7 @@ namespace WindowDockHub
                     _hoverTrayCard = false;
                     CloseTrayHoverCard();
                     ManagedAppState st = _manager.GetAppState(appId);
-                    if (st != null && !st.Config.IsWebView && !st.Config.IsAgentWeChat && !st.IsRunning)
+                    if (st != null && !st.Config.IsWebView && !st.IsRunning)
                     {
                         _manager.RestoreHostToFront();
                         _manager.SwitchToApp(appId);
@@ -3587,7 +3597,7 @@ namespace WindowDockHub
                     CloseTrayHoverCard();
                     ManagedAppState st = _manager.GetAppState(appId);
                     if (st == null) return;
-                    if (!st.Config.IsWebView && !st.Config.IsAgentWeChat && _manager.HasNativeTrayMenu(appId))
+                    if (!st.Config.IsWebView && _manager.HasNativeTrayMenu(appId))
                     {
                         bool ok = _manager.TriggerEmbeddedAppNativeTrayMenu(
                             appId,
@@ -3888,28 +3898,28 @@ namespace WindowDockHub
             appsHost.Children.Add(_dragOverlay);
             mid.Children.Add(appsHost);
 
-            _addBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 6, 0, 0), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "添加应用" };
+            _addBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 6, 0, 0), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, Focusable = false, ToolTip = "添加应用" };
             _addBtn.Click += delegate(object s, RoutedEventArgs e) { if (_onAdd != null) _onAdd(); };
             mid.Children.Add(_addBtn);
             Grid.SetRow(mid, 0);
             root.Children.Add(mid);
 
             StackPanel bot = new StackPanel { Margin = new Thickness(0, 6, 0, 14) };
-            _splitBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 2, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "并排显示" };
+            _splitBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 2, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, Focusable = false, ToolTip = "并排显示" };
             _splitBtn.Click += delegate(object s, RoutedEventArgs e) { Hide(); _manager.ToggleSplitScreen(); };
             _splitBtn.MouseEnter += delegate(object s, MouseEventArgs e) { if (_onSplitEnter != null) _onSplitEnter(_splitBtn); };
             _splitBtn.MouseLeave += delegate(object s, MouseEventArgs e) { if (_onSplitLeave != null) _onSplitLeave(); };
             bot.Children.Add(_splitBtn);
 
-            _dndBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 2, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = L.T("sidebar.dnd_off_tip") };
+            _dndBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 2, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, Focusable = false, ToolTip = L.T("sidebar.dnd_off_tip") };
             _dndBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.SetDoNotDisturb(!_manager.Config.DoNotDisturb); };
             bot.Children.Add(_dndBtn);
 
-            _restoreBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 2, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "退出全屏" };
+            _restoreBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 2, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, Focusable = false, ToolTip = "退出全屏" };
             _restoreBtn.Click += delegate(object s, RoutedEventArgs e) { _manager.SetImmersiveFullscreen(false); };
             bot.Children.Add(_restoreBtn);
 
-            _settingsBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 6, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "设置" };
+            _settingsBtn = new Button { Width = 42, Height = 42, Margin = new Thickness(0, 6, 0, 2), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand, Focusable = false, ToolTip = "设置" };
             _settingsBtn.Click += delegate(object s, RoutedEventArgs e) { if (_onSettings != null) _onSettings(); };
             bot.Children.Add(_settingsBtn);
 

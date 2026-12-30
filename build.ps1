@@ -30,16 +30,19 @@ foreach ($f in @($wv2Core, $wv2Wpf, $wv2Loader)) {
     if (-not (Test-Path $f)) { throw "缺少 WebView2 依赖文件: $f" }
 }
 
-# 0b. Ensure LXGW WenKai Screen TTF font is available
+# 0b. Ensure LXGW WenKai Lite (Regular + Medium) TTF fonts are available
 if (-not (Test-Path $fetchFontScript)) {
     throw "未找到霞鹜文楷字体获取脚本: $fetchFontScript"
 }
 & powershell -ExecutionPolicy Bypass -File $fetchFontScript -TargetDir $vendorFontDir
 if ($LASTEXITCODE -ne 0) {
-    throw "获取 LXGW WenKai Screen 字体失败，退出码: $LASTEXITCODE"
+    throw "获取 LXGW WenKai Lite 字体失败，退出码: $LASTEXITCODE"
 }
-$vendorFontFile = Join-Path $vendorFontDir 'LXGWWenKaiScreen.ttf'
-if (-not (Test-Path $vendorFontFile)) { throw "缺少字体文件: $vendorFontFile" }
+$vendorFontRegular = Join-Path $vendorFontDir 'LXGWWenKaiLite-Regular.ttf'
+$vendorFontMedium = Join-Path $vendorFontDir 'LXGWWenKaiLite-Medium.ttf'
+foreach ($vf in @($vendorFontRegular, $vendorFontMedium)) {
+    if (-not (Test-Path $vf)) { throw "缺少字体文件: $vf" }
+}
 
 $masterPngPath = Join-Path $assetsDir 'gravitycore_icon.png'
 $iconPath = Join-Path $assetsDir 'app.ico'
@@ -120,8 +123,7 @@ $sources = @(
     (Join-Path $root 'src\BrowserMonitorService.cs'),
     (Join-Path $root 'src\LinkRedirectRouter.cs'),
     (Join-Path $root 'src\TrayToastWindow.cs'),
-    (Join-Path $root 'src\AgentWeChatClient.cs'),
-    (Join-Path $root 'src\AgentWeChatPane.cs'),
+    (Join-Path $root 'src\WeChatDecryptClient.cs'),
     (Join-Path $root 'src\GeminiCliHelper.cs'),
     (Join-Path $root 'src\GroupMailSender.cs'),
     (Join-Path $root 'src\SchedulePackager.cs'),
@@ -160,6 +162,8 @@ $cscArgs = @(
     "/r:$wpfDir\PresentationFramework.dll",
     "/r:$wpfDir\PresentationCore.dll",
     "/r:$wpfDir\WindowsBase.dll",
+    "/r:$wpfDir\UIAutomationClient.dll",
+    "/r:$wpfDir\UIAutomationTypes.dll",
     "/r:$fwDir\System.Xaml.dll",
     "/r:$fwDir\System.Windows.Forms.dll",
     "/r:$fwDir\System.Drawing.dll",
@@ -179,13 +183,16 @@ if ($LASTEXITCODE -ne 0) {
     throw "csc.exe 编译失败，退出码: $LASTEXITCODE"
 }
 
-# 4. Copy WebView2 managed and native loader DLLs + bundled font beside GravityCore.exe
+# 4. Copy WebView2 managed and native loader DLLs + bundled dual-weight fonts beside GravityCore.exe
 Copy-Item -Force $wv2Core (Join-Path $distDir 'Microsoft.Web.WebView2.Core.dll')
 Copy-Item -Force $wv2Wpf (Join-Path $distDir 'Microsoft.Web.WebView2.Wpf.dll')
 Copy-Item -Force $wv2Loader (Join-Path $distDir 'WebView2Loader.dll')
 $distFontsDir = Join-Path $distDir 'Fonts'
 New-Item -ItemType Directory -Force -Path $distFontsDir | Out-Null
-Copy-Item -Force $vendorFontFile (Join-Path $distFontsDir 'LXGWWenKaiScreen.ttf')
+$legacyScreenFont = Join-Path $distFontsDir 'LXGWWenKaiScreen.ttf'
+if (Test-Path $legacyScreenFont) { Remove-Item -Force $legacyScreenFont -ErrorAction SilentlyContinue }
+Copy-Item -Force $vendorFontRegular (Join-Path $distFontsDir 'LXGWWenKaiLite-Regular.ttf')
+Copy-Item -Force $vendorFontMedium (Join-Path $distFontsDir 'LXGWWenKaiLite-Medium.ttf')
 
 # 5. Optionally update desktop shortcut only when explicitly requested
 if ($UpdateShortcut) {
@@ -195,7 +202,7 @@ if ($UpdateShortcut) {
     $sc = $sh.CreateShortcut($lnkPath)
     $sc.TargetPath = $exePath
     $sc.WorkingDirectory = $distDir
-    $sc.Description = '引力核 (GravityCore) v1.3.4 - 多应用原生窗口聚合工作台'
+    $sc.Description = '引力核 (GravityCore) v1.4.0 - 多应用原生窗口聚合工作台'
     $sc.IconLocation = "$exePath,0"
     $sc.Save()
     Write-Output "SHORTCUT=$lnkPath"

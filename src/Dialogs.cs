@@ -1,4 +1,4 @@
-﻿// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
+// GravityCore v1.1.0 - Copyright (c) 2026 ClariS
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -88,7 +88,7 @@ namespace WindowDockHub
             TitleBlock = new TextBlock();
             TitleBlock.Text = title;
             TitleBlock.FontSize = UiFonts.TitleSize;
-            TitleBlock.FontWeight = FontWeights.Bold;
+            TitleBlock.FontWeight = FontWeights.Medium;
             TitleBlock.Foreground = Palette.Ink;
             TitleBlock.VerticalAlignment = VerticalAlignment.Center;
             header.Children.Add(TitleBlock);
@@ -318,7 +318,7 @@ namespace WindowDockHub
         public bool ExitConfirmed;
         public bool CloseAllApps;
 
-        public ConfirmExitDialog(bool isDark) : base(L.T("exit.title"), 400, 210, isDark)
+        public ConfirmExitDialog(bool isDark) : base(L.T("exit.title"), 456, 248, isDark)
         {
             Grid body = new Grid();
             body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -327,8 +327,8 @@ namespace WindowDockHub
             TextBlock desc = new TextBlock();
             desc.Text = L.T("exit.msg");
             desc.TextWrapping = TextWrapping.Wrap;
-            desc.LineHeight = 22;
-            desc.FontSize = 13;
+            desc.LineHeight = 25;
+            desc.FontSize = 15;
             desc.Foreground = Palette.Minor;
             Grid.SetRow(desc, 0);
             body.Children.Add(desc);
@@ -374,7 +374,7 @@ namespace WindowDockHub
 
     public class ShortcutsDialog : ChatDialogBase
     {
-        public ShortcutsDialog(bool isDark) : base("全局快捷键", 380, 260, isDark)
+        public ShortcutsDialog(bool isDark) : base("全局快捷键", 448, 300, isDark)
         {
             Grid body = new Grid();
             body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -409,11 +409,11 @@ namespace WindowDockHub
             keyBadge.BorderThickness = new Thickness(1);
             keyBadge.CornerRadius = new CornerRadius(8);
             keyBadge.Padding = new Thickness(10, 4, 10, 4);
-            keyBadge.Width = 104;
+            keyBadge.Width = 124;
             TextBlock kt = new TextBlock();
             kt.Text = keyText;
-            kt.FontSize = 12.5;
-            kt.FontWeight = FontWeights.SemiBold;
+            kt.FontSize = 14.5;
+            kt.FontWeight = FontWeights.Medium;
             kt.Foreground = Palette.Accent;
             kt.HorizontalAlignment = HorizontalAlignment.Center;
             keyBadge.Child = kt;
@@ -422,7 +422,7 @@ namespace WindowDockHub
 
             TextBlock dt = new TextBlock();
             dt.Text = descText;
-            dt.FontSize = 13;
+            dt.FontSize = 15;
             dt.Foreground = Palette.Ink;
             dt.VerticalAlignment = VerticalAlignment.Center;
             dt.Margin = new Thickness(14, 0, 0, 0);
@@ -453,14 +453,14 @@ namespace WindowDockHub
         }
 
         public SettingsDialog(WindowDockManager manager, Action onOpenManage, Action onOpenShortcuts, Action onRequestExit, Action onOpenUpdates)
-            : base(L.T("settings.title"), 820, 680, manager.IsDarkTheme, !manager.IsLowOverheadMode)
+            : base(L.T("settings.title"), 860, 700, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _onOpenManage = onOpenManage;
             _onOpenShortcuts = onOpenShortcuts;
             _onRequestExit = onRequestExit;
             _onOpenUpdates = onOpenUpdates;
-            EnableResizable(720, 560);
+            EnableResizable(760, 580);
             BuildContent(false);
         }
 
@@ -473,7 +473,7 @@ namespace WindowDockHub
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             Grid mainArea = new Grid();
-            mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(176) });
+            mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(196) });
             mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
             mainArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
@@ -520,8 +520,8 @@ namespace WindowDockHub
 
                 TextBlock navTxt = new TextBlock();
                 navTxt.Text = catTitles[ci];
-                navTxt.FontSize = 12.8;
-                navTxt.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+                navTxt.FontSize = 14.8;
+                navTxt.FontWeight = active ? FontWeights.Medium : FontWeights.Normal;
                 navTxt.Foreground = active ? Palette.Ink : Palette.Minor;
                 navTxt.VerticalAlignment = VerticalAlignment.Center;
                 navRow.Children.Add(navTxt);
@@ -559,7 +559,7 @@ namespace WindowDockHub
             TextBlock pageTitle = new TextBlock();
             pageTitle.Text = catTitles[_selectedCategory];
             pageTitle.FontSize = UiFonts.PageTitleSize;
-            pageTitle.FontWeight = FontWeights.SemiBold;
+            pageTitle.FontWeight = FontWeights.Medium;
             pageTitle.Foreground = Palette.Ink;
             pageTitle.Margin = new Thickness(2, 0, 0, 14);
             stack.Children.Add(pageTitle);
@@ -597,7 +597,7 @@ namespace WindowDockHub
 
             DockPanel footer = new DockPanel();
             Button exitBtn = UiFactory.PillButton(L.T("settings.exit_btn"), Palette, false, true);
-            exitBtn.Height = 34;
+            exitBtn.Height = 36;
             exitBtn.Padding = new Thickness(16, 0, 16, 0);
             exitBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -608,8 +608,8 @@ namespace WindowDockHub
             footer.Children.Add(exitBtn);
 
             Button doneBtn = UiFactory.PillButton(L.T("common.ok"), Palette, true, false);
-            doneBtn.Height = 34;
-            doneBtn.Width = 96;
+            doneBtn.Height = 36;
+            doneBtn.Width = 104;
             doneBtn.HorizontalAlignment = HorizontalAlignment.Right;
             doneBtn.Click += delegate(object s, RoutedEventArgs e) { Close(); };
             DockPanel.SetDock(doneBtn, Dock.Right);
@@ -649,8 +649,8 @@ namespace WindowDockHub
             StackPanel themeSp = new StackPanel();
             TextBlock modeLabel = new TextBlock();
             modeLabel.Text = L.T("settings.theme");
-            modeLabel.FontSize = 13;
-            modeLabel.FontWeight = FontWeights.SemiBold;
+            modeLabel.FontSize = 15;
+            modeLabel.FontWeight = FontWeights.Medium;
             modeLabel.Foreground = Palette.Ink;
             modeLabel.Margin = new Thickness(0, 0, 0, 10);
             themeSp.Children.Add(modeLabel);
@@ -841,17 +841,17 @@ namespace WindowDockHub
             StackPanel qaSp = new StackPanel();
             TextBlock qaHdr = new TextBlock();
             qaHdr.Text = "快捷操作";
-            qaHdr.FontSize = 13;
-            qaHdr.FontWeight = FontWeights.SemiBold;
+            qaHdr.FontSize = 15;
+            qaHdr.FontWeight = FontWeights.Medium;
             qaHdr.Foreground = Palette.Ink;
             qaHdr.Margin = new Thickness(0, 0, 0, 10);
             qaSp.Children.Add(qaHdr);
 
             WrapPanel links = new WrapPanel();
             Button manageBtn = UiFactory.PillButton(L.T("settings.manage_apps"), Palette, false, false);
-            manageBtn.Height = 32;
+            manageBtn.Height = 34;
             manageBtn.Padding = new Thickness(14, 0, 14, 0);
-            manageBtn.FontSize = 12.2;
+            manageBtn.FontSize = 14.2;
             manageBtn.Margin = new Thickness(0, 0, 8, 4);
             manageBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -861,9 +861,9 @@ namespace WindowDockHub
             links.Children.Add(manageBtn);
 
             Button hkBtn = UiFactory.PillButton(L.T("settings.manage_shortcuts"), Palette, false, false);
-            hkBtn.Height = 32;
+            hkBtn.Height = 34;
             hkBtn.Padding = new Thickness(14, 0, 14, 0);
-            hkBtn.FontSize = 12.2;
+            hkBtn.FontSize = 14.2;
             hkBtn.Margin = new Thickness(0, 0, 8, 4);
             hkBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -873,9 +873,9 @@ namespace WindowDockHub
             links.Children.Add(hkBtn);
 
             Button scBtn = UiFactory.PillButton("重建桌面快捷方式", Palette, false, false);
-            scBtn.Height = 32;
+            scBtn.Height = 34;
             scBtn.Padding = new Thickness(14, 0, 14, 0);
-            scBtn.FontSize = 12.2;
+            scBtn.FontSize = 14.2;
             scBtn.Margin = new Thickness(0, 0, 0, 4);
             scBtn.Click += delegate(object s, RoutedEventArgs e)
             {
@@ -897,13 +897,13 @@ namespace WindowDockHub
             StackPanel abSp = new StackPanel();
             TextBlock abLine = new TextBlock();
             abLine.Text = L.F("settings.about_line", ConfigStore.AppVersion, ConfigStore.DeveloperName);
-            abLine.FontSize = 13;
-            abLine.FontWeight = FontWeights.SemiBold;
+            abLine.FontSize = 15;
+            abLine.FontWeight = FontWeights.Medium;
             abLine.Foreground = Palette.Ink;
             abSp.Children.Add(abLine);
             TextBlock abCopy = new TextBlock();
             abCopy.Text = L.T("settings.about_copy");
-            abCopy.FontSize = 11.5;
+            abCopy.FontSize = 13.5;
             abCopy.Foreground = Palette.Minor;
             abCopy.Margin = new Thickness(0, 4, 0, 0);
             abSp.Children.Add(abCopy);
@@ -925,9 +925,9 @@ namespace WindowDockHub
             {
                 bool active = string.Equals(values[i], current, StringComparison.OrdinalIgnoreCase);
                 Button b = UiFactory.PillButton(labels[i], Palette, active, false);
-                b.Height = 30;
+                b.Height = 32;
                 b.Padding = new Thickness(12, 0, 12, 0);
-                b.FontSize = 11.8;
+                b.FontSize = 13.8;
                 b.Margin = new Thickness(i == 0 ? 0 : 6, 0, 0, 0);
                 string capVal = values[i];
                 b.Click += delegate(object s, RoutedEventArgs e)
@@ -941,8 +941,8 @@ namespace WindowDockHub
 
             TextBlock lbl = new TextBlock();
             lbl.Text = title;
-            lbl.FontSize = 13.2;
-            lbl.FontWeight = FontWeights.SemiBold;
+            lbl.FontSize = 15.2;
+            lbl.FontWeight = FontWeights.Medium;
             lbl.Foreground = Palette.Ink;
             lbl.VerticalAlignment = VerticalAlignment.Center;
             lbl.Margin = new Thickness(0, 0, 16, 0);
@@ -980,14 +980,14 @@ namespace WindowDockHub
             DockPanel timeoutRow = new DockPanel();
             TextBlock tVal = new TextBlock();
             tVal.Text = _manager.Config.HibernationTimeoutMinutes + " min";
-            tVal.FontSize = 12;
-            tVal.FontWeight = FontWeights.SemiBold;
+            tVal.FontSize = 14;
+            tVal.FontWeight = FontWeights.Medium;
             tVal.Foreground = Palette.Ink;
             DockPanel.SetDock(tVal, Dock.Right);
             timeoutRow.Children.Add(tVal);
             TextBlock tLbl = new TextBlock();
             tLbl.Text = L.T("settings.hibernate_timeout");
-            tLbl.FontSize = 12;
+            tLbl.FontSize = 14;
             tLbl.Foreground = Palette.Minor;
             timeoutRow.Children.Add(tLbl);
             slSp.Children.Add(timeoutRow);
@@ -1025,8 +1025,8 @@ namespace WindowDockHub
             Border hdrWrap = new Border { Padding = new Thickness(0, 8, 0, 6) };
             TextBlock hdr = new TextBlock();
             hdr.Text = L.T("settings.sec_update") + "  ·  v" + ConfigStore.AppVersion;
-            hdr.FontSize = 13;
-            hdr.FontWeight = FontWeights.SemiBold;
+            hdr.FontSize = 15;
+            hdr.FontWeight = FontWeights.Medium;
             hdr.Foreground = Palette.Accent;
             hdrWrap.Child = hdr;
             sp.Children.Add(hdrWrap);
@@ -1057,14 +1057,14 @@ namespace WindowDockHub
             StackPanel repoSp = new StackPanel();
             TextBlock repoLbl = new TextBlock();
             repoLbl.Text = L.T("settings.update_repo");
-            repoLbl.FontSize = 11.5;
+            repoLbl.FontSize = 13.5;
             repoLbl.Foreground = Palette.Minor;
             repoLbl.Margin = new Thickness(0, 0, 0, 6);
             repoSp.Children.Add(repoLbl);
 
             DockPanel repoRow = new DockPanel();
             Button chkBtn = UiFactory.PillButton(L.T("settings.check_update_now"), Palette, true, false);
-            chkBtn.Height = 32;
+            chkBtn.Height = 34;
             chkBtn.Padding = new Thickness(14, 0, 14, 0);
             chkBtn.Margin = new Thickness(8, 0, 0, 0);
             chkBtn.Click += delegate(object s, RoutedEventArgs e)
@@ -1077,8 +1077,8 @@ namespace WindowDockHub
 
             TextBox repoBox = new TextBox();
             repoBox.Text = _manager.Config.UpdateRepo ?? ConfigStore.DefaultUpdateRepo;
-            repoBox.Height = 32;
-            repoBox.FontSize = 12.2;
+            repoBox.Height = 34;
+            repoBox.FontSize = 14.2;
             repoBox.VerticalContentAlignment = VerticalAlignment.Center;
             repoBox.Padding = new Thickness(9, 0, 9, 0);
             repoBox.TextChanged += delegate(object s, TextChangedEventArgs e)
@@ -1103,7 +1103,7 @@ namespace WindowDockHub
         private Border BuildThemeCard(string mode, string label, bool active)
         {
             Border card = new Border();
-            card.Height = 72;
+            card.Height = 78;
             card.CornerRadius = new CornerRadius(12);
             card.Cursor = Cursors.Hand;
             card.Background = active ? (Brush)Palette.ThemeCardActiveBg : Palette.Paper;
@@ -1132,8 +1132,8 @@ namespace WindowDockHub
 
             TextBlock tb = new TextBlock();
             tb.Text = label;
-            tb.FontSize = 12.2;
-            tb.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            tb.FontSize = 14.2;
+            tb.FontWeight = active ? FontWeights.Medium : FontWeights.Normal;
             tb.Foreground = fg;
             tb.HorizontalAlignment = HorizontalAlignment.Center;
             sp.Children.Add(tb);
@@ -1185,9 +1185,9 @@ namespace WindowDockHub
             textSp.Margin = new Thickness(0, 0, 16, 0);
             TextBlock t = new TextBlock();
             t.Text = title;
-            t.FontSize = 13.2;
-            t.LineHeight = 19;
-            t.FontWeight = FontWeights.SemiBold;
+            t.FontSize = 15.2;
+            t.LineHeight = 22;
+            t.FontWeight = FontWeights.Medium;
             t.Foreground = Palette.Ink;
             t.TextWrapping = TextWrapping.Wrap;
             textSp.Children.Add(t);
@@ -1196,7 +1196,7 @@ namespace WindowDockHub
             {
                 TextBlock d = new TextBlock();
                 d.Text = desc;
-                d.FontSize = 11.8;
+                d.FontSize = 13.8;
                 d.LineHeight = UiFonts.SubLineHeight;
                 d.Foreground = Palette.Minor;
                 d.TextWrapping = TextWrapping.Wrap;
@@ -1246,7 +1246,7 @@ namespace WindowDockHub
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             _statusText = new TextBlock();
-            _statusText.FontSize = 12.5;
+            _statusText.FontSize = 14.5;
             _statusText.Foreground = Palette.Minor;
             _statusText.Margin = new Thickness(0, 0, 0, 10);
             Grid.SetRow(_statusText, 0);
@@ -1327,7 +1327,7 @@ namespace WindowDockHub
                 int idx = i;
 
                 Grid row = new Grid();
-                row.Height = 58;
+                row.Height = 66;
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1356,7 +1356,7 @@ namespace WindowDockHub
                     TextBlock ch = new TextBlock();
                     ch.Text = string.IsNullOrEmpty(st.Config.Name) ? "?" : st.Config.Name.Substring(0, 1);
                     ch.Foreground = Palette.Ink;
-                    ch.FontWeight = FontWeights.Bold;
+                    ch.FontWeight = FontWeights.Medium;
                     ch.HorizontalAlignment = HorizontalAlignment.Center;
                     ch.VerticalAlignment = VerticalAlignment.Center;
                     iconWrap.Child = ch;
@@ -1369,8 +1369,8 @@ namespace WindowDockHub
                 info.Margin = new Thickness(0, 0, 10, 0);
                 TextBlock name = new TextBlock();
                 name.Text = st.Config.Name;
-                name.FontSize = 13.5;
-                name.FontWeight = FontWeights.SemiBold;
+                name.FontSize = 15.5;
+                name.FontWeight = FontWeights.Medium;
                 name.Foreground = Palette.Ink;
                 name.TextTrimming = TextTrimming.CharacterEllipsis;
                 info.Children.Add(name);
@@ -1387,7 +1387,7 @@ namespace WindowDockHub
                     statusStr = st.IsRunning ? ("已接入 · PID " + st.Pid) : (st.Config.AutoLaunch ? "未启动（自动拉起）" : "未启动");
                     sub.Text = st.Config.ProcessName + " · " + statusStr;
                 }
-                sub.FontSize = 11.5;
+                sub.FontSize = 13.5;
                 sub.Foreground = Palette.Minor;
                 sub.TextTrimming = TextTrimming.CharacterEllipsis;
                 info.Children.Add(sub);
@@ -1437,7 +1437,7 @@ namespace WindowDockHub
                 {
                     Button restartBtn = UiFactory.PillButton("重启", Palette, false, false);
                     restartBtn.Height = 28;
-                    restartBtn.FontSize = 11.5;
+                    restartBtn.FontSize = 13.5;
                     restartBtn.Padding = new Thickness(9, 3, 9, 3);
                     restartBtn.Template = UiFactory.PillButtonTemplate(14, Palette.Hover);
                     restartBtn.Margin = new Thickness(2, 0, 0, 0);
@@ -1452,7 +1452,7 @@ namespace WindowDockHub
 
                 Button actBtn = UiFactory.PillButton(st.Config.IsWebView ? (st.IsRunning ? "刷新" : "启动") : (st.IsRunning ? "弹出" : "启动"), Palette, false, false);
                 actBtn.Height = 28;
-                actBtn.FontSize = 11.5;
+                actBtn.FontSize = 13.5;
                 actBtn.Padding = new Thickness(9, 3, 9, 3);
                 actBtn.Template = UiFactory.PillButtonTemplate(14, Palette.Hover);
                 actBtn.Margin = new Thickness(3, 0, 0, 0);
@@ -1473,7 +1473,7 @@ namespace WindowDockHub
                 {
                     Button quitBtn = UiFactory.PillButton("退出", Palette, false, true);
                     quitBtn.Height = 28;
-                    quitBtn.FontSize = 11.5;
+                    quitBtn.FontSize = 13.5;
                     quitBtn.Padding = new Thickness(9, 3, 9, 3);
                     quitBtn.Template = UiFactory.PillButtonTemplate(14, Palette.Hover);
                     quitBtn.Margin = new Thickness(2, 0, 0, 0);
@@ -1487,7 +1487,7 @@ namespace WindowDockHub
 
                 Button delBtn = UiFactory.PillButton("移除", Palette, false, true);
                 delBtn.Height = 28;
-                delBtn.FontSize = 11.5;
+                delBtn.FontSize = 13.5;
                 delBtn.Padding = new Thickness(9, 3, 9, 3);
                 delBtn.Template = UiFactory.PillButtonTemplate(14, Palette.Hover);
                 delBtn.Margin = new Thickness(2, 0, 0, 0);
@@ -1517,12 +1517,10 @@ namespace WindowDockHub
         private readonly Grid _runningPane;
         private readonly StackPanel _localPane;
         private readonly StackPanel _webPane;
-        private readonly Grid _weChatPane;
         private readonly StackPanel _runningListPanel;
         private readonly Button _tabRunningBtn;
         private readonly Button _tabLocalBtn;
         private readonly Button _tabWebBtn;
-        private readonly Button _tabWeChatBtn;
         private readonly TextBox _nameBox;
         private readonly TextBox _pathBox;
         private readonly TextBox _argsBox;
@@ -1531,31 +1529,7 @@ namespace WindowDockHub
         private readonly TextBox _webUrlBox;
         private readonly ChatSwitch _webWidescreenSwitch;
 
-        // WeChat inline login + chat picker state
-        private bool _wxInitialized;
-        private bool _wxClosed;
-        private bool _wxPollBusy;
-        private bool _wxLoginFinished;
-        private string _wxAccountId;
-        private string _wxOperationId;
-        private string _wxLastQrHash;
-        private string _wxKindFilter = "all"; // "all", "group", "direct"
-        private System.Windows.Threading.DispatcherTimer _wxPollTimer;
-        private StackPanel _wxQrPanel;
-        private Grid _wxChatPanel;
-        private Image _wxQrImage;
-        private TextBlock _wxQrPlaceholder;
-        private TextBlock _wxLoginStatusTb;
-        private Button _wxRefreshQrBtn;
-        private TextBlock _wxSignedInTb;
-        private TextBox _wxSearchBox;
-        private StackPanel _wxChatsListPanel;
-        private Button _wxFilterAllBtn;
-        private Button _wxFilterGroupBtn;
-        private Button _wxFilterDirectBtn;
-        private readonly List<AgentWeChatGroupInfo> _wxAllChats = new List<AgentWeChatGroupInfo>();
-
-        public AddAppDialog(WindowDockManager manager) : base("添加应用", 520, 510, manager.IsDarkTheme, !manager.IsLowOverheadMode)
+        public AddAppDialog(WindowDockManager manager) : base("添加应用", 580, 560, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
 
@@ -1563,7 +1537,7 @@ namespace WindowDockHub
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            // Segmented pill switcher (4 modes: running native window, local exe, built-in webview, WeChat)
+            // Segmented pill switcher (3 modes: running native window, local exe, built-in webview)
             Border segWrap = new Border();
             segWrap.Background = Palette.Muted;
             segWrap.CornerRadius = new CornerRadius(14);
@@ -1571,7 +1545,6 @@ namespace WindowDockHub
             segWrap.Margin = new Thickness(0, 0, 0, 12);
 
             Grid segGrid = new Grid();
-            segGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             segGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             segGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             segGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1590,11 +1563,6 @@ namespace WindowDockHub
             _tabWebBtn.Click += delegate(object s, RoutedEventArgs e) { SwitchTab(2); };
             Grid.SetColumn(_tabWebBtn, 2);
             segGrid.Children.Add(_tabWebBtn);
-
-            _tabWeChatBtn = CreateSegBtn(L.T("add.tab_wechat"), false);
-            _tabWeChatBtn.Click += delegate(object s, RoutedEventArgs e) { SwitchTab(3); };
-            Grid.SetColumn(_tabWeChatBtn, 3);
-            segGrid.Children.Add(_tabWeChatBtn);
 
             segWrap.Child = segGrid;
             Grid.SetRow(segWrap, 0);
@@ -1617,7 +1585,7 @@ namespace WindowDockHub
 
             TextBlock tip1 = new TextBlock();
             tip1.Text = "点击窗口右侧「接入」即可添加到悬浮侧栏：";
-            tip1.FontSize = 12.5;
+            tip1.FontSize = 14.5;
             tip1.Foreground = Palette.Minor;
             tip1.VerticalAlignment = VerticalAlignment.Center;
             tipRow.Children.Add(tip1);
@@ -1665,7 +1633,7 @@ namespace WindowDockHub
             autoRow.Children.Add(_autoLaunchSwitch);
             TextBlock autoLbl = new TextBlock();
             autoLbl.Text = "打开引力核时自动启动此软件";
-            autoLbl.FontSize = 13;
+            autoLbl.FontSize = 15;
             autoLbl.Foreground = Palette.Ink;
             autoLbl.VerticalAlignment = VerticalAlignment.Center;
             autoRow.Children.Add(autoLbl);
@@ -1690,7 +1658,7 @@ namespace WindowDockHub
             {
                 Button tb = UiFactory.PillButton(tNames[ti], Palette, false, false);
                 tb.Height = 26;
-                tb.FontSize = 11.5;
+                tb.FontSize = 13.5;
                 tb.Padding = new Thickness(10, 0, 10, 0);
                 tb.Margin = new Thickness(0, 0, 6, 6);
                 string capN = tNames[ti];
@@ -1720,7 +1688,7 @@ namespace WindowDockHub
 
             TextBlock webTip = new TextBlock();
             webTip.Text = L.T("status.webview");
-            webTip.FontSize = 11.5;
+            webTip.FontSize = 13.5;
             webTip.Foreground = Palette.Minor;
             webTip.TextWrapping = TextWrapping.Wrap;
             webTip.Margin = new Thickness(0, 0, 0, 16);
@@ -1731,22 +1699,13 @@ namespace WindowDockHub
             addWebBtn.Click += AddWebApp;
             _webPane.Children.Add(addWebBtn);
 
-            // Pane 4: WeChat (inline QR login + ALL chats picker: groups & direct chats)
-            _weChatPane = BuildWeChatPane();
-
             contentHost.Children.Add(_runningPane);
             contentHost.Children.Add(_localPane);
             contentHost.Children.Add(_webPane);
-            contentHost.Children.Add(_weChatPane);
             Grid.SetRow(contentHost, 1);
             body.Children.Add(contentHost);
 
             BodyPresenter.Content = body;
-            Closed += delegate(object s, EventArgs e)
-            {
-                _wxClosed = true;
-                CancelPendingWxLogin();
-            };
             RefreshRunningWindows();
         }
 
@@ -1755,8 +1714,8 @@ namespace WindowDockHub
             Button btn = new Button();
             btn.Content = text;
             btn.Height = 32;
-            btn.FontSize = 12.5;
-            btn.FontWeight = FontWeights.SemiBold;
+            btn.FontSize = 14.5;
+            btn.FontWeight = FontWeights.Medium;
             btn.Cursor = Cursors.Hand;
             btn.BorderThickness = new Thickness(0);
             btn.Background = active ? Palette.Paper : Brushes.Transparent;
@@ -1770,7 +1729,6 @@ namespace WindowDockHub
             _runningPane.Visibility = tabIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
             _localPane.Visibility = tabIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             _webPane.Visibility = tabIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-            _weChatPane.Visibility = tabIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
 
             _tabRunningBtn.Background = tabIndex == 0 ? Palette.Paper : Brushes.Transparent;
             _tabRunningBtn.Foreground = tabIndex == 0 ? Palette.Ink : Palette.Minor;
@@ -1778,535 +1736,13 @@ namespace WindowDockHub
             _tabLocalBtn.Foreground = tabIndex == 1 ? Palette.Ink : Palette.Minor;
             _tabWebBtn.Background = tabIndex == 2 ? Palette.Paper : Brushes.Transparent;
             _tabWebBtn.Foreground = tabIndex == 2 ? Palette.Ink : Palette.Minor;
-            _tabWeChatBtn.Background = tabIndex == 3 ? Palette.Paper : Brushes.Transparent;
-            _tabWeChatBtn.Foreground = tabIndex == 3 ? Palette.Ink : Palette.Minor;
-
-            if (tabIndex == 3)
-            {
-                if (!_wxInitialized)
-                {
-                    _wxInitialized = true;
-                    InitWeChatTabAsync(false);
-                }
-            }
-            else
-            {
-                CancelPendingWxLogin();
-            }
-        }
-
-        private Grid BuildWeChatPane()
-        {
-            Grid host = new Grid();
-            host.Visibility = Visibility.Collapsed;
-
-            // Sub-panel A: Inline QR login
-            _wxQrPanel = new StackPanel();
-            _wxQrPanel.HorizontalAlignment = HorizontalAlignment.Center;
-            _wxQrPanel.VerticalAlignment = VerticalAlignment.Center;
-
-            TextBlock qrTip = new TextBlock();
-            qrTip.Text = "使用微信小号扫描二维码，登录后即可选择群聊或私聊接入采集";
-            qrTip.FontSize = 12;
-            qrTip.Foreground = Palette.Minor;
-            qrTip.TextAlignment = TextAlignment.Center;
-            qrTip.TextWrapping = TextWrapping.Wrap;
-            qrTip.MaxWidth = 360;
-            qrTip.Margin = new Thickness(0, 0, 0, 12);
-            _wxQrPanel.Children.Add(qrTip);
-
-            Border qrCard = new Border();
-            qrCard.Width = 216;
-            qrCard.Height = 216;
-            qrCard.CornerRadius = new CornerRadius(14);
-            qrCard.Background = Brushes.White;
-            qrCard.BorderBrush = Palette.Divider;
-            qrCard.BorderThickness = new Thickness(1);
-            qrCard.Padding = new Thickness(10);
-            qrCard.HorizontalAlignment = HorizontalAlignment.Center;
-
-            Grid qrInner = new Grid();
-            _wxQrPlaceholder = new TextBlock();
-            _wxQrPlaceholder.Text = "正在检测微信服务并生成二维码…";
-            _wxQrPlaceholder.FontSize = 11.2;
-            _wxQrPlaceholder.Foreground = new SolidColorBrush(Color.FromRgb(0x4B, 0x55, 0x63));
-            _wxQrPlaceholder.TextWrapping = TextWrapping.Wrap;
-            _wxQrPlaceholder.TextAlignment = TextAlignment.Center;
-            _wxQrPlaceholder.HorizontalAlignment = HorizontalAlignment.Center;
-            _wxQrPlaceholder.VerticalAlignment = VerticalAlignment.Center;
-            qrInner.Children.Add(_wxQrPlaceholder);
-
-            _wxQrImage = new Image();
-            _wxQrImage.Stretch = Stretch.Uniform;
-            _wxQrImage.Visibility = Visibility.Collapsed;
-            RenderOptions.SetBitmapScalingMode(_wxQrImage, BitmapScalingMode.NearestNeighbor);
-            qrInner.Children.Add(_wxQrImage);
-            qrCard.Child = qrInner;
-            _wxQrPanel.Children.Add(qrCard);
-
-            _wxLoginStatusTb = new TextBlock();
-            _wxLoginStatusTb.Text = "正在启动本地 agent-wechat 服务…";
-            _wxLoginStatusTb.FontSize = 11.5;
-            _wxLoginStatusTb.Foreground = Palette.Indicator;
-            _wxLoginStatusTb.TextAlignment = TextAlignment.Center;
-            _wxLoginStatusTb.TextWrapping = TextWrapping.Wrap;
-            _wxLoginStatusTb.MaxWidth = 360;
-            _wxLoginStatusTb.Margin = new Thickness(0, 12, 0, 10);
-            _wxQrPanel.Children.Add(_wxLoginStatusTb);
-
-            _wxRefreshQrBtn = UiFactory.PillButton("刷新二维码", Palette, false, false);
-            _wxRefreshQrBtn.Height = 30;
-            _wxRefreshQrBtn.Padding = new Thickness(14, 0, 14, 0);
-            _wxRefreshQrBtn.HorizontalAlignment = HorizontalAlignment.Center;
-            _wxRefreshQrBtn.Click += delegate(object s, RoutedEventArgs e) { StartInlineWxLogin(); };
-            _wxQrPanel.Children.Add(_wxRefreshQrBtn);
-
-            host.Children.Add(_wxQrPanel);
-
-            // Sub-panel B: Signed-in all-chats picker (groups + direct chats)
-            _wxChatPanel = new Grid();
-            _wxChatPanel.Visibility = Visibility.Collapsed;
-            _wxChatPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            _wxChatPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            _wxChatPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-            DockPanel topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            StackPanel topBtns = new StackPanel { Orientation = Orientation.Horizontal };
-            Button refreshChatsBtn = UiFactory.LinkPillButton("刷新会话", Palette);
-            refreshChatsBtn.FontSize = 11.5;
-            refreshChatsBtn.Click += delegate(object s, RoutedEventArgs e) { LoadWeChatChatsAsync(); };
-            topBtns.Children.Add(refreshChatsBtn);
-            Button reloginBtn = UiFactory.LinkPillButton("重新扫码", Palette);
-            reloginBtn.FontSize = 11.5;
-            reloginBtn.Margin = new Thickness(4, 0, 0, 0);
-            reloginBtn.Click += delegate(object s, RoutedEventArgs e) { ShowQrAndStartLogin(); };
-            topBtns.Children.Add(reloginBtn);
-            DockPanel.SetDock(topBtns, Dock.Right);
-            topBar.Children.Add(topBtns);
-
-            _wxSignedInTb = new TextBlock();
-            _wxSignedInTb.FontSize = 12;
-            _wxSignedInTb.FontWeight = FontWeights.SemiBold;
-            _wxSignedInTb.Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
-            _wxSignedInTb.VerticalAlignment = VerticalAlignment.Center;
-            _wxSignedInTb.TextTrimming = TextTrimming.CharacterEllipsis;
-            topBar.Children.Add(_wxSignedInTb);
-            Grid.SetRow(topBar, 0);
-            _wxChatPanel.Children.Add(topBar);
-
-            DockPanel searchRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            StackPanel filterPills = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 0) };
-            _wxFilterAllBtn = CreateFilterPill("全部", "all");
-            _wxFilterGroupBtn = CreateFilterPill("群聊", "group");
-            _wxFilterDirectBtn = CreateFilterPill("私聊", "direct");
-            filterPills.Children.Add(_wxFilterAllBtn);
-            filterPills.Children.Add(_wxFilterGroupBtn);
-            filterPills.Children.Add(_wxFilterDirectBtn);
-            DockPanel.SetDock(filterPills, Dock.Right);
-            searchRow.Children.Add(filterPills);
-
-            _wxSearchBox = CreateInputBox();
-            _wxSearchBox.Height = 30;
-            _wxSearchBox.FontSize = 12;
-            _wxSearchBox.ToolTip = "搜索群聊或联系人名称";
-            _wxSearchBox.TextChanged += delegate(object s, TextChangedEventArgs e) { RenderWeChatChatList(); };
-            searchRow.Children.Add(_wxSearchBox);
-            Grid.SetRow(searchRow, 1);
-            _wxChatPanel.Children.Add(searchRow);
-
-            ScrollViewer chatSv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            _wxChatsListPanel = new StackPanel();
-            chatSv.Content = _wxChatsListPanel;
-            Grid.SetRow(chatSv, 2);
-            _wxChatPanel.Children.Add(chatSv);
-
-            host.Children.Add(_wxChatPanel);
-
-            _wxPollTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Dispatcher);
-            _wxPollTimer.Interval = TimeSpan.FromMilliseconds(1200);
-            _wxPollTimer.Tick += OnWxLoginPollTick;
-            RefreshFilterPillStyles();
-
-            return host;
-        }
-
-        private Button CreateFilterPill(string label, string key)
-        {
-            Button b = UiFactory.PillButton(label, Palette, key == _wxKindFilter, false);
-            b.Height = 30;
-            b.FontSize = 11.2;
-            b.Padding = new Thickness(10, 0, 10, 0);
-            b.Margin = new Thickness(key == "all" ? 0 : 4, 0, 0, 0);
-            b.Click += delegate(object s, RoutedEventArgs e)
-            {
-                _wxKindFilter = key;
-                RefreshFilterPillStyles();
-                RenderWeChatChatList();
-            };
-            return b;
-        }
-
-        private void RefreshFilterPillStyles()
-        {
-            if (_wxFilterAllBtn == null) return;
-            ApplyFilterStyle(_wxFilterAllBtn, _wxKindFilter == "all");
-            ApplyFilterStyle(_wxFilterGroupBtn, _wxKindFilter == "group");
-            ApplyFilterStyle(_wxFilterDirectBtn, _wxKindFilter == "direct");
-        }
-
-        private void ApplyFilterStyle(Button b, bool active)
-        {
-            b.Background = active ? (Brush)Palette.PrimaryBtnBg : Palette.SecondaryBtnBg;
-            b.Foreground = active ? (Brush)Palette.PrimaryBtnFg : Palette.Ink;
-            b.BorderBrush = active ? (Brush)Palette.PrimaryBtnBorder : Palette.SecondaryBtnBorder;
-            b.Template = UiFactory.PillButtonTemplate(12, active ? (Brush)Palette.PrimaryBtnHoverBg : Palette.SecondaryBtnHoverBg, active ? (Brush)Palette.PrimaryBtnPressedBg : Palette.SecondaryBtnPressedBg, active ? null : Palette.InputHoverBorder, true);
-        }
-
-        private void InitWeChatTabAsync(bool forceQr)
-        {
-            string baseUrl = _manager.Config.AgentWeChatBaseUrl;
-            string token = _manager.Config.AgentWeChatApiToken;
-
-            _wxQrPanel.Visibility = Visibility.Visible;
-            _wxChatPanel.Visibility = Visibility.Collapsed;
-            _wxQrImage.Visibility = Visibility.Collapsed;
-            _wxQrPlaceholder.Visibility = Visibility.Visible;
-            _wxQrPlaceholder.Text = "正在检测 agent-wechat 服务状态…";
-            _wxLoginStatusTb.Foreground = Palette.Indicator;
-            _wxLoginStatusTb.Text = "正在连接本地服务…";
-
-            if (forceQr)
-            {
-                StartInlineWxLogin();
-                return;
-            }
-
-            System.Threading.Tasks.Task.Run(delegate()
-            {
-                string err;
-                AgentWeChatClient.EnsureLocalDaemonRunning(baseUrl, out err);
-                return AgentWeChatClient.GetQuickStatusAsync(baseUrl, token).GetAwaiter().GetResult();
-            }).ContinueWith(delegate(System.Threading.Tasks.Task<AgentWeChatQuickStatus> t)
-            {
-                Dispatcher.BeginInvoke(new Action(delegate()
-                {
-                    if (_wxClosed) return;
-                    AgentWeChatQuickStatus qs = (!t.IsFaulted && t.Result != null) ? t.Result : null;
-                    if (qs != null && qs.ServiceOnline && !string.IsNullOrEmpty(qs.SignedInAccountId))
-                    {
-                        _manager.Config.AgentWeChatAccountId = qs.SignedInAccountId;
-                        _wxSignedInTb.Text = "已登录：" + qs.SignedInAccountId;
-                        _wxQrPanel.Visibility = Visibility.Collapsed;
-                        _wxChatPanel.Visibility = Visibility.Visible;
-                        LoadWeChatChatsAsync();
-                    }
-                    else
-                    {
-                        StartInlineWxLogin();
-                    }
-                }));
-            });
-        }
-
-        private void ShowQrAndStartLogin()
-        {
-            _wxQrPanel.Visibility = Visibility.Visible;
-            _wxChatPanel.Visibility = Visibility.Collapsed;
-            StartInlineWxLogin();
-        }
-
-        private void StartInlineWxLogin()
-        {
-            if (_wxClosed) return;
-            CancelPendingWxLogin();
-            _wxLoginFinished = false;
-            _wxPollBusy = false;
-            _wxLastQrHash = null;
-            _wxRefreshQrBtn.IsEnabled = false;
-            _wxQrImage.Visibility = Visibility.Collapsed;
-            _wxQrPlaceholder.Visibility = Visibility.Visible;
-            _wxQrPlaceholder.Text = "正在生成登录二维码…";
-            _wxLoginStatusTb.Foreground = Palette.Indicator;
-            _wxLoginStatusTb.Text = L.T("collector.aw_login_loading");
-
-            string baseUrl = _manager.Config.AgentWeChatBaseUrl;
-            string token = _manager.Config.AgentWeChatApiToken;
-            string hint = _manager.Config.AgentWeChatAccountId;
-
-            AgentWeChatClient.StartQrLoginAsync(baseUrl, token, hint).ContinueWith(delegate(System.Threading.Tasks.Task<AgentWeChatLoginSession> t)
-            {
-                Dispatcher.BeginInvoke(new Action(delegate()
-                {
-                    if (_wxClosed) return;
-                    _wxRefreshQrBtn.IsEnabled = true;
-                    AgentWeChatLoginSession ses = (!t.IsFaulted && t.Result != null) ? t.Result : null;
-                    if (ses == null || !ses.Success)
-                    {
-                        string err = ses != null ? ses.ErrorMessage : (t.Exception != null ? t.Exception.Message : "Unknown error");
-                        _wxQrPlaceholder.Text = err;
-                        _wxLoginStatusTb.Foreground = Palette.Danger;
-                        _wxLoginStatusTb.Text = err;
-                        return;
-                    }
-                    _wxAccountId = ses.AccountId;
-                    _wxOperationId = ses.OperationId;
-                    _wxPollTimer.Start();
-                    OnWxLoginPollTick(null, EventArgs.Empty);
-                }));
-            });
-        }
-
-        private void OnWxLoginPollTick(object sender, EventArgs e)
-        {
-            if (_wxClosed || _wxLoginFinished || _wxPollBusy) return;
-            if (string.IsNullOrEmpty(_wxAccountId) || string.IsNullOrEmpty(_wxOperationId)) return;
-
-            _wxPollBusy = true;
-            string acctId = _wxAccountId;
-            string opId = _wxOperationId;
-            AgentWeChatClient.PollLoginOperationAsync(_manager.Config.AgentWeChatBaseUrl, _manager.Config.AgentWeChatApiToken, acctId, opId, true)
-                .ContinueWith(delegate(System.Threading.Tasks.Task<AgentWeChatLoginPollResult> t)
-                {
-                    Dispatcher.BeginInvoke(new Action(delegate()
-                    {
-                        _wxPollBusy = false;
-                        if (_wxClosed || _wxLoginFinished || !string.Equals(opId, _wxOperationId, StringComparison.Ordinal)) return;
-
-                        AgentWeChatLoginPollResult res = (!t.IsFaulted && t.Result != null) ? t.Result : null;
-                        if (res == null) return;
-
-                        if (res.QrPngBytes != null && res.QrPngBytes.Length > 100)
-                        {
-                            string sig = res.QrPngBytes.Length.ToString();
-                            if (!string.Equals(sig, _wxLastQrHash, StringComparison.Ordinal))
-                            {
-                                _wxLastQrHash = sig;
-                                try
-                                {
-                                    System.Windows.Media.Imaging.BitmapImage bmp = new System.Windows.Media.Imaging.BitmapImage();
-                                    using (MemoryStream ms = new MemoryStream(res.QrPngBytes))
-                                    {
-                                        bmp.BeginInit();
-                                        bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                                        bmp.StreamSource = ms;
-                                        bmp.EndInit();
-                                    }
-                                    bmp.Freeze();
-                                    _wxQrImage.Source = bmp;
-                                    _wxQrImage.Visibility = Visibility.Visible;
-                                    _wxQrPlaceholder.Visibility = Visibility.Collapsed;
-                                }
-                                catch { }
-                            }
-                        }
-
-                        if (res.Succeeded)
-                        {
-                            _wxLoginFinished = true;
-                            _wxPollTimer.Stop();
-                            _manager.Config.AgentWeChatAccountId = acctId;
-                            _manager.SaveConfigChanges();
-                            _wxSignedInTb.Text = "已登录：" + acctId;
-                            _wxQrPanel.Visibility = Visibility.Collapsed;
-                            _wxChatPanel.Visibility = Visibility.Visible;
-                            LoadWeChatChatsAsync();
-                            return;
-                        }
-
-                        if (res.IsTerminal)
-                        {
-                            _wxLoginFinished = true;
-                            _wxPollTimer.Stop();
-                            _wxLoginStatusTb.Foreground = Palette.Danger;
-                            _wxLoginStatusTb.Text = res.ErrorMessage ?? "登录失败，请刷新二维码重试";
-                            return;
-                        }
-
-                        if (string.Equals(res.State, "awaiting_approval", StringComparison.OrdinalIgnoreCase))
-                        {
-                            _wxLoginStatusTb.Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
-                            _wxLoginStatusTb.Text = L.T("collector.aw_login_await_approve");
-                        }
-                        else if (string.Equals(res.State, "awaiting_scan", StringComparison.OrdinalIgnoreCase))
-                        {
-                            _wxLoginStatusTb.Foreground = Palette.Indicator;
-                            _wxLoginStatusTb.Text = L.T("collector.aw_login_await_scan");
-                        }
-                    }));
-                });
-        }
-
-        private void CancelPendingWxLogin()
-        {
-            if (_wxPollTimer != null) _wxPollTimer.Stop();
-            if (!_wxLoginFinished && !string.IsNullOrEmpty(_wxAccountId) && !string.IsNullOrEmpty(_wxOperationId))
-            {
-                AgentWeChatClient.CancelLoginOperationBestEffort(_manager.Config.AgentWeChatBaseUrl, _manager.Config.AgentWeChatApiToken, _wxAccountId, _wxOperationId);
-                _wxOperationId = null;
-            }
-        }
-
-        private void LoadWeChatChatsAsync()
-        {
-            _wxChatsListPanel.Children.Clear();
-            TextBlock loading = new TextBlock();
-            loading.Text = "正在拉取群聊与私聊会话列表…";
-            loading.Foreground = Palette.Minor;
-            loading.FontSize = 12;
-            loading.Margin = new Thickness(8, 24, 8, 8);
-            loading.HorizontalAlignment = HorizontalAlignment.Center;
-            _wxChatsListPanel.Children.Add(loading);
-
-            AgentWeChatClient.TestAndFetchGroupsAsync(_manager.Config.AgentWeChatBaseUrl, _manager.Config.AgentWeChatApiToken, _manager.Config.AgentWeChatAccountId)
-                .ContinueWith(delegate(System.Threading.Tasks.Task<AgentWeChatTestResult> t)
-                {
-                    Dispatcher.BeginInvoke(new Action(delegate()
-                    {
-                        if (_wxClosed) return;
-                        AgentWeChatTestResult res = (!t.IsFaulted && t.Result != null) ? t.Result : null;
-                        if (res == null || !res.Success)
-                        {
-                            _wxChatsListPanel.Children.Clear();
-                            TextBlock err = new TextBlock();
-                            err.Text = res != null ? res.ErrorMessage : "拉取会话失败";
-                            err.Foreground = Palette.Danger;
-                            err.TextWrapping = TextWrapping.Wrap;
-                            err.Margin = new Thickness(8, 20, 8, 8);
-                            _wxChatsListPanel.Children.Add(err);
-                            return;
-                        }
-                        _wxAllChats.Clear();
-                        if (res.Groups != null) _wxAllChats.AddRange(res.Groups);
-                        RenderWeChatChatList();
-                    }));
-                });
-        }
-
-        private void RenderWeChatChatList()
-        {
-            _wxChatsListPanel.Children.Clear();
-            string kw = (_wxSearchBox != null ? (_wxSearchBox.Text ?? string.Empty) : string.Empty).Trim();
-
-            HashSet<string> existingThreads = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < _manager.Config.Apps.Count; i++)
-            {
-                AppItemConfig a = _manager.Config.Apps[i];
-                if (a != null && a.ChatCollector != null && !string.IsNullOrEmpty(a.ChatCollector.AgentWeChatTargetGroupId))
-                {
-                    existingThreads.Add(a.ChatCollector.AgentWeChatTargetGroupId);
-                }
-            }
-
-            int shown = 0;
-            for (int i = 0; i < _wxAllChats.Count; i++)
-            {
-                AgentWeChatGroupInfo ch = _wxAllChats[i];
-                bool isGroup = string.Equals(ch.Kind, "group", StringComparison.OrdinalIgnoreCase);
-                if (_wxKindFilter == "group" && !isGroup) continue;
-                if (_wxKindFilter == "direct" && isGroup) continue;
-                if (!string.IsNullOrEmpty(kw))
-                {
-                    bool hit = (ch.DisplayName != null && ch.DisplayName.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0) ||
-                               (ch.Id != null && ch.Id.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0);
-                    if (!hit) continue;
-                }
-
-                shown++;
-                bool alreadyAdded = existingThreads.Contains(ch.Id);
-                AgentWeChatGroupInfo capChat = ch;
-
-                Border card = new Border();
-                card.Background = Palette.Muted;
-                card.CornerRadius = new CornerRadius(10);
-                card.Padding = new Thickness(10, 8, 10, 8);
-                card.Margin = new Thickness(0, 0, 0, 6);
-
-                DockPanel row = new DockPanel();
-                Button addBtn = UiFactory.PillButton(alreadyAdded ? "已添加" : "接入", Palette, !alreadyAdded, false);
-                addBtn.Height = 28;
-                addBtn.FontSize = 11.8;
-                addBtn.Padding = new Thickness(12, 0, 12, 0);
-                addBtn.IsEnabled = !alreadyAdded;
-                addBtn.Click += delegate(object s, RoutedEventArgs e)
-                {
-                    AppItemConfig item = new AppItemConfig();
-                    item.Id = Guid.NewGuid().ToString("N");
-                    item.Kind = "agentwechat";
-                    item.WindowRole = "Chat";
-                    item.Name = string.IsNullOrEmpty(capChat.DisplayName) ? capChat.Id : capChat.DisplayName;
-                    item.BoundTitle = item.Name;
-                    item.AccentHex = "#22C55E";
-                    item.AutoLaunch = false;
-                    item.Enabled = true;
-                    item.ChatCollector = new ChatCollectorAppConfig();
-                    item.ChatCollector.Enabled = true;
-                    item.ChatCollector.AgentWeChatTargetGroupId = capChat.Id ?? string.Empty;
-                    item.ChatCollector.AgentWeChatTargetGroupName = item.Name;
-
-                    _manager.Config.ChatCollectionFeatureEnabled = true;
-                    _manager.Config.ChatCollectionFeatureInitialized = true;
-                    _manager.AddAppConfig(item, IntPtr.Zero);
-                    Close();
-                };
-                DockPanel.SetDock(addBtn, Dock.Right);
-                row.Children.Add(addBtn);
-
-                Border kindBadge = new Border();
-                kindBadge.CornerRadius = new CornerRadius(6);
-                kindBadge.Padding = new Thickness(6, 2, 6, 2);
-                kindBadge.Margin = new Thickness(0, 0, 8, 0);
-                kindBadge.VerticalAlignment = VerticalAlignment.Center;
-                kindBadge.Background = isGroup
-                    ? new SolidColorBrush(Color.FromArgb(40, 34, 197, 94))
-                    : new SolidColorBrush(Color.FromArgb(40, 59, 130, 246));
-                TextBlock kbTxt = new TextBlock();
-                kbTxt.Text = isGroup ? "群" : "私";
-                kbTxt.FontSize = 10.5;
-                kbTxt.FontWeight = FontWeights.SemiBold;
-                kbTxt.Foreground = isGroup
-                    ? new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E))
-                    : new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6));
-                kindBadge.Child = kbTxt;
-                DockPanel.SetDock(kindBadge, Dock.Left);
-                row.Children.Add(kindBadge);
-
-                StackPanel textSp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-                TextBlock nameTb = new TextBlock();
-                nameTb.Text = string.IsNullOrEmpty(ch.DisplayName) ? ch.Id : ch.DisplayName;
-                nameTb.Foreground = Palette.Ink;
-                nameTb.FontSize = 12.5;
-                nameTb.FontWeight = FontWeights.SemiBold;
-                nameTb.TextTrimming = TextTrimming.CharacterEllipsis;
-                textSp.Children.Add(nameTb);
-
-                TextBlock idTb = new TextBlock();
-                idTb.Text = ch.Id ?? string.Empty;
-                idTb.Foreground = Palette.Minor;
-                idTb.FontSize = 10.5;
-                idTb.TextTrimming = TextTrimming.CharacterEllipsis;
-                textSp.Children.Add(idTb);
-
-                row.Children.Add(textSp);
-                card.Child = row;
-                _wxChatsListPanel.Children.Add(card);
-            }
-
-            if (shown == 0)
-            {
-                TextBlock empty = new TextBlock();
-                empty.Text = "未找到匹配的微信会话";
-                empty.Foreground = Palette.Minor;
-                empty.Margin = new Thickness(8, 24, 8, 8);
-                empty.HorizontalAlignment = HorizontalAlignment.Center;
-                _wxChatsListPanel.Children.Add(empty);
-            }
         }
 
         private TextBlock CreateFieldLabel(string text)
         {
             TextBlock tb = new TextBlock();
             tb.Text = text;
-            tb.FontSize = 12;
+            tb.FontSize = 14;
             tb.Foreground = Palette.Minor;
             return tb;
         }
@@ -2316,7 +1752,7 @@ namespace WindowDockHub
             TextBox tb = new TextBox();
             tb.Padding = new Thickness(10, 6, 10, 6);
             tb.Height = 34;
-            tb.FontSize = 13;
+            tb.FontSize = 15;
             tb.VerticalContentAlignment = VerticalAlignment.Center;
             return tb;
         }
@@ -2361,7 +1797,7 @@ namespace WindowDockHub
                 bool capSameProc = sameProcExists;
                 Button addBtn = UiFactory.PillButton(alreadyAdded ? "已添加" : "接入", Palette, !alreadyAdded, false);
                 addBtn.Height = 30;
-                addBtn.FontSize = 12;
+                addBtn.FontSize = 14;
                 addBtn.Padding = new Thickness(12, 4, 12, 4);
                 addBtn.Template = UiFactory.PillButtonTemplate(15, !alreadyAdded ? Palette.Indicator : Palette.Muted);
                 addBtn.IsEnabled = !alreadyAdded;
@@ -2418,15 +1854,15 @@ namespace WindowDockHub
                 TextBlock title = new TextBlock();
                 title.Text = w.Title;
                 title.Foreground = Palette.Ink;
-                title.FontSize = 12.5;
-                title.FontWeight = FontWeights.SemiBold;
+                title.FontSize = 14.5;
+                title.FontWeight = FontWeights.Medium;
                 title.TextTrimming = TextTrimming.CharacterEllipsis;
                 textSp.Children.Add(title);
 
                 TextBlock sub = new TextBlock();
                 sub.Text = w.ProcessName;
                 sub.Foreground = Palette.Minor;
-                sub.FontSize = 11;
+                sub.FontSize = 13;
                 textSp.Children.Add(sub);
 
                 row.Children.Add(textSp);

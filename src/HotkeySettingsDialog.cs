@@ -18,7 +18,7 @@ namespace WindowDockHub
         private string _capturingActionId;
 
         public HotkeySettingsDialog(WindowDockManager manager, Action onRebind)
-            : base(L.T("hk.title"), 480, 490, manager.IsDarkTheme, !manager.IsLowOverheadMode)
+            : base(L.T("hk.title"), 540, 530, manager.IsDarkTheme, !manager.IsLowOverheadMode)
         {
             _manager = manager;
             _onRebind = onRebind;
@@ -35,7 +35,7 @@ namespace WindowDockHub
 
             TextBlock hint = new TextBlock();
             hint.Text = L.T("hk.hint");
-            hint.FontSize = 12;
+            hint.FontSize = 14;
             hint.Foreground = Palette.Minor;
             hint.TextWrapping = TextWrapping.Wrap;
             hint.Margin = new Thickness(0, 0, 0, 10);
@@ -57,9 +57,9 @@ namespace WindowDockHub
                 row.LastChildFill = true;
 
                 Button btn = UiFactory.PillButton(FormatBinding(b), Palette, false, false);
-                btn.MinWidth = 120;
-                btn.Height = 30;
-                btn.FontSize = 12;
+                btn.MinWidth = 136;
+                btn.Height = 34;
+                btn.FontSize = 14;
                 string aid = b.ActionId;
                 btn.Click += delegate(object s, RoutedEventArgs e)
                 {
@@ -71,7 +71,7 @@ namespace WindowDockHub
 
                 TextBlock lbl = new TextBlock();
                 lbl.Text = HotkeyManager.GetActionLabel(aid);
-                lbl.FontSize = 13;
+                lbl.FontSize = 15;
                 lbl.Foreground = Palette.Ink;
                 lbl.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(lbl);
@@ -90,13 +90,13 @@ namespace WindowDockHub
             radialNote.Margin = new Thickness(0, 10, 0, 8);
             TextBlock rn = new TextBlock();
             rn.Text = L.T("hk.radial_note");
-            rn.FontSize = 12;
+            rn.FontSize = 14;
             rn.Foreground = Palette.Minor;
             radialNote.Child = rn;
             root.Children.Add(radialNote);
 
             _notice = new TextBlock();
-            _notice.FontSize = 12;
+            _notice.FontSize = 14;
             _notice.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
             _notice.TextWrapping = TextWrapping.Wrap;
             _notice.MinHeight = 18;

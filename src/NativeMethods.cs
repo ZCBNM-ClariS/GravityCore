@@ -180,10 +180,12 @@ namespace WindowDockHub
         public const uint WM_MOVE = 0x0003;
         public const uint WM_SIZE = 0x0005;
         public const uint WM_ACTIVATE = 0x0006;
+        public const uint WM_SETFOCUS = 0x0007;
         public const uint WM_PAINT = 0x000F;
         public const uint WM_CLOSE = 0x0010;
         public const uint WM_CANCELMODE = 0x001F;
         public const uint WM_MOUSEACTIVATE = 0x0021;
+        public const int MA_ACTIVATE = 1;
         public const int MA_NOACTIVATE = 3;
         public const uint WM_GETMINMAXINFO = 0x0024;
         public const uint WM_NCCALCSIZE = 0x0083;
@@ -2501,6 +2503,35 @@ namespace WindowDockHub
                     scaled.UnlockBits(bd);
                 }
                 return hDib;
+            }
+        }
+    }
+
+    internal static class ProcessCommandLineReader
+    {
+        public static string ReadCommandLine(uint pid)
+        {
+            if (pid == 0) return string.Empty;
+            try
+            {
+                System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo();
+                psi.FileName = "powershell.exe";
+                psi.Arguments = "-NoProfile -Command \"(Get-CimInstance Win32_Process -Filter 'ProcessId=" + pid + "').CommandLine\"";
+                psi.UseShellExecute = false;
+                psi.RedirectStandardOutput = true;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
+                using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(psi))
+                {
+                    if (p == null) return string.Empty;
+                    string s = p.StandardOutput.ReadToEnd();
+                    if (!p.WaitForExit(1500)) { try { p.Kill(); } catch { } }
+                    return (s ?? string.Empty).Trim();
+                }
+            }
+            catch
+            {
+                return string.Empty;
             }
         }
     }

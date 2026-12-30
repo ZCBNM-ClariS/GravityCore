@@ -16,6 +16,7 @@ namespace WindowDockHub
         public static bool IsDarkTheme = true;
         public static bool ModalOpen = false;
         public static bool ClientDragActive = false;
+        public static Action<EmbeddedPane> OnParentNotifyNeedsFocus;
 
         private static bool _classesRegistered;
         private static readonly Dictionary<IntPtr, EmbeddedPane> _paneMap = new Dictionary<IntPtr, EmbeddedPane>();
@@ -126,6 +127,27 @@ namespace WindowDockHub
                 NativeMethods.EndPaint(hwnd, ref ps);
                 return IntPtr.Zero;
             }
+            if (msg == NativeMethods.WM_SETFOCUS)
+            {
+                EmbeddedPane ep;
+                if (_paneMap.TryGetValue(hwnd, out ep) && ep != null && ep.IsValid && !ModalOpen && !ClientDragActive)
+                {
+                    Action<EmbeddedPane> cb = OnParentNotifyNeedsFocus;
+                    if (cb != null) cb(ep);
+                }
+                return IntPtr.Zero;
+            }
+            if (msg == NativeMethods.WM_MOUSEACTIVATE)
+            {
+                EmbeddedPane ep;
+                if (_paneMap.TryGetValue(hwnd, out ep) && ep != null && ep.IsValid && !ModalOpen && !ClientDragActive)
+                {
+                    ep.SyncScreenPos(true);
+                    Action<EmbeddedPane> cb = OnParentNotifyNeedsFocus;
+                    if (cb != null) cb(ep);
+                }
+                return new IntPtr(NativeMethods.MA_ACTIVATE);
+            }
             if (msg == NativeMethods.WM_PARENTNOTIFY)
             {
                 uint ev = (uint)(wParam.ToInt64() & 0xFFFF);
@@ -159,13 +181,15 @@ namespace WindowDockHub
                                 NativeMethods.IsWindowVisible(child) &&
                                 !NativeMethods.IsHungAppWindow(child))
                             {
-                                if (!ep.HasCorrectKeyboardFocus())
+                                // Do NOT synchronously call FocusChild() inside WM_PARENTNOTIFY(WM_LBUTTONDOWN),
+                                // because attaching threads & calling SetFocus mid-click interrupts Chromium/Electron's
+                                // TSF document manager handoff and can lock Chinese IME into English-only mode.
+                                // Force-sync screen coords on active click so IME & Omnibox anchors stay exact.
+                                ep.SyncScreenPos(true);
+                                if (IsChromiumTopWindow(child) || !ep.HasCorrectKeyboardFocus())
                                 {
-                                    ep.FocusChild(true);
-                                }
-                                else
-                                {
-                                    ep.SyncScreenPos(true);
+                                    Action<EmbeddedPane> cb = OnParentNotifyNeedsFocus;
+                                    if (cb != null) cb(ep);
                                 }
                             }
                         }
@@ -846,6 +870,10 @@ namespace WindowDockHub
         private static void WakeImeContext(IntPtr targetHwnd)
         {
             if (targetHwnd == IntPtr.Zero || !NativeMethods.IsWindow(targetHwnd)) return;
+            // Modern Chromium/Electron owns ui::InputMethodWinTSF and intentionally disables legacy IMM32.
+            // Cross-process ImmAssociateContextEx(IACE_DEFAULT) + WM_IME_SETCONTEXT corrupts TSF focus state
+            // and causes intermittent English-only lockup. Only apply IMM32 wake to non-Chromium windows.
+            if (IsChromiumTopWindow(targetHwnd)) return;
             try
             {
                 IntPtr himc = NativeMethods.ImmGetContext(targetHwnd);
@@ -866,6 +894,70 @@ namespace WindowDockHub
             catch { }
         }
 
+        public bool RefreshInputFocusAndIme()
+        {
+            if (!IsValid || NativeMethods.IsHungAppWindow(ChildHwnd)) return false;
+            if (!NativeMethods.IsWindowVisible(PaneHwnd) || !NativeMethods.IsWindowVisible(ChildHwnd)) return false;
+            if (ModalOpen || ClientDragActive) return false;
+            try
+            {
+                uint pid;
+                uint targetTid = NativeMethods.GetWindowThreadProcessId(ChildHwnd, out pid);
+                uint curTid = NativeMethods.GetCurrentThreadId();
+                IntPtr focusTarget = FindPreferredFocusTarget(ChildHwnd, targetTid);
+
+                // Briefly park focus on host pane to deliver a clean WM_KILLFOCUS -> WM_SETFOCUS cycle
+                // so Chromium/Electron TSF rebuilds ITfDocumentMgr without detaching/re-embedding the window.
+                try { NativeMethods.SetFocus(PaneHwnd); } catch { }
+
+                bool attached = false;
+                bool focused = false;
+                try
+                {
+                    if (targetTid != 0 && targetTid != curTid)
+                        attached = NativeMethods.AttachThreadInput(curTid, targetTid, true);
+
+                    if (focusTarget != IntPtr.Zero)
+                        NativeMethods.SetFocus(focusTarget);
+
+                    IntPtr after = NativeMethods.GetFocus();
+                    focused = IsChromiumTopWindow(ChildHwnd)
+                        ? (after == ChildHwnd)
+                        : (IsWindowInSubtree(ChildHwnd, after) && !IsLegacyOrDummyChild(after));
+                    if (!focused && focusTarget != ChildHwnd)
+                    {
+                        NativeMethods.SetFocus(ChildHwnd);
+                        after = NativeMethods.GetFocus();
+                        focused = IsWindowInSubtree(ChildHwnd, after);
+                    }
+                }
+                finally
+                {
+                    if (attached)
+                        NativeMethods.AttachThreadInput(curTid, targetTid, false);
+                }
+
+                if (focused)
+                {
+                    NativeMethods.PostMessage(ChildHwnd, NativeMethods.WM_NCACTIVATE, new IntPtr(1), IntPtr.Zero);
+                }
+
+                if (!IsChromiumTopWindow(ChildHwnd))
+                {
+                    WakeImeContext(focusTarget);
+                    if (focusTarget != ChildHwnd)
+                        WakeImeContext(ChildHwnd);
+                }
+
+                SyncScreenPos(true);
+                return focused;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public bool FocusChild()
         {
             return FocusChild(true);
@@ -878,6 +970,22 @@ namespace WindowDockHub
             if (ModalOpen || ClientDragActive) return false;
             try
             {
+                // Ensure host owns foreground input queue before cross-thread SetFocus;
+                // otherwise Win32 silently rejects SetFocus into embedded Chrome Omnibox.
+                if (HostHwnd != IntPtr.Zero)
+                {
+                    IntPtr fgNow = NativeMethods.GetForegroundWindow();
+                    if (fgNow != HostHwnd && !IsWindowInSubtree(ChildHwnd, fgNow))
+                    {
+                        uint fgPid = 0;
+                        if (fgNow != IntPtr.Zero) NativeMethods.GetWindowThreadProcessId(fgNow, out fgPid);
+                        if (fgPid != ChildPid)
+                        {
+                            try { NativeMethods.SetForegroundWindow(HostHwnd); } catch { }
+                        }
+                    }
+                }
+
                 uint pid;
                 uint targetTid = NativeMethods.GetWindowThreadProcessId(ChildHwnd, out pid);
                 uint curTid = NativeMethods.GetCurrentThreadId();
@@ -920,10 +1028,13 @@ namespace WindowDockHub
                         NativeMethods.PostMessage(ChildHwnd, NativeMethods.WM_NCACTIVATE, new IntPtr(1), IntPtr.Zero);
                     }
 
-                    // Re-associate & wake target IME/TSF context so Shift toggles CN/EN reliably after switching panes
-                    WakeImeContext(focusTarget);
-                    if (focusTarget != ChildHwnd)
-                        WakeImeContext(ChildHwnd);
+                    // Only run legacy IMM32 wake on non-Chromium windows; Chromium/Electron manages TSF natively.
+                    if (!IsChromiumTopWindow(ChildHwnd))
+                    {
+                        WakeImeContext(focusTarget);
+                        if (focusTarget != ChildHwnd)
+                            WakeImeContext(ChildHwnd);
+                    }
                 }
 
                 SyncScreenPos(forceSyncPos);
